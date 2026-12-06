@@ -31,7 +31,7 @@ func registerInitFlagCompletions(command *cobra.Command) {
 				add(tc.ExactSelector())
 			}
 		}
-		for _, builtin := range []string{"default", "libcxx", "libcxx-pgo", "system"} {
+		for _, builtin := range []string{"default", "libcxx", "libcxx-pgo", "gcc", "gcc-pgo", "system"} {
 			add(builtin)
 		}
 		return out, cobra.ShellCompDirectiveNoFileComp

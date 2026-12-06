@@ -69,6 +69,7 @@ func TestJSONSchemaMatchesConfigTypes(t *testing.T) {
 		{"PresetCfg", reflect.TypeFor[PresetCfg](), defs["preset"].(map[string]any)},
 		{"ConfigurationCfg", reflect.TypeFor[ConfigurationCfg](), defs["configuration"].(map[string]any)},
 		{"DepCfg", reflect.TypeFor[DepCfg](), defs["dependency"].(map[string]any)},
+		{"RustCrateCfg", reflect.TypeFor[RustCrateCfg](), defs["rustCrate"].(map[string]any)},
 	}
 	for _, tc := range cases {
 		got := schemaPropertyNames(t, tc.schemaObj)

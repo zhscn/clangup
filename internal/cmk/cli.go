@@ -129,9 +129,27 @@ func newRootCommand(version string, rawArgs ...string) *cobra.Command {
 }
 
 func newNewCommand() *cobra.Command {
-	return &cobra.Command{Use: "new <name>", Aliases: []string{"n"}, Short: "Create a new CMake project", Args: cobra.ExactArgs(1), RunE: func(_ *cobra.Command, args []string) error {
-		return cmdNew(args[0])
-	}}
+	var options newOptions
+	command := &cobra.Command{
+		Use:     "new <name>",
+		Aliases: []string{"n"},
+		Short:   "Create a new CMake project",
+		Args:    cobra.ExactArgs(1),
+		RunE: func(command *cobra.Command, args []string) error {
+			flags := command.Flags()
+			options.ToolchainSet = flags.Changed("toolchain")
+			options.LauncherSet = flags.Changed("launcher")
+			options.AsanSet = flags.Changed("asan")
+			return cmdNew(args[0], options, command.InOrStdin(), command.ErrOrStderr())
+		},
+	}
+	flags := command.Flags()
+	flags.BoolVarP(&options.Yes, "yes", "y", false, "Accept detected defaults without prompting")
+	flags.StringVar(&options.Toolchain, "toolchain", "", "Toolchain selector (or 'system')")
+	flags.StringVar(&options.Launcher, "launcher", "", "Compiler launcher (ccache, sccache, or 'none')")
+	flags.BoolVar(&options.Asan, "asan", true, "Include an Asan build configuration")
+	registerInitFlagCompletions(command)
+	return command
 }
 
 func newInitCommand() *cobra.Command {

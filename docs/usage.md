@@ -57,13 +57,21 @@ clangup install --url https://mirror.example.com/clang-libcxx-23.1.5-1.tar.zst
 
 ### Scaffolding a new C++23 project
 
-`cmk new` creates a ready-to-run C++23 CMake project with `CMakeLists.txt`, `cmk.yaml`, `src/main.cc`, `.clang-format`, `.clang-tidy`, `.gitignore`, and a Git repository:
+`cmk new` creates a ready-to-run C++23 CMake project with `CMakeLists.txt`, `cmk.yaml`, `src/main.cc`, `.clang-format`, `.clang-tidy`, `.gitignore`, and a Git repository. Like `cmk init`, it detects installed `clangup` toolchains and `ccache`/`sccache`, includes an `Asan` multi-config configuration by default (`cmk run -c Asan` / `cmk test -c Asan`), and accepts `-y`, `--toolchain`, `--launcher`, and `--asan`:
 
 ```sh
 cmk new myapp
 cd myapp
 cmk run
 cmk test
+cmk run -c Asan
+```
+
+For scripts or non-interactive setup, pass `-y` and explicit flags:
+
+```sh
+cmk new myapp -y
+cmk new myapp --toolchain libcxx-pgo --launcher ccache --asan=false
 ```
 
 ### Initializing `cmk.yaml` in an existing CMake repository

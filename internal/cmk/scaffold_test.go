@@ -158,10 +158,154 @@ func TestInitInteractiveWizard(t *testing.T) {
 
 	// Verify init flag completions include installed selectors and launchers.
 	t.Chdir(root)
-	if got := runComplete(t, "init", "--toolchain", ""); !eqStrings(got, []string{"libcxx-pgo", "libcxx-pgo@23.1.5-1", "default", "libcxx", "system"}) {
+	if got := runComplete(t, "init", "--toolchain", ""); !eqStrings(got, []string{"libcxx-pgo", "libcxx-pgo@23.1.5-1", "default", "libcxx", "gcc", "gcc-pgo", "system"}) {
 		t.Fatalf("init --toolchain completion = %v", got)
 	}
 	if got := runComplete(t, "init", "--launcher", ""); !eqStrings(got, []string{"ccache", "sccache", "none"}) {
 		t.Fatalf("init --launcher completion = %v", got)
+	}
+}
+
+func TestNewDetectsEnvironmentAndScaffoldsModernTemplate(t *testing.T) {
+	root := t.TempDir()
+	stubInitDetection(t, []clangup.InstalledToolchain{
+		{Channel: "libcxx-pgo", Version: "23.1.5", Release: 1, IsDefault: true, InIndex: true},
+	}, "ccache")
+
+	t.Chdir(root)
+	var out, errBuf bytes.Buffer
+	if code := Run([]string{"new", "sub/my-app"}, &out, &errBuf, "test"); code != 0 {
+		t.Fatalf("cmk new exited %d: %s", code, errBuf.String())
+	}
+
+	projDir := filepath.Join(root, "sub", "my-app")
+	for _, rel := range []string{"CMakeLists.txt", "cmk.yaml", "src/main.cc", ".gitignore", ".clang-format", ".clang-tidy"} {
+		if _, err := os.Stat(filepath.Join(projDir, rel)); err != nil {
+			t.Fatalf("expected %s to exist: %v", rel, err)
+		}
+	}
+
+	cmakeData, err := os.ReadFile(filepath.Join(projDir, "CMakeLists.txt"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	cmakeText := string(cmakeData)
+	if !strings.Contains(cmakeText, "add_executable(my-app src/main.cc)") {
+		t.Fatalf("CMakeLists.txt should use basename my-app:\n%s", cmakeText)
+	}
+	if strings.Contains(cmakeText, "-fsanitize=") {
+		t.Fatalf("CMakeLists.txt should not hardcode sanitizers on Debug:\n%s", cmakeText)
+	}
+	if !strings.Contains(cmakeText, "CMAKE_CXX_MODULE_STD") {
+		t.Fatalf("CMakeLists.txt should mention CMAKE_CXX_MODULE_STD:\n%s", cmakeText)
+	}
+
+	cmkYAMLData, err := os.ReadFile(filepath.Join(projDir, "cmk.yaml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	cmkYAMLText := string(cmkYAMLData)
+	for _, want := range []string{
+		schemaModeline,
+		"# version: \"4.5.0\"",
+		"# ninja: \"1.13.2\"",
+		"# rust:",
+		"# install:",
+	} {
+		if !strings.Contains(cmkYAMLText, want) {
+			t.Fatalf("cmk.yaml missing %q:\n%s", want, cmkYAMLText)
+		}
+	}
+
+	cfg, managed, err := loadConfig(projDir)
+	if err != nil || !managed {
+		t.Fatalf("loadConfig failed: managed=%v err=%v", managed, err)
+	}
+	if cfg.Toolchain["default"] != "libcxx-pgo" {
+		t.Fatalf("toolchain.default = %q, want libcxx-pgo", cfg.Toolchain["default"])
+	}
+	if cfg.Configure.CompilerLauncher != "ccache" {
+		t.Fatalf("cmake.launcher = %q, want ccache", cfg.Configure.CompilerLauncher)
+	}
+	if len(cfg.Configure.Configurations) != 3 || cfg.Configure.Configurations[2].Name != "Asan" {
+		t.Fatalf("expected Debug/Release/Asan configurations by default, got %+v", cfg.Configure.Configurations)
+	}
+
+	tidyData, err := os.ReadFile(filepath.Join(projDir, ".clang-tidy"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(tidyData), "bugprone-exception-escape.CheckMain") {
+		t.Fatalf(".clang-tidy missing bugprone-exception-escape.CheckMain:\n%s", string(tidyData))
+	}
+
+	if !strings.Contains(errBuf.String(), "cd sub/my-app && cmk run") {
+		t.Fatalf("unexpected stderr hint: %s", errBuf.String())
+	}
+}
+
+func TestNewFlagsAndInteractiveWizard(t *testing.T) {
+	root := t.TempDir()
+	stubInitDetection(t, []clangup.InstalledToolchain{
+		{Channel: "gcc-pgo", Version: "16.2.0", Release: 1, IsDefault: true, InIndex: true},
+	}, "ccache")
+
+	t.Chdir(root)
+	var out, errBuf bytes.Buffer
+	code := Run([]string{"new", "app-flags", "--toolchain", "gcc-pgo", "--launcher", "none", "--asan=false"}, &out, &errBuf, "test")
+	if code != 0 {
+		t.Fatalf("cmk new exited %d: %s", code, errBuf.String())
+	}
+	cfg, _, err := loadConfig(filepath.Join(root, "app-flags"))
+	if err != nil {
+		t.Fatalf("loadConfig failed: %v", err)
+	}
+	if cfg.Toolchain["linux"] != "gcc-pgo" || cfg.Toolchain["default"] != "" {
+		t.Fatalf("unexpected toolchain map for gcc-pgo: %v", cfg.Toolchain)
+	}
+	if cfg.Configure.CompilerLauncher != "" {
+		t.Fatalf("expected empty launcher, got %q", cfg.Configure.CompilerLauncher)
+	}
+	if len(cfg.Configure.Configurations) != 2 {
+		t.Fatalf("expected default Debug/Release only with --asan=false, got %+v", cfg.Configure.Configurations)
+	}
+
+	// Interactive mode: accept default toolchain (1: gcc-pgo), disable launcher (n),
+	// disable Asan (n).
+	input := strings.NewReader("\nn\nn\n")
+	errBuf.Reset()
+	if err := runNew(filepath.Join(root, "app-interactive"), newOptions{Asan: true}, input, &errBuf, true); err != nil {
+		t.Fatalf("interactive runNew failed: %v", err)
+	}
+	cfg2, _, err := loadConfig(filepath.Join(root, "app-interactive"))
+	if err != nil {
+		t.Fatalf("loadConfig failed: %v", err)
+	}
+	if cfg2.Toolchain["linux"] != "gcc-pgo" {
+		t.Fatalf("interactive toolchain.linux = %q, want gcc-pgo", cfg2.Toolchain["linux"])
+	}
+	if cfg2.Configure.CompilerLauncher != "" {
+		t.Fatalf("interactive launcher = %q, want empty", cfg2.Configure.CompilerLauncher)
+	}
+	if len(cfg2.Configure.Configurations) != 2 {
+		t.Fatalf("interactive configurations = %+v, want Debug/Release", cfg2.Configure.Configurations)
+	}
+
+	// Verify new flag completions match init flag completions.
+	if got := runComplete(t, "new", "--toolchain", ""); !eqStrings(got, []string{"gcc-pgo", "gcc-pgo@16.2.0-1", "default", "libcxx", "libcxx-pgo", "gcc", "system"}) {
+		t.Fatalf("new --toolchain completion = %v", got)
+	}
+	if got := runComplete(t, "new", "--launcher", ""); !eqStrings(got, []string{"ccache", "sccache", "none"}) {
+		t.Fatalf("new --launcher completion = %v", got)
+	}
+}
+
+func TestNewRejectsInvalidProjectPath(t *testing.T) {
+	t.Chdir(t.TempDir())
+	for _, bad := range []string{".", "..", "bad name"} {
+		var out, errBuf bytes.Buffer
+		if code := Run([]string{"new", bad}, &out, &errBuf, "test"); code == 0 {
+			t.Fatalf("cmk new %q unexpectedly succeeded", bad)
+		}
 	}
 }

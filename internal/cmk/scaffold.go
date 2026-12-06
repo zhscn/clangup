@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strconv"
 	"strings"
 
@@ -19,6 +20,18 @@ var (
 	clangupHostToolchains = clangup.ListHostToolchains
 	initLookPath          = exec.LookPath
 )
+
+type newOptions struct {
+	Yes          bool
+	Toolchain    string
+	Launcher     string
+	Asan         bool
+	ToolchainSet bool
+	LauncherSet  bool
+	AsanSet      bool
+}
+
+var newProjectNameRe = regexp.MustCompile(`^[A-Za-z0-9_.-]+$`)
 
 type initOptions struct {
 	Force        bool
@@ -100,7 +113,7 @@ func runInit(root string, options initOptions, in io.Reader, errOut io.Writer, i
 	}
 
 	if interactive {
-		if err := promptInitPlan(bufio.NewScanner(in), errOut, env, options, &plan); err != nil {
+		if err := promptInitPlan(bufio.NewScanner(in), errOut, env, options, &plan, true); err != nil {
 			return err
 		}
 	}
@@ -139,7 +152,7 @@ func normalizeChoice(value string) string {
 	}
 }
 
-func detectInitEnv(root string) initEnv {
+func detectHostEnv() initEnv {
 	var env initEnv
 	if installed, err := clangupHostToolchains(hostTarget()); err == nil && len(installed) > 0 {
 		env.Toolchains = installed
@@ -151,6 +164,11 @@ func detectInitEnv(root string) initEnv {
 			break
 		}
 	}
+	return env
+}
+
+func detectInitEnv(root string) initEnv {
+	env := detectHostEnv()
 	for _, dir := range []string{"third_party", "vendor", "external"} {
 		if st, err := os.Stat(filepath.Join(root, dir)); err == nil && st.IsDir() {
 			env.IgnoreGlobs = append(env.IgnoreGlobs, dir+"/**")
@@ -203,7 +221,7 @@ func readPromptLine(scanner *bufio.Scanner) (string, bool) {
 	return strings.TrimSpace(scanner.Text()), true
 }
 
-func promptInitPlan(scanner *bufio.Scanner, out io.Writer, env initEnv, options initOptions, plan *initPlan) error {
+func promptInitPlan(scanner *bufio.Scanner, out io.Writer, env initEnv, options initOptions, plan *initPlan, askGitignore bool) error {
 	if !options.ToolchainSet {
 		if len(env.Toolchains) > 0 {
 			menu := buildToolchainMenu(env.Toolchains)
@@ -220,7 +238,7 @@ func promptInitPlan(scanner *bufio.Scanner, out io.Writer, env initEnv, options 
 				}
 			}
 		} else {
-			fmt.Fprint(out, "Toolchain selector (e.g. libcxx, default, or Enter for system) [system]: ")
+			fmt.Fprint(out, "Toolchain selector (e.g. libcxx-pgo, gcc, default, or Enter for system) [system]: ")
 			if line, ok := readPromptLine(scanner); ok && line != "" {
 				plan.Toolchain = normalizeChoice(line)
 			}
@@ -242,18 +260,22 @@ func promptInitPlan(scanner *bufio.Scanner, out io.Writer, env initEnv, options 
 	}
 
 	if !options.AsanSet {
-		fmt.Fprint(out, "Add an Asan configuration (-fsanitize=address,undefined)? [y/N]: ")
-		if line, ok := readPromptLine(scanner); ok {
+		if plan.Asan {
+			fmt.Fprint(out, "Include an Asan configuration (-fsanitize=address,undefined)? [Y/n]: ")
+		} else {
+			fmt.Fprint(out, "Add an Asan configuration (-fsanitize=address,undefined)? [y/N]: ")
+		}
+		if line, ok := readPromptLine(scanner); ok && line != "" {
 			switch strings.ToLower(line) {
 			case "y", "yes":
 				plan.Asan = true
-			default:
+			case "n", "no":
 				plan.Asan = false
 			}
 		}
 	}
 
-	if !options.GitignoreSet && env.HasRepoOrGitignore && len(env.MissingGitignore) > 0 {
+	if askGitignore && !options.GitignoreSet && env.HasRepoOrGitignore && len(env.MissingGitignore) > 0 {
 		fmt.Fprintf(out, "Update .gitignore (%s)? [Y/n]: ", strings.Join(env.MissingGitignore, ", "))
 		plan.UpdateGitignore = true
 		if line, ok := readPromptLine(scanner); ok {
@@ -289,6 +311,7 @@ func validateRenderedConfig(rendered, root string) error {
 	cfg := &Config{
 		Toolchain: ToolchainCfg{},
 		Deps:      map[string]*DepCfg{},
+		Rust:      map[string]*RustCrateCfg{},
 		Env:       map[string]string{},
 		TargetEnv: map[string]map[string]string{},
 	}
@@ -320,24 +343,32 @@ func renderCmkYAML(plan initPlan) string {
 	b.WriteString("\nversion: 1\n\n")
 
 	b.WriteString("# Toolchain selectors are resolved in exact-platform, OS, default order.\n")
+	b.WriteString("# Channels: default, libcxx, libcxx-pgo, gcc, gcc-pgo (or <channel>@<ver>-<rel>).\n")
 	if plan.Toolchain != "" {
 		channel, _, _ := strings.Cut(plan.Toolchain, "@")
 		b.WriteString("toolchain:\n")
-		if channel == "libcxx" {
+		switch channel {
+		case "libcxx":
 			b.WriteString("  linux: " + yamlInlineString(plan.Toolchain) + "\n")
 			b.WriteString("  # macos: default\n")
-		} else {
+		case "gcc-pgo":
+			b.WriteString("  linux: " + yamlInlineString(plan.Toolchain) + "\n")
+			b.WriteString("  # macos: gcc\n")
+		default:
 			b.WriteString("  default: " + yamlInlineString(plan.Toolchain) + "\n")
 		}
 	} else {
 		b.WriteString("# toolchain:\n")
 		b.WriteString("#   default: default\n")
-		b.WriteString("#   linux: libcxx\n")
+		b.WriteString("#   linux: libcxx-pgo\n")
 		b.WriteString("#   macos: default\n")
 	}
 
 	b.WriteString("\n# Defaults when omitted: Ninja Multi-Config in ./build with Debug and Release.\n")
 	b.WriteString("cmake:\n")
+	b.WriteString("  # Pin managed cmake/ninja binaries (downloaded and locked per platform in cmk.lock).\n")
+	b.WriteString("  # version: \"4.5.0\"\n")
+	b.WriteString("  # ninja: \"1.13.2\"\n")
 	b.WriteString("  compile-commands: default\n")
 	if plan.Launcher != "" {
 		b.WriteString("  launcher: " + yamlInlineString(plan.Launcher) + "\n")
@@ -387,6 +418,18 @@ func renderCmkYAML(plan initPlan) string {
 	b.WriteString("#     cmake-name: ZLIB\n")
 	b.WriteString("#     source:\n")
 	b.WriteString("#       url: https://github.com/madler/zlib/releases/download/v1.3.1/zlib-1.3.1.tar.gz\n\n")
+
+	b.WriteString("# In-tree Rust staticlib crates are built via Cargo and exposed to CMake\n")
+	b.WriteString("# as find_package(<cmake-name>) targets (<cmake-name>::<cmake-name>).\n")
+	b.WriteString("# rust:\n")
+	b.WriteString("#   my_crate:\n")
+	b.WriteString("#     manifest: crates/my_crate/Cargo.toml\n")
+	b.WriteString("#     cxxbridge: true\n")
+	b.WriteString("#     lto: linker-plugin\n\n")
+
+	b.WriteString("# install:\n")
+	b.WriteString("#   prefix: ${PROJECT_ROOT}/dist\n")
+	b.WriteString("#   strip: true\n\n")
 
 	b.WriteString("# env:\n")
 	b.WriteString("#   MY_VAR: ${PROJECT_ROOT}/config\n\n")
@@ -471,21 +514,75 @@ func ensureGitignoreEntries(root string, desired []string) ([]string, error) {
 	return missing, nil
 }
 
-func cmdNew(name string) error {
-	if _, err := os.Stat(name); err == nil {
-		return fmt.Errorf("%s already exists", name)
+func resolveNewProjectPath(arg string) (string, string, error) {
+	dir := filepath.Clean(strings.TrimSpace(arg))
+	if dir == "" || dir == "." || dir == ".." || dir == string(filepath.Separator) {
+		return "", "", fmt.Errorf("invalid project path %q", arg)
+	}
+	projectName := filepath.Base(dir)
+	if !newProjectNameRe.MatchString(projectName) {
+		return "", "", fmt.Errorf("invalid project name %q (use letters, digits, _, -, or .)", projectName)
+	}
+	return dir, projectName, nil
+}
+
+func cmdNew(name string, options newOptions, in io.Reader, errOut io.Writer) error {
+	interactive := !options.Yes && isTerminalFile(in) && isTerminalFile(errOut)
+	return runNew(name, options, in, errOut, interactive)
+}
+
+func runNew(name string, options newOptions, in io.Reader, errOut io.Writer, interactive bool) error {
+	dir, projectName, err := resolveNewProjectPath(name)
+	if err != nil {
+		return err
+	}
+	if _, err := os.Stat(dir); err == nil {
+		return fmt.Errorf("%s already exists", dir)
+	}
+
+	env := detectHostEnv()
+	plan := initPlan{
+		Toolchain: env.DefaultToolchain,
+		Launcher:  env.Launcher,
+		Asan:      options.Asan,
+	}
+	if options.ToolchainSet {
+		plan.Toolchain = normalizeChoice(options.Toolchain)
+	}
+	if options.LauncherSet {
+		plan.Launcher = normalizeChoice(options.Launcher)
+	}
+
+	if interactive {
+		promptOpts := initOptions{
+			ToolchainSet: options.ToolchainSet,
+			LauncherSet:  options.LauncherSet,
+			AsanSet:      options.AsanSet,
+		}
+		if err := promptInitPlan(bufio.NewScanner(in), errOut, env, promptOpts, &plan, false); err != nil {
+			return err
+		}
+	}
+
+	rendered := renderCmkYAML(plan)
+	absDir, err := filepath.Abs(dir)
+	if err != nil {
+		absDir = dir
+	}
+	if err := validateRenderedConfig(rendered, absDir); err != nil {
+		return fmt.Errorf("invalid generated %s: %w", configFileName, err)
 	}
 
 	files := map[string]string{
-		"CMakeLists.txt": strings.ReplaceAll(cmakeListsTemplate, "{name}", name),
-		"cmk.yaml":       renderCmkYAML(initPlan{}),
+		"CMakeLists.txt": strings.ReplaceAll(cmakeListsTemplate, "{name}", projectName),
+		"cmk.yaml":       rendered,
 		"src/main.cc":    mainCcTemplate,
 		".gitignore":     gitignoreTemplate,
 		".clang-format":  clangFormatTemplate,
 		".clang-tidy":    clangTidyTemplate,
 	}
 	for rel, content := range files {
-		path := filepath.Join(name, rel)
+		path := filepath.Join(dir, rel)
 		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 			return err
 		}
@@ -493,10 +590,10 @@ func cmdNew(name string) error {
 			return err
 		}
 	}
-	if err := exec.Command("git", "init", "-q", name).Run(); err != nil {
-		fmt.Fprintln(os.Stderr, "cmk: warning: git init failed:", err)
+	if err := exec.Command("git", "init", "-q", dir).Run(); err != nil {
+		fmt.Fprintln(errOut, "cmk: warning: git init failed:", err)
 	}
-	fmt.Fprintf(os.Stderr, "cmk: created %s\n  cd %s && cmk config && cmk run\n", name, name)
+	fmt.Fprintf(errOut, "cmk: created %s%s\n  cd %s && cmk run\n", dir, formatInitSummary(plan), dir)
 	return nil
 }
 
@@ -511,13 +608,16 @@ set(CMAKE_CXX_STANDARD 23)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)   # -std=c++23, not -std=gnu++23
 
+# C++23 ` + "`import std;`" + ` (requires CMake 4.5+ and a clangup libcxx/libcxx-pgo toolchain;
+# set cmake.version in cmk.yaml if your system CMake is older):
+# set(CMAKE_CXX_MODULE_STD ON)
+
 add_executable({name} src/main.cc)
 
-# Scope warnings and sanitizers to our own target. A global
-# add_compile_options() would also hit FetchContent/CPM dependencies.
+# Scope warnings to our own target. A global add_compile_options() would
+# also hit FetchContent/CPM dependencies. Sanitizers live in cmk.yaml's
+# Asan configuration (cmk run -c Asan / cmk test -c Asan).
 target_compile_options({name} PRIVATE -Wall -Wextra)
-target_compile_options({name} PRIVATE $<$<CONFIG:Debug>:-fsanitize=address,undefined>)
-target_link_options({name} PRIVATE $<$<CONFIG:Debug>:-fsanitize=address,undefined>)
 
 # Install rules: cmk install (cmake --install)
 include(GNUInstallDirs)
@@ -578,6 +678,8 @@ Checks: '
         '
 
 CheckOptions:
+  - key: bugprone-exception-escape.CheckMain
+    value: false
   - key: cppcoreguidelines-special-member-functions.AllowImplicitlyDeletedCopyOrMove
     value: true
 `

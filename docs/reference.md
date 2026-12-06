@@ -353,7 +353,7 @@ By default, `cmk` exposes each dependency to the top-level CMake configure as `-
 
 ### `cmk` commands
 
-- **`cmk new <name>`** (`n`) — Create a new C++23 project directory.
+- **`cmk new <name> [-y|--yes] [--toolchain <sel|system>] [--launcher <ccache|sccache|none>] [--asan[=false]]`** (`n`) — Create a new C++23 project directory with detected toolchain/launcher defaults and an `Asan` multi-config configuration.
 - **`cmk init [-f|--force] [-y|--yes] [--toolchain <sel|system>] [--launcher <ccache|sccache|none>] [--asan] [--gitignore]`** — Detect host/project defaults and generate `cmk.yaml`.
 - **`cmk config [-p <preset> | -b <dir>] [--fresh | --if-stale] [-- <cmake-args...>]`** (`c`) — Configure a managed build tree.
 - **`cmk build [target...] [-t|--target <t>]... [--clean-first] [-i|--interactive] [-- <tool-args...>]`** (`b`) — Build targets.
