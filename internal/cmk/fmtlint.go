@@ -996,6 +996,38 @@ func deduplicateDiagnostics(diags []lintDiagnostic) []lintDiagnostic {
 	return out
 }
 
+// resolveApplyReplacements looks for clang-apply-replacements next to
+// clang-tidy first, then through the project toolchain / PATH. Returns ""
+// when unavailable so cmk lint --fix can fall back to serial mode.
+func resolveApplyReplacements(p *Project, clangTidyPath string) string {
+	if clangTidyPath != "" {
+		sibling := filepath.Join(filepath.Dir(clangTidyPath), "clang-apply-replacements")
+		if path, err := exec.LookPath(sibling); err == nil {
+			return path
+		}
+	}
+	if path, err := p.tool("clang-apply-replacements"); err == nil {
+		return path
+	}
+	return ""
+}
+
+func dirHasYAMLFiles(dir string) bool {
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return false
+	}
+	for _, e := range entries {
+		if e.IsDir() || !strings.HasSuffix(e.Name(), ".yaml") {
+			continue
+		}
+		if info, err := e.Info(); err == nil && info.Size() > 0 {
+			return true
+		}
+	}
+	return false
+}
+
 func filterNonNoiseLines(text string) string {
 	var kept []string
 	for raw := range strings.Lines(text) {
@@ -1121,7 +1153,6 @@ func cmdLint(explicitPaths []string, options lintOptions, out, errOut io.Writer)
 	}
 
 	useColor := !options.JSON && stdoutIsTerminal()
-	tidyArgs := lintCommandArgs(lintDBDir, p.Cfg.Lint, options.WarningsAsErrors, options.Fix, useColor)
 	clangTidy, err := p.configuredTool("clang-tidy", p.Cfg.Lint.Command)
 	if err != nil {
 		return exitErr(2, err)
@@ -1133,9 +1164,41 @@ func cmdLint(explicitPaths []string, options lintOptions, out, errOut io.Writer)
 		return exitErr(2, err)
 	}
 
+	parallelFix := false
+	applyTool := ""
+	fixesDir := ""
 	workerJobs := jobs
 	if options.Fix {
-		workerJobs = 1 // overlapping fixes on shared headers corrupt files
+		if jobs > 1 && len(files) > 1 {
+			applyTool = resolveApplyReplacements(p, clangTidy)
+			if applyTool != "" {
+				var mkErr error
+				fixesDir, mkErr = os.MkdirTemp("", "cmk-lint-fixes-*")
+				if mkErr != nil {
+					return exitErr(2, mkErr)
+				}
+				defer os.RemoveAll(fixesDir)
+				parallelFix = true
+			} else {
+				if options.Verbose {
+					fmt.Fprintln(logOut, "clang-apply-replacements not found; running --fix serially.")
+				}
+				workerJobs = 1
+			}
+		} else {
+			workerJobs = 1
+		}
+	}
+
+	tidyArgs := lintCommandArgs(lintDBDir, p.Cfg.Lint, options.WarningsAsErrors, options.Fix && !parallelFix, useColor)
+
+	type lintItem struct {
+		idx  int
+		file string
+	}
+	items := make([]lintItem, len(files))
+	for i, f := range files {
+		items[i] = lintItem{idx: i, file: f}
 	}
 
 	type res struct {
@@ -1144,8 +1207,13 @@ func cmdLint(explicitPaths []string, options lintOptions, out, errOut io.Writer)
 		toolStderr string
 		failed     bool
 	}
-	results, errs := runParallel(files, workerJobs, func(file string) (res, error) {
-		cmd := exec.Command(clangTidy, append(append([]string(nil), tidyArgs...), file)...)
+	results, errs := runParallel(items, workerJobs, func(it lintItem) (res, error) {
+		args := append([]string(nil), tidyArgs...)
+		if parallelFix {
+			args = append(args, "--export-fixes="+filepath.Join(fixesDir, fmt.Sprintf("fix-%06d.yaml", it.idx)))
+		}
+		args = append(args, it.file)
+		cmd := exec.Command(clangTidy, args...)
 		cmd.Dir = p.Root
 		var stdout, stderr bytes.Buffer
 		cmd.Stdout = &stdout
@@ -1154,7 +1222,7 @@ func cmdLint(explicitPaths []string, options lintOptions, out, errOut io.Writer)
 		failed := false
 		if err != nil {
 			if _, ok := err.(*exec.ExitError); !ok {
-				return res{}, fmt.Errorf("clang-tidy failed to start for %s: %w", file, err)
+				return res{}, fmt.Errorf("clang-tidy failed to start for %s: %w", it.file, err)
 			}
 			failed = true
 		}
@@ -1178,7 +1246,7 @@ func cmdLint(explicitPaths []string, options lintOptions, out, errOut io.Writer)
 			}
 		}
 		return res{
-			file:       file,
+			file:       it.file,
 			diags:      diags,
 			toolStderr: toolErr,
 			failed:     failed,
@@ -1221,6 +1289,17 @@ func cmdLint(explicitPaths []string, options lintOptions, out, errOut io.Writer)
 
 	if toolFailures > 0 {
 		return exitErr(2, fmt.Errorf("%d/%d file(s) failed to run clang-tidy", toolFailures, len(files)))
+	}
+
+	if parallelFix && dirHasYAMLFiles(fixesDir) {
+		applyCmd := exec.Command(applyTool, "--ignore-insert-conflict", fixesDir)
+		applyCmd.Dir = p.Root
+		if outBytes, err := applyCmd.CombinedOutput(); err != nil {
+			if msg := strings.TrimSpace(string(outBytes)); msg != "" {
+				fmt.Fprintln(errOut, msg)
+			}
+			return exitErr(2, fmt.Errorf("clang-apply-replacements failed: %w", err))
+		}
 	}
 
 	if options.JSON {

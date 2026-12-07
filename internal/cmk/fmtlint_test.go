@@ -598,3 +598,112 @@ exit "$rc"
 		t.Fatalf("lint -j 0 exited %d, want 2", code)
 	}
 }
+
+func TestLintParallelFixWithApplyReplacementsAndFallback(t *testing.T) {
+	t.Run("parallel_export_fixes", func(t *testing.T) {
+		toolDir := t.TempDir()
+		applyLog := filepath.Join(t.TempDir(), "apply.log")
+
+		fakeTidy := filepath.Join(toolDir, "clang-tidy")
+		tidyScript := `#!/bin/sh
+set -eu
+export_file=""
+saw_fix=0
+for arg in "$@"; do
+  case "$arg" in
+    --export-fixes=*) export_file="${arg#--export-fixes=}" ;;
+    --fix) saw_fix=1 ;;
+  esac
+done
+if [ "$saw_fix" = "1" ]; then
+  echo "unexpected --fix in parallel mode" >&2
+  exit 1
+fi
+if [ -z "$export_file" ]; then
+  echo "missing --export-fixes" >&2
+  exit 1
+fi
+printf "MainSourceFile: test\nDiagnostics: []\n" > "$export_file"
+`
+		if err := os.WriteFile(fakeTidy, []byte(tidyScript), 0o755); err != nil {
+			t.Fatal(err)
+		}
+
+		fakeApply := filepath.Join(toolDir, "clang-apply-replacements")
+		applyScript := `#!/bin/sh
+set -eu
+dir=""
+for arg in "$@"; do
+  dir="$arg"
+done
+count=$(ls -1 "$dir"/*.yaml 2>/dev/null | wc -l | tr -d ' ')
+printf "%s|%s\n" "$*" "$count" > "` + applyLog + `"
+`
+		if err := os.WriteFile(fakeApply, []byte(applyScript), 0o755); err != nil {
+			t.Fatal(err)
+		}
+
+		t.Setenv("PATH", toolDir+string(os.PathListSeparator)+os.Getenv("PATH"))
+		root, buildDir := setupForeignLintProject(t)
+		t.Chdir(root)
+
+		var out, errBuf bytes.Buffer
+		if code := Run([]string{"lint", "-b", buildDir, "--fix", "-j", "2", "src"}, &out, &errBuf, "test"); code != 0 {
+			t.Fatalf("lint --fix exited %d: out=%q err=%q", code, out.String(), errBuf.String())
+		}
+		logged, err := os.ReadFile(applyLog)
+		if err != nil {
+			t.Fatalf("expected clang-apply-replacements to run: %v", err)
+		}
+		if !strings.Contains(string(logged), "--ignore-insert-conflict") || !strings.HasSuffix(strings.TrimSpace(string(logged)), "|2") {
+			t.Fatalf("unexpected apply invocation: %q", string(logged))
+		}
+	})
+
+	t.Run("serial_fallback_without_apply_tool", func(t *testing.T) {
+		toolDir := t.TempDir()
+		fixCountFile := filepath.Join(t.TempDir(), "fix.log")
+		fakeTidy := filepath.Join(toolDir, "clang-tidy")
+		tidyScript := `#!/bin/sh
+set -eu
+saw_fix=0
+for arg in "$@"; do
+  case "$arg" in
+    --fix) saw_fix=1 ;;
+    --export-fixes=*) echo "unexpected --export-fixes in fallback mode" >&2; exit 1 ;;
+  esac
+done
+if [ "$saw_fix" != "1" ]; then
+  echo "expected --fix in fallback mode" >&2
+  exit 1
+fi
+echo "ok" >> "` + fixCountFile + `"
+`
+		if err := os.WriteFile(fakeTidy, []byte(tidyScript), 0o755); err != nil {
+			t.Fatal(err)
+		}
+
+		root, buildDir := setupForeignLintProject(t)
+		t.Chdir(root)
+
+		// Restrict PATH to only toolDir (with sh/git symlinks) so clang-apply-replacements is unavailable.
+		for _, bin := range []string{"git", "sh"} {
+			if p, err := exec.LookPath(bin); err == nil {
+				_ = os.Symlink(p, filepath.Join(toolDir, bin))
+			}
+		}
+		t.Setenv("PATH", toolDir)
+
+		var out, errBuf bytes.Buffer
+		if code := Run([]string{"lint", "-b", buildDir, "--fix", "-j", "2", "src"}, &out, &errBuf, "test"); code != 0 {
+			t.Fatalf("lint --fix fallback exited %d: out=%q err=%q", code, out.String(), errBuf.String())
+		}
+		data, err := os.ReadFile(fixCountFile)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if lines := strings.Split(strings.TrimSpace(string(data)), "\n"); len(lines) != 2 {
+			t.Fatalf("expected 2 serial --fix runs, got %d (%q)", len(lines), string(data))
+		}
+	})
+}

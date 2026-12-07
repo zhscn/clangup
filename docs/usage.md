@@ -401,7 +401,7 @@ cmk lint --commit HEAD~1    # lint files touched by a specific commit
 cmk lint --branch           # lint files changed since merge-base with origin/main (or main)
 cmk lint --branch release   # lint files changed since merge-base with 'release'
 cmk lint -i                 # interactively select a file from compile_commands.json via fzf
-cmk lint src/main.cc --fix  # apply clang-tidy fixes serially
+cmk lint src/ --fix -j 4    # export fixes in parallel and apply via clang-apply-replacements (falls back to serial --fix)
 cmk lint src/ -j 4          # recursively lint a directory with bounded parallelism
 cmk lint --all -W --json    # lint all tracked files as JSON (exits 1 on findings, 2 on error)
 ```
