@@ -388,7 +388,9 @@ cmk fmt                     # format files changed since HEAD
 cmk fmt --staged            # format staged files (ideal for pre-commit hooks)
 cmk fmt --commit HEAD~1     # format files touched by a specific commit
 cmk fmt --branch            # format files changed since merge-base with origin/main (or main)
-cmk fmt --all --dry-run     # check all tracked files in CI (exits non-zero if unformatted)
+cmk fmt --all --check       # check all tracked files in CI (exits 1 if unformatted, 2 on error)
+cmk fmt --branch --diff     # show unified diff of formatting changes without modifying files
+cmk fmt --all --check --json # emit machine-readable JSON formatting report
 cmk fmt src/                # recursively format C/C++ files under a directory (skips build trees)
 cmk fmt src/main.cc -j 4    # format explicit files with bounded parallelism
 

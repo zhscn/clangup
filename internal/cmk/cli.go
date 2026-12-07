@@ -1,12 +1,41 @@
 package cmk
 
 import (
+	"errors"
 	"fmt"
 	"io"
 
 	"github.com/spf13/cobra"
 	"github.com/spf13/pflag"
 )
+
+// exitCodeError carries an explicit process exit code for commands that
+// distinguish findings (1) from operational or usage failures (2).
+type exitCodeError struct {
+	code   int
+	err    error
+	silent bool
+}
+
+func (e *exitCodeError) Error() string {
+	if e.err == nil {
+		return ""
+	}
+	return e.err.Error()
+}
+
+func (e *exitCodeError) Unwrap() error { return e.err }
+
+func exitErr(code int, err error) error {
+	if err == nil {
+		return nil
+	}
+	var existing *exitCodeError
+	if errors.As(err, &existing) {
+		return err
+	}
+	return &exitCodeError{code: code, err: err}
+}
 
 // treeOptions selects which build tree a command acts on: a managed
 // preset, an explicit directory, and the configuration within it.
@@ -61,8 +90,9 @@ func (s scopeOptions) hasAny() bool {
 
 type fmtOptions struct {
 	scopeOptions
-	Jobs            int
-	DryRun, Verbose bool
+	Jobs                       int
+	DryRun, Check, Diff, JSON  bool
+	Verbose                    bool
 }
 
 type lintOptions struct {
@@ -386,10 +416,10 @@ func newFmtCommand() *cobra.Command {
 	options.Jobs = defaultJobs()
 	command := &cobra.Command{Use: "fmt [path...]", Aliases: []string{"f"}, Short: "Format source files with clang-format", Args: cobra.ArbitraryArgs, RunE: func(command *cobra.Command, args []string) error {
 		if len(args) > 0 && options.hasAny() {
-			return fmt.Errorf("pass path(s), or one format scope")
+			return exitErr(2, fmt.Errorf("pass path(s), or one format scope"))
 		}
 		if options.Jobs <= 0 {
-			return fmt.Errorf("--jobs must be positive")
+			return exitErr(2, fmt.Errorf("--jobs must be positive"))
 		}
 		return cmdFmt(args, options, command.OutOrStdout(), command.ErrOrStderr())
 	}}
@@ -401,7 +431,10 @@ func newFmtCommand() *cobra.Command {
 	flags.StringVar(&options.Branch, "branch", "", "Format files changed from a merge base (default: origin/main or main)")
 	flags.Lookup("branch").NoOptDefVal = "auto"
 	flags.IntVarP(&options.Jobs, "jobs", "j", options.Jobs, "Parallel jobs")
-	flags.BoolVarP(&options.DryRun, "dry-run", "d", false, "Print files that need formatting")
+	flags.BoolVarP(&options.DryRun, "dry-run", "d", false, "Check formatting without modifying files")
+	flags.BoolVar(&options.Check, "check", false, "Check formatting without modifying files (alias for --dry-run)")
+	flags.BoolVar(&options.Diff, "diff", false, "Show unified diff of formatting changes without modifying files")
+	flags.BoolVar(&options.JSON, "json", false, "Emit machine-readable JSON output")
 	flags.BoolVarP(&options.Verbose, "verbose", "v", false, "Print verbose output")
 	command.MarkFlagsMutuallyExclusive("all", "staged", "unstaged", "commit", "branch")
 	return command
@@ -475,6 +508,13 @@ func Run(args []string, stdout, stderr io.Writer, version string) int {
 	if err := command.Execute(); err != nil {
 		if code, ok := commandSignalExitCode(err); ok {
 			return code
+		}
+		var codeErr *exitCodeError
+		if errors.As(err, &codeErr) {
+			if !codeErr.silent && codeErr.err != nil {
+				fmt.Fprintln(stderr, "cmk:", codeErr.err)
+			}
+			return codeErr.code
 		}
 		fmt.Fprintln(stderr, "cmk:", err)
 		return 1

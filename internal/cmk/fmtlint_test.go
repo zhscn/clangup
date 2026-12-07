@@ -2,6 +2,7 @@ package cmk
 
 import (
 	"bytes"
+	"encoding/json"
 	"io"
 	"os"
 	"os/exec"
@@ -335,10 +336,108 @@ func TestFmtBranchCommitDirAndJobsCLI(t *testing.T) {
 		t.Fatalf("fmt . --dry-run exited %d: stdout=%q stderr=%q", code, out.String(), errBuf.String())
 	}
 
-	// Non-positive --jobs rejected
+	// Non-positive --jobs rejected with exit code 2
 	out.Reset()
 	errBuf.Reset()
-	if code := Run([]string{"fmt", "-j", "0"}, &out, &errBuf, "test"); code == 0 {
-		t.Fatal("expected fmt -j 0 to fail")
+	if code := Run([]string{"fmt", "-j", "0"}, &out, &errBuf, "test"); code != 2 {
+		t.Fatalf("fmt -j 0 exited %d, want 2", code)
+	}
+}
+
+func TestParseClangFormatReplacementsAndUnifiedDiff(t *testing.T) {
+	src := []byte("int a=1;\nint  b=2;\n")
+	xmlData := []byte(`<?xml version='1.0'?>
+<replacements xml:space='preserve' incomplete_format='false'>
+<replacement offset='5' length='1'> = </replacement>
+<replacement offset='12' length='2'> </replacement>
+</replacements>`)
+	repls, err := parseClangFormatReplacements(xmlData, src)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []fmtJSONReplacement{
+		{Line: 1, Column: 6, Length: 1},
+		{Line: 2, Column: 4, Length: 2},
+	}
+	if !slices.Equal(repls, want) {
+		t.Fatalf("replacements = %+v, want %+v", repls, want)
+	}
+
+	diff := unifiedDiff("src/a.cc", []byte("int a=1;\nint b=2;\n"), []byte("int a = 1;\nint b=2;\n"))
+	if !strings.Contains(diff, "--- a/src/a.cc\n+++ b/src/a.cc\n") {
+		t.Fatalf("missing diff header:\n%s", diff)
+	}
+	if !strings.Contains(diff, "-int a=1;\n+int a = 1;\n") {
+		t.Fatalf("missing changed lines:\n%s", diff)
+	}
+}
+
+func TestFmtCheckDiffJSONAndExitCodes(t *testing.T) {
+	root := initGitRepo(t)
+	fakeFmt := writeFakeClangFormat(t, t.TempDir())
+	cmkYAML := "version: 1\nformat:\n  command: " + fakeFmt + "\n"
+	okFile := filepath.Join(root, "src", "ok.cc")
+	badFile := filepath.Join(root, "src", "bad.cc")
+	for path, content := range map[string]string{
+		filepath.Join(root, "cmk.yaml"): cmkYAML,
+		okFile:                          "int ok = 1;\n",
+		badFile:                         "int line1 = 1;\n// UNFORMATTED\n",
+	} {
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	gitRun(t, root, "add", ".")
+	gitRun(t, root, "commit", "-m", "init")
+	t.Chdir(root)
+
+	// --check returns exit code 1 when formatting is needed
+	var out, errBuf bytes.Buffer
+	if code := Run([]string{"fmt", "--all", "--check"}, &out, &errBuf, "test"); code != 1 {
+		t.Fatalf("fmt --check exited %d, want 1; out=%q err=%q", code, out.String(), errBuf.String())
+	}
+	if !strings.Contains(out.String(), badFile) || strings.Contains(out.String(), okFile) {
+		t.Fatalf("unexpected --check output: %q", out.String())
+	}
+
+	// --diff prints unified diff without modifying the file
+	out.Reset()
+	errBuf.Reset()
+	if code := Run([]string{"fmt", "--all", "--diff"}, &out, &errBuf, "test"); code != 1 {
+		t.Fatalf("fmt --diff exited %d, want 1", code)
+	}
+	if !strings.Contains(out.String(), "--- a/src/bad.cc") || !strings.Contains(out.String(), "-// UNFORMATTED\n+// FORMATTED\n") {
+		t.Fatalf("unexpected diff output:\n%s", out.String())
+	}
+	raw, _ := os.ReadFile(badFile)
+	if !strings.Contains(string(raw), "UNFORMATTED") {
+		t.Fatal("--diff modified file on disk")
+	}
+
+	// --check --json emits clean JSON on stdout, empty stderr, exit code 1
+	out.Reset()
+	errBuf.Reset()
+	if code := Run([]string{"fmt", "--all", "--check", "--json"}, &out, &errBuf, "test"); code != 1 {
+		t.Fatalf("fmt --check --json exited %d, want 1; err=%q", code, errBuf.String())
+	}
+	if errBuf.Len() != 0 {
+		t.Fatalf("expected empty stderr in --json mode, got %q", errBuf.String())
+	}
+	var rep fmtJSONReport
+	if err := json.Unmarshal(out.Bytes(), &rep); err != nil {
+		t.Fatalf("invalid json: %v\n%s", err, out.String())
+	}
+	if rep.Checked != 2 || rep.Changed != 1 || !rep.DryRun || len(rep.Files) != 2 {
+		t.Fatalf("unexpected report: %+v", rep)
+	}
+
+	// Missing file returns operational exit code 2
+	out.Reset()
+	errBuf.Reset()
+	if code := Run([]string{"fmt", "does-not-exist.cc"}, &out, &errBuf, "test"); code != 2 {
+		t.Fatalf("fmt missing file exited %d, want 2", code)
 	}
 }
