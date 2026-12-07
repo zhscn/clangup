@@ -90,18 +90,18 @@ func (s scopeOptions) hasAny() bool {
 
 type fmtOptions struct {
 	scopeOptions
-	Jobs                       int
-	DryRun, Check, Diff, JSON  bool
-	Verbose                    bool
+	Jobs                      int
+	DryRun, Check, Diff, JSON bool
+	Verbose                   bool
 }
 
 type lintOptions struct {
 	treeOptions
 	scopeOptions
-	Jobs                      int
-	Interactive, Fix          bool
-	WarningsAsErrors, JSON    bool
-	Verbose                   bool
+	Jobs                   int
+	Interactive, Fix       bool
+	WarningsAsErrors, JSON bool
+	Verbose                bool
 }
 
 func addTreeFlags(flags *pflag.FlagSet, options *treeOptions) {

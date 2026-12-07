@@ -279,11 +279,11 @@ func TestFmtBranchCommitDirAndJobsCLI(t *testing.T) {
 	fakeFmt := writeFakeClangFormat(t, t.TempDir())
 	cmkYAML := "version: 1\nformat:\n  command: " + fakeFmt + "\n  ignore:\n    - vendor/**\n"
 	for rel, content := range map[string]string{
-		"cmk.yaml":         cmkYAML,
-		"src/base.cc":      "int ok = 1;\n",
-		"vendor/third.cc":  "// UNFORMATTED\n",
+		"cmk.yaml":          cmkYAML,
+		"src/base.cc":       "int ok = 1;\n",
+		"vendor/third.cc":   "// UNFORMATTED\n",
 		"build/build.ninja": "rule cc\n",
-		"build/gen.cc":     "// UNFORMATTED\n",
+		"build/gen.cc":      "// UNFORMATTED\n",
 	} {
 		path := filepath.Join(root, rel)
 		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {

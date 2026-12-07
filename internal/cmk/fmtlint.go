@@ -804,10 +804,10 @@ func lintCommandArgs(dir string, cfg LintCfg, warningsAsErrors, fix, useColor bo
 }
 
 type lintNote struct {
-	File     string   `json:"file"`
-	Line     int      `json:"line"`
-	Column   int      `json:"column"`
-	Message  string   `json:"message"`
+	File     string `json:"file"`
+	Line     int    `json:"line"`
+	Column   int    `json:"column"`
+	Message  string `json:"message"`
 	rawLines []string
 }
 
