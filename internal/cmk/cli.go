@@ -98,8 +98,10 @@ type fmtOptions struct {
 type lintOptions struct {
 	treeOptions
 	scopeOptions
+	Jobs                      int
 	Interactive, Fix          bool
-	WarningsAsErrors, Verbose bool
+	WarningsAsErrors, JSON    bool
+	Verbose                   bool
 }
 
 func addTreeFlags(flags *pflag.FlagSet, options *treeOptions) {
@@ -442,11 +444,15 @@ func newFmtCommand() *cobra.Command {
 
 func newLintCommand() *cobra.Command {
 	var options lintOptions
-	command := &cobra.Command{Use: "lint [file...]", Aliases: []string{"l"}, Short: "Lint source files with clang-tidy", Args: cobra.ArbitraryArgs, RunE: func(_ *cobra.Command, args []string) error {
+	options.Jobs = defaultJobs()
+	command := &cobra.Command{Use: "lint [path...]", Aliases: []string{"l"}, Short: "Lint source files with clang-tidy", Args: cobra.ArbitraryArgs, RunE: func(command *cobra.Command, args []string) error {
 		if len(args) > 0 && (options.Interactive || options.hasAny()) {
-			return fmt.Errorf("pass file(s), or one lint scope")
+			return exitErr(2, fmt.Errorf("pass path(s), or one lint scope"))
 		}
-		return cmdLint(args, options)
+		if options.Jobs <= 0 {
+			return exitErr(2, fmt.Errorf("--jobs must be positive"))
+		}
+		return cmdLint(args, options, command.OutOrStdout(), command.ErrOrStderr())
 	}}
 	flags := command.Flags()
 	addTreeFlags(flags, &options.treeOptions)
@@ -458,8 +464,10 @@ func newLintCommand() *cobra.Command {
 	flags.StringVar(&options.Commit, "commit", "", "Lint files changed by one commit")
 	flags.StringVar(&options.Branch, "branch", "", "Lint files changed from a merge base (default: origin/main or main)")
 	flags.Lookup("branch").NoOptDefVal = "auto"
-	flags.BoolVar(&options.Fix, "fix", false, "Apply suggested fixes serially")
+	flags.IntVarP(&options.Jobs, "jobs", "j", options.Jobs, "Parallel jobs")
+	flags.BoolVar(&options.Fix, "fix", false, "Apply suggested fixes")
 	flags.BoolVarP(&options.WarningsAsErrors, "warnings-as-errors", "W", false, "Treat warnings as errors")
+	flags.BoolVar(&options.JSON, "json", false, "Emit machine-readable JSON output")
 	flags.BoolVarP(&options.Verbose, "verbose", "v", false, "Print verbose output")
 	command.MarkFlagsMutuallyExclusive("interactive", "all", "staged", "unstaged", "commit", "branch")
 	return command

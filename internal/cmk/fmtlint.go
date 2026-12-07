@@ -2,6 +2,7 @@ package cmk
 
 import (
 	"bytes"
+	"cmp"
 	"encoding/json"
 	"encoding/xml"
 	"errors"
@@ -11,7 +12,10 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
+	"slices"
 	"sort"
+	"strconv"
 	"strings"
 )
 
@@ -799,44 +803,259 @@ func lintCommandArgs(dir string, cfg LintCfg, warningsAsErrors, fix, useColor bo
 	return append(args, cfg.ExtraArgs...)
 }
 
-func cmdLint(explicitFiles []string, options lintOptions) error {
+type lintNote struct {
+	File     string   `json:"file"`
+	Line     int      `json:"line"`
+	Column   int      `json:"column"`
+	Message  string   `json:"message"`
+	rawLines []string
+}
+
+type lintDiagnostic struct {
+	File     string     `json:"file"`
+	Line     int        `json:"line"`
+	Column   int        `json:"column"`
+	Severity string     `json:"severity"`
+	Message  string     `json:"message"`
+	Check    string     `json:"check,omitempty"`
+	Notes    []lintNote `json:"notes,omitempty"`
+	rawLines []string
+}
+
+type lintJSONReport struct {
+	Files       int              `json:"files"`
+	Warnings    int              `json:"warnings"`
+	Errors      int              `json:"errors"`
+	Diagnostics []lintDiagnostic `json:"diagnostics"`
+}
+
+var (
+	ansiEscapeRe = regexp.MustCompile(`\x1b\[[0-9;]*[A-Za-z]`)
+	diagLocRe    = regexp.MustCompile(`^(.+?):(\d+):(\d+): (warning|error|fatal error|note): (.+?)(?: \[([^\]]+)\])?$`)
+	diagNoLocRe  = regexp.MustCompile(`^(warning|error|fatal error): (.+?)(?: \[([^\]]+)\])?$`)
+	tidyNoiseRe  = regexp.MustCompile(`^(?:\d+ warnings?(?: and \d+ errors?)? generated\.|Suppressed \d+ warnings? .*|Use -header-filter=.*|\d+ warnings? treated as errors?\.?|Error while processing .+\.)$`)
+)
+
+func stripANSI(s string) string {
+	return ansiEscapeRe.ReplaceAllString(s, "")
+}
+
+func canonicalDiagPath(root, file string) string {
+	if file == "" {
+		return ""
+	}
+	if !filepath.IsAbs(file) && root != "" {
+		file = filepath.Join(root, file)
+	}
+	return filepath.Clean(file)
+}
+
+func isClangTidyNoiseLine(line string) bool {
+	trimmed := strings.TrimSpace(stripANSI(line))
+	return trimmed == "" || tidyNoiseRe.MatchString(trimmed)
+}
+
+// parseClangTidyOutput parses clang-tidy diagnostic blocks (with attached
+// source snippets and notes) from text, preserving original colored lines for
+// terminal rendering while normalizing metadata for deduplication and JSON.
+func parseClangTidyOutput(root, text string) []lintDiagnostic {
+	if strings.TrimSpace(text) == "" {
+		return nil
+	}
+	var diags []lintDiagnostic
+	var cur *lintDiagnostic
+	var curNote *lintNote
+
+	flush := func() {
+		if curNote != nil && cur != nil {
+			cur.Notes = append(cur.Notes, *curNote)
+			curNote = nil
+		}
+		if cur != nil {
+			diags = append(diags, *cur)
+			cur = nil
+		}
+	}
+
+	for raw := range strings.Lines(text) {
+		rawLine := strings.TrimRight(raw, "\r\n")
+		plain := stripANSI(rawLine)
+
+		if m := diagLocRe.FindStringSubmatch(plain); m != nil {
+			file := canonicalDiagPath(root, m[1])
+			lineNum, _ := strconv.Atoi(m[2])
+			colNum, _ := strconv.Atoi(m[3])
+			sev := m[4]
+			msg := m[5]
+			check := m[6]
+			if sev == "note" {
+				if cur != nil {
+					if curNote != nil {
+						cur.Notes = append(cur.Notes, *curNote)
+					}
+					curNote = &lintNote{
+						File:     file,
+						Line:     lineNum,
+						Column:   colNum,
+						Message:  msg,
+						rawLines: []string{rawLine},
+					}
+					continue
+				}
+			} else {
+				flush()
+				cur = &lintDiagnostic{
+					File:     file,
+					Line:     lineNum,
+					Column:   colNum,
+					Severity: sev,
+					Message:  msg,
+					Check:    check,
+					rawLines: []string{rawLine},
+				}
+				continue
+			}
+		} else if m := diagNoLocRe.FindStringSubmatch(plain); m != nil {
+			flush()
+			cur = &lintDiagnostic{
+				Severity: m[1],
+				Message:  m[2],
+				Check:    m[3],
+				rawLines: []string{rawLine},
+			}
+			continue
+		}
+
+		if curNote != nil {
+			curNote.rawLines = append(curNote.rawLines, rawLine)
+		} else if cur != nil {
+			cur.rawLines = append(cur.rawLines, rawLine)
+		}
+	}
+	flush()
+	return diags
+}
+
+func (d *lintDiagnostic) dedupKey() string {
+	var b strings.Builder
+	fmt.Fprintf(&b, "%s:%d:%d:%s:%s:%s", d.File, d.Line, d.Column, d.Severity, d.Check, d.Message)
+	for _, n := range d.Notes {
+		fmt.Fprintf(&b, "\x00%s:%d:%d:%s", n.File, n.Line, n.Column, n.Message)
+	}
+	return b.String()
+}
+
+func severityRank(sev string) int {
+	switch sev {
+	case "fatal error":
+		return 0
+	case "error":
+		return 1
+	case "warning":
+		return 2
+	default:
+		return 3
+	}
+}
+
+// deduplicateDiagnostics collapses identical diagnostics (e.g. shared headers
+// reported by multiple translation units) and sorts them deterministically by
+// file, line, column, severity, check, and message.
+func deduplicateDiagnostics(diags []lintDiagnostic) []lintDiagnostic {
+	if len(diags) == 0 {
+		return nil
+	}
+	seen := make(map[string]bool, len(diags))
+	out := make([]lintDiagnostic, 0, len(diags))
+	for _, d := range diags {
+		key := d.dedupKey()
+		if seen[key] {
+			continue
+		}
+		seen[key] = true
+		out = append(out, d)
+	}
+	slices.SortStableFunc(out, func(a, b lintDiagnostic) int {
+		if c := cmp.Compare(a.File, b.File); c != 0 {
+			return c
+		}
+		if c := cmp.Compare(a.Line, b.Line); c != 0 {
+			return c
+		}
+		if c := cmp.Compare(a.Column, b.Column); c != 0 {
+			return c
+		}
+		if c := cmp.Compare(severityRank(a.Severity), severityRank(b.Severity)); c != 0 {
+			return c
+		}
+		if c := cmp.Compare(a.Check, b.Check); c != 0 {
+			return c
+		}
+		return cmp.Compare(a.Message, b.Message)
+	})
+	return out
+}
+
+func filterNonNoiseLines(text string) string {
+	var kept []string
+	for raw := range strings.Lines(text) {
+		line := strings.TrimRight(raw, "\r\n")
+		if !isClangTidyNoiseLine(line) {
+			kept = append(kept, line)
+		}
+	}
+	return strings.Join(kept, "\n")
+}
+
+func cmdLint(explicitPaths []string, options lintOptions, out, errOut io.Writer) error {
+	if out == nil {
+		out = os.Stdout
+	}
+	if errOut == nil {
+		errOut = os.Stderr
+	}
+	logOut := out
+	if options.JSON {
+		logOut = errOut
+	}
+
 	// clang-tidy reads this build dir's compile_commands.json; on a stale
 	// configuration its diagnostics reflect flags nobody builds with, so
 	// lint resolves its tree exactly like the build commands do.
 	tree, err := resolveBuildTree(variantOptions{treeOptions: options.treeOptions}, false)
 	if err != nil {
-		return err
+		return exitErr(2, err)
 	}
 	p, dir := tree.p, tree.dir
 	cdbPath := filepath.Join(dir, "compile_commands.json")
 	if _, err := os.Stat(cdbPath); err != nil {
 		if !os.IsNotExist(err) {
-			return err
+			return exitErr(2, err)
 		}
-		fmt.Fprintf(os.Stderr, "compile_commands.json missing in %s — running `cmake` to generate it.\n", dir)
+		fmt.Fprintf(errOut, "compile_commands.json missing in %s — running `cmake` to generate it.\n", dir)
 		// In a foreign tree the export is simply off; turning it on is the
 		// one change cmk makes, and it leaves the rest of the cache alone.
 		if err := tree.regenerate("-DCMAKE_EXPORT_COMPILE_COMMANDS=ON"); err != nil {
-			return err
+			return exitErr(2, err)
 		}
 		if _, err := os.Stat(cdbPath); err != nil {
-			return fmt.Errorf("compile_commands.json still missing after refresh; ensure CMAKE_EXPORT_COMPILE_COMMANDS=ON in %s", dir)
+			return exitErr(2, fmt.Errorf("compile_commands.json still missing after refresh; ensure CMAKE_EXPORT_COMPILE_COMMANDS=ON in %s", dir))
 		}
 	}
 	lintDBDir, selectedConfig, err := tree.lintCompilationDatabase()
 	if err != nil {
-		return err
+		return exitErr(2, err)
 	}
 	cdb, err := compileDBFiles(lintDBDir)
 	if err != nil {
-		return err
+		return exitErr(2, err)
 	}
 
 	var files []string
 	if options.Interactive {
 		cands := append([]string(nil), cdb...)
 		if len(cands) == 0 {
-			return fmt.Errorf("no source files in %s", filepath.Join(lintDBDir, "compile_commands.json"))
+			return exitErr(2, fmt.Errorf("no source files in %s", filepath.Join(lintDBDir, "compile_commands.json")))
 		}
 		display := make([]string, len(cands))
 		for i, candidate := range cands {
@@ -849,10 +1068,10 @@ func cmdLint(explicitFiles []string, options lintOptions) error {
 		}
 		sel, err := completingRead(display)
 		if err != nil {
-			return err
+			return exitErr(2, err)
 		}
 		if sel == "" {
-			return errors.New("no source file selected")
+			return exitErr(2, errors.New("no source file selected"))
 		}
 		for i, shown := range display {
 			if shown == sel {
@@ -861,60 +1080,71 @@ func cmdLint(explicitFiles []string, options lintOptions) error {
 			}
 		}
 		if len(files) == 0 {
-			return fmt.Errorf("selected file %q not found in compile database", sel)
+			return exitErr(2, fmt.Errorf("selected file %q not found in compile database", sel))
 		}
-	} else if len(explicitFiles) > 0 {
-		files, err = resolveExplicitFiles(explicitFiles)
+	} else if len(explicitPaths) > 0 {
+		files, err = resolveExplicitPaths(p.Root, explicitPaths, p.Cfg.Lint.Ignore, options.Verbose, logOut)
 		if err != nil {
-			return err
+			return exitErr(2, err)
 		}
 	} else {
-		files, err = selectLintScopeFiles(p, options)
+		files, err = selectScopedFiles(p, options.scopeOptions, p.Cfg.Lint.Ignore, options.Verbose, logOut)
 		if err != nil {
-			return err
+			return exitErr(2, err)
 		}
 	}
 	if len(files) == 0 {
-		fmt.Println("No source files to lint.")
+		if options.JSON {
+			return writeJSON(out, lintJSONReport{
+				Files:       0,
+				Warnings:    0,
+				Errors:      0,
+				Diagnostics: []lintDiagnostic{},
+			})
+		}
+		fmt.Fprintln(out, "No source files to lint.")
 		return nil
 	}
 	if options.Verbose {
 		if selectedConfig != "" {
-			fmt.Println("CMake configuration:", selectedConfig)
+			fmt.Fprintln(logOut, "CMake configuration:", selectedConfig)
 		}
-		fmt.Println("Compilation database:", filepath.Join(lintDBDir, "compile_commands.json"))
+		fmt.Fprintln(logOut, "Compilation database:", filepath.Join(lintDBDir, "compile_commands.json"))
 		for _, file := range files {
-			fmt.Println(file)
+			fmt.Fprintln(logOut, file)
 		}
 	}
 
-	useColor := stdoutIsTerminal()
+	jobs := options.Jobs
+	if jobs <= 0 {
+		jobs = defaultJobs()
+	}
+
+	useColor := !options.JSON && stdoutIsTerminal()
 	tidyArgs := lintCommandArgs(lintDBDir, p.Cfg.Lint, options.WarningsAsErrors, options.Fix, useColor)
 	clangTidy, err := p.configuredTool("clang-tidy", p.Cfg.Lint.Command)
 	if err != nil {
-		return err
+		return exitErr(2, err)
 	}
-	if err := tree.prepareLintRustDeps(defaultJobs(), options.Verbose); err != nil {
-		return err
+	if err := tree.prepareLintRustDeps(jobs, options.Verbose); err != nil {
+		return exitErr(2, err)
 	}
-	if err := tree.prepareLintModuleDeps(lintDBDir, files, defaultJobs(), options.Verbose); err != nil {
-		return err
+	if err := tree.prepareLintModuleDeps(lintDBDir, files, jobs, options.Verbose); err != nil {
+		return exitErr(2, err)
 	}
 
-	jobs := defaultJobs()
+	workerJobs := jobs
 	if options.Fix {
-		jobs = 1 // overlapping fixes on shared headers corrupt files
+		workerJobs = 1 // overlapping fixes on shared headers corrupt files
 	}
 
 	type res struct {
-		file     string
-		stdout   string
-		stderr   string
-		warnings int
-		errors   int
-		failed   bool
+		file       string
+		diags      []lintDiagnostic
+		toolStderr string
+		failed     bool
 	}
-	results, errs := runParallel(files, jobs, func(file string) (res, error) {
+	results, errs := runParallel(files, workerJobs, func(file string) (res, error) {
 		cmd := exec.Command(clangTidy, append(append([]string(nil), tidyArgs...), file)...)
 		cmd.Dir = p.Root
 		var stdout, stderr bytes.Buffer
@@ -929,60 +1159,137 @@ func cmdLint(explicitFiles []string, options lintOptions) error {
 			failed = true
 		}
 		stdoutText, stderrText := stdout.String(), stderr.String()
+		diags := parseClangTidyOutput(p.Root, stdoutText)
+		if len(diags) == 0 && strings.TrimSpace(stderrText) != "" {
+			diags = parseClangTidyOutput(p.Root, stderrText)
+		}
+		var toolErr string
+		if failed && len(diags) == 0 {
+			parts := []string{}
+			if s := filterNonNoiseLines(stderrText); s != "" {
+				parts = append(parts, s)
+			}
+			if s := strings.TrimSpace(stdoutText); s != "" {
+				parts = append(parts, s)
+			}
+			toolErr = strings.Join(parts, "\n")
+			if toolErr == "" {
+				toolErr = "clang-tidy exited with an error and no diagnostics"
+			}
+		}
 		return res{
-			file:     file,
-			stdout:   stdoutText,
-			stderr:   stderrText,
-			warnings: countDiagnostics(stdoutText, "warning:") + countDiagnostics(stderrText, "warning:"),
-			errors:   countDiagnostics(stdoutText, "error:") + countDiagnostics(stderrText, "error:"),
-			failed:   failed,
+			file:       file,
+			diags:      diags,
+			toolStderr: toolErr,
+			failed:     failed,
 		}, nil
 	})
 
-	failures := 0
-	type report struct {
+	var allDiags []lintDiagnostic
+	findingFailures := 0
+	toolFailures := 0
+	for i, r := range results {
+		if errs[i] != nil {
+			fmt.Fprintln(errOut, errs[i])
+			toolFailures++
+			continue
+		}
+		allDiags = append(allDiags, r.diags...)
+		if r.toolStderr != "" {
+			fmt.Fprintf(errOut, "── %s ──\n%s\n", r.file, r.toolStderr)
+			toolFailures++
+			continue
+		}
+		if r.failed {
+			findingFailures++
+		}
+	}
+
+	deduped := deduplicateDiagnostics(allDiags)
+	if deduped == nil {
+		deduped = []lintDiagnostic{}
+	}
+	totalWarnings, totalErrors := 0, 0
+	for _, d := range deduped {
+		switch d.Severity {
+		case "error", "fatal error":
+			totalErrors++
+		case "warning":
+			totalWarnings++
+		}
+	}
+
+	if toolFailures > 0 {
+		return exitErr(2, fmt.Errorf("%d/%d file(s) failed to run clang-tidy", toolFailures, len(files)))
+	}
+
+	if options.JSON {
+		if err := writeJSON(out, lintJSONReport{
+			Files:       len(files),
+			Warnings:    totalWarnings,
+			Errors:      totalErrors,
+			Diagnostics: deduped,
+		}); err != nil {
+			return exitErr(2, err)
+		}
+		if findingFailures > 0 || totalErrors > 0 {
+			return &exitCodeError{code: 1, silent: true}
+		}
+		return nil
+	}
+
+	type fileCounts struct {
 		file             string
 		warnings, errors int
 	}
-	var reports []report
-	for i, r := range results {
-		if errs[i] != nil {
-			fmt.Fprintln(os.Stderr, errs[i])
-			failures++
-			continue
+	countsByFile := map[string]*fileCounts{}
+	var fileOrder []string
+	for _, d := range deduped {
+		for _, line := range d.rawLines {
+			fmt.Fprintln(out, line)
 		}
-		if strings.TrimSpace(r.stdout) != "" || strings.TrimSpace(r.stderr) != "" || r.failed {
-			fmt.Printf("── %s ──\n", r.file)
-			fmt.Print(r.stdout)
-			fmt.Fprint(os.Stderr, r.stderr)
+		for _, n := range d.Notes {
+			for _, line := range n.rawLines {
+				fmt.Fprintln(out, line)
+			}
 		}
-		if r.failed {
-			failures++
+		key := d.File
+		if key == "" {
+			key = "<general>"
 		}
-		if r.warnings > 0 || r.errors > 0 || r.failed {
-			reports = append(reports, report{r.file, r.warnings, r.errors})
+		fc := countsByFile[key]
+		if fc == nil {
+			fc = &fileCounts{file: key}
+			countsByFile[key] = fc
+			fileOrder = append(fileOrder, key)
+		}
+		switch d.Severity {
+		case "error", "fatal error":
+			fc.errors++
+		case "warning":
+			fc.warnings++
 		}
 	}
-	if len(reports) > 0 {
-		fmt.Println("\nLint summary:")
-		for _, report := range reports {
+
+	if len(fileOrder) > 0 {
+		fmt.Fprintln(out, "\nLint summary:")
+		for _, key := range fileOrder {
+			fc := countsByFile[key]
 			var parts []string
-			if report.warnings > 0 {
-				parts = append(parts, fmt.Sprintf("%d warning(s)", report.warnings))
+			if fc.warnings > 0 {
+				parts = append(parts, fmt.Sprintf("%d warning(s)", fc.warnings))
 			}
-			if report.errors > 0 {
-				parts = append(parts, fmt.Sprintf("%d error(s)", report.errors))
+			if fc.errors > 0 {
+				parts = append(parts, fmt.Sprintf("%d error(s)", fc.errors))
 			}
-			if len(parts) == 0 {
-				parts = append(parts, "failed")
-			}
-			fmt.Printf("  %s: %s\n", report.file, strings.Join(parts, ", "))
+			fmt.Fprintf(out, "  %s: %s\n", fc.file, strings.Join(parts, ", "))
 		}
 	}
-	if failures > 0 {
-		return fmt.Errorf("%d/%d file(s) failed clang-tidy", failures, len(files))
+
+	if findingFailures > 0 || totalErrors > 0 {
+		return exitErr(1, fmt.Errorf("%d/%d file(s) failed clang-tidy (%d error(s), %d warning(s))", findingFailures, len(files), totalErrors, totalWarnings))
 	}
-	fmt.Printf("Linted %d file(s), %d with diagnostics.\n", len(files), len(reports))
+	fmt.Fprintf(out, "Linted %d file(s), %d warning(s).\n", len(files), totalWarnings)
 	return nil
 }
 
@@ -1015,16 +1322,6 @@ func (t *buildTree) prepareLintRustDeps(jobs int, verbose bool) error {
 		return nil
 	}
 	return t.build(jobs, generators, false, verbose, nil)
-}
-
-func countDiagnostics(text, marker string) int {
-	count := 0
-	for line := range strings.Lines(text) {
-		if strings.Contains(line, marker) {
-			count++
-		}
-	}
-	return count
 }
 
 func stdoutIsTerminal() bool {

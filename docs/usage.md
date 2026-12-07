@@ -402,7 +402,8 @@ cmk lint --branch           # lint files changed since merge-base with origin/ma
 cmk lint --branch release   # lint files changed since merge-base with 'release'
 cmk lint -i                 # interactively select a file from compile_commands.json via fzf
 cmk lint src/main.cc --fix  # apply clang-tidy fixes serially
-cmk lint --all -W           # lint all tracked files and treat warnings as errors
+cmk lint src/ -j 4          # recursively lint a directory with bounded parallelism
+cmk lint --all -W --json    # lint all tracked files as JSON (exits 1 on findings, 2 on error)
 ```
 
 When the project selects a `clangup` toolchain, `cmk fmt` and `cmk lint` automatically use that toolchain's `clang-format` and `clang-tidy` (unless overridden via `format.command` / `lint.command` in `cmk.yaml`).
