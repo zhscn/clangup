@@ -386,8 +386,11 @@ Without file or scope flags, both `cmk fmt` and `cmk lint` target C/C++ files (`
 # Formatting (clang-format)
 cmk fmt                     # format files changed since HEAD
 cmk fmt --staged            # format staged files (ideal for pre-commit hooks)
+cmk fmt --commit HEAD~1     # format files touched by a specific commit
+cmk fmt --branch            # format files changed since merge-base with origin/main (or main)
 cmk fmt --all --dry-run     # check all tracked files in CI (exits non-zero if unformatted)
-cmk fmt src/main.cc         # format explicit files
+cmk fmt src/                # recursively format C/C++ files under a directory (skips build trees)
+cmk fmt src/main.cc -j 4    # format explicit files with bounded parallelism
 
 # Linting (clang-tidy)
 cmk lint                    # lint files changed since HEAD

@@ -50,15 +50,24 @@ type installOptions struct {
 	NoBuild, Strip    bool
 }
 
-type fmtOptions struct {
+type scopeOptions struct {
+	Commit, Branch        string
 	All, Staged, Unstaged bool
-	DryRun, Verbose       bool
+}
+
+func (s scopeOptions) hasAny() bool {
+	return s.All || s.Staged || s.Unstaged || s.Commit != "" || s.Branch != ""
+}
+
+type fmtOptions struct {
+	scopeOptions
+	Jobs            int
+	DryRun, Verbose bool
 }
 
 type lintOptions struct {
 	treeOptions
-	Commit, Branch            string
-	All, Staged, Unstaged     bool
+	scopeOptions
 	Interactive, Fix          bool
 	WarningsAsErrors, Verbose bool
 }
@@ -374,26 +383,34 @@ func newTUCommand() *cobra.Command {
 
 func newFmtCommand() *cobra.Command {
 	var options fmtOptions
-	command := &cobra.Command{Use: "fmt [file...]", Aliases: []string{"f"}, Short: "Format source files with clang-format", Args: cobra.ArbitraryArgs, RunE: func(_ *cobra.Command, args []string) error {
-		if len(args) > 0 && (options.All || options.Staged || options.Unstaged) {
-			return fmt.Errorf("pass file(s), or at most one of --all/--staged/--unstaged")
+	options.Jobs = defaultJobs()
+	command := &cobra.Command{Use: "fmt [path...]", Aliases: []string{"f"}, Short: "Format source files with clang-format", Args: cobra.ArbitraryArgs, RunE: func(command *cobra.Command, args []string) error {
+		if len(args) > 0 && options.hasAny() {
+			return fmt.Errorf("pass path(s), or one format scope")
 		}
-		return cmdFmt(args, options)
+		if options.Jobs <= 0 {
+			return fmt.Errorf("--jobs must be positive")
+		}
+		return cmdFmt(args, options, command.OutOrStdout(), command.ErrOrStderr())
 	}}
 	flags := command.Flags()
 	flags.BoolVarP(&options.All, "all", "a", false, "Format all tracked source files")
 	flags.BoolVarP(&options.Staged, "staged", "s", false, "Format only staged files")
 	flags.BoolVarP(&options.Unstaged, "unstaged", "u", false, "Format only unstaged files")
+	flags.StringVar(&options.Commit, "commit", "", "Format files changed by one commit")
+	flags.StringVar(&options.Branch, "branch", "", "Format files changed from a merge base (default: origin/main or main)")
+	flags.Lookup("branch").NoOptDefVal = "auto"
+	flags.IntVarP(&options.Jobs, "jobs", "j", options.Jobs, "Parallel jobs")
 	flags.BoolVarP(&options.DryRun, "dry-run", "d", false, "Print files that need formatting")
 	flags.BoolVarP(&options.Verbose, "verbose", "v", false, "Print verbose output")
-	command.MarkFlagsMutuallyExclusive("all", "staged", "unstaged")
+	command.MarkFlagsMutuallyExclusive("all", "staged", "unstaged", "commit", "branch")
 	return command
 }
 
 func newLintCommand() *cobra.Command {
 	var options lintOptions
 	command := &cobra.Command{Use: "lint [file...]", Aliases: []string{"l"}, Short: "Lint source files with clang-tidy", Args: cobra.ArbitraryArgs, RunE: func(_ *cobra.Command, args []string) error {
-		if len(args) > 0 && (options.Interactive || options.All || options.Staged || options.Unstaged || options.Commit != "" || options.Branch != "") {
+		if len(args) > 0 && (options.Interactive || options.hasAny()) {
 			return fmt.Errorf("pass file(s), or one lint scope")
 		}
 		return cmdLint(args, options)

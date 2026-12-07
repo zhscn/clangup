@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
+	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -127,21 +129,121 @@ func selectFiles(p *Project, all, staged, unstaged bool, ignore []string, verbos
 	return out, nil
 }
 
+// isBuildTreeDir reports whether dir looks like a CMake/Ninja build tree.
+func isBuildTreeDir(dir string) bool {
+	return fileExists(filepath.Join(dir, "CMakeCache.txt")) ||
+		fileExists(filepath.Join(dir, "build.ninja"))
+}
+
+func isIgnoredRel(rel string, patterns []string, isDir bool) bool {
+	if len(patterns) == 0 || rel == "" || rel == "." {
+		return false
+	}
+	slash := filepath.ToSlash(rel)
+	if ignored(slash, patterns) {
+		return true
+	}
+	if isDir && ignored(slash+"/", patterns) {
+		return true
+	}
+	return false
+}
+
+// walkCppDir recursively finds C/C++ files under dir, skipping hidden
+// directories, CMake/Ninja build trees, and configured ignore globs.
+func walkCppDir(root, dir string, ignore []string, verbose bool, out io.Writer) ([]string, error) {
+	var files []string
+	err := filepath.WalkDir(dir, func(path string, d fs.DirEntry, walkErr error) error {
+		if walkErr != nil {
+			return walkErr
+		}
+		if path == dir {
+			return nil
+		}
+		name := d.Name()
+		if d.IsDir() {
+			if strings.HasPrefix(name, ".") {
+				return filepath.SkipDir
+			}
+			if isBuildTreeDir(path) {
+				if verbose && out != nil {
+					fmt.Fprintln(out, "Skipping (build tree):", path)
+				}
+				return filepath.SkipDir
+			}
+			if root != "" {
+				if rel, err := filepath.Rel(root, path); err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+					if isIgnoredRel(rel, ignore, true) {
+						if verbose && out != nil {
+							fmt.Fprintln(out, "Skipping (ignored):", filepath.ToSlash(rel))
+						}
+						return filepath.SkipDir
+					}
+				}
+			}
+			return nil
+		}
+		if !isCppFile(path) {
+			return nil
+		}
+		if root != "" {
+			if rel, err := filepath.Rel(root, path); err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+				if isIgnoredRel(rel, ignore, false) {
+					if verbose && out != nil {
+						fmt.Fprintln(out, "Skipping (ignored):", filepath.ToSlash(rel))
+					}
+					return nil
+				}
+			}
+		}
+		files = append(files, filepath.Clean(path))
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	sort.Strings(files)
+	return files, nil
+}
+
 func resolveExplicitFiles(files []string) ([]string, error) {
+	return resolveExplicitPaths("", files, nil, false, io.Discard)
+}
+
+// resolveExplicitPaths resolves file and directory arguments into deduplicated
+// absolute paths. Explicit files preserve order (regardless of extension);
+// directories are walked recursively for C/C++ files while skipping hidden
+// directories, CMake/Ninja build trees, and ignore patterns.
+func resolveExplicitPaths(root string, paths []string, ignore []string, verbose bool, out io.Writer) ([]string, error) {
 	seen := map[string]bool{}
-	resolved := make([]string, 0, len(files))
-	for _, file := range files {
-		abs, err := filepath.Abs(file)
-		if err != nil {
-			return nil, err
-		}
-		if _, err := os.Stat(abs); err != nil {
-			return nil, fmt.Errorf("file not found: %s", abs)
-		}
+	resolved := make([]string, 0, len(paths))
+	add := func(abs string) {
+		abs = filepath.Clean(abs)
 		if !seen[abs] {
 			seen[abs] = true
 			resolved = append(resolved, abs)
 		}
+	}
+	for _, raw := range paths {
+		abs, err := filepath.Abs(raw)
+		if err != nil {
+			return nil, err
+		}
+		info, err := os.Stat(abs)
+		if err != nil {
+			return nil, fmt.Errorf("file not found: %s", abs)
+		}
+		if info.IsDir() {
+			found, err := walkCppDir(root, abs, ignore, verbose, out)
+			if err != nil {
+				return nil, err
+			}
+			for _, f := range found {
+				add(f)
+			}
+			continue
+		}
+		add(abs)
 	}
 	return resolved, nil
 }
@@ -166,7 +268,7 @@ func resolveBranchBase(root, requested string) (string, error) {
 	return "", errors.New("cannot resolve branch base; pass --branch=<ref>")
 }
 
-func filterLintScopeFiles(p *Project, candidates []string, ignore []string, verbose bool) ([]string, error) {
+func filterScopedFiles(p *Project, candidates []string, ignore []string, verbose bool, out io.Writer) ([]string, error) {
 	seen := map[string]bool{}
 	var files []string
 	for _, candidate := range candidates {
@@ -181,8 +283,8 @@ func filterLintScopeFiles(p *Project, candidates []string, ignore []string, verb
 		abs = filepath.Clean(abs)
 		rel, err := filepath.Rel(p.Root, abs)
 		if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
-			if verbose {
-				fmt.Println("Skipping (outside project):", candidate)
+			if verbose && out != nil {
+				fmt.Fprintln(out, "Skipping (outside project):", candidate)
 			}
 			continue
 		}
@@ -203,51 +305,72 @@ func filterLintScopeFiles(p *Project, candidates []string, ignore []string, verb
 	return files, nil
 }
 
-func selectLintScopeFiles(p *Project, options lintOptions) ([]string, error) {
+func selectScopedFiles(p *Project, scope scopeOptions, ignore []string, verbose bool, out io.Writer) ([]string, error) {
 	var candidates []string
 	var err error
 	switch {
-	case options.Commit != "":
-		if !verifyGitRef(p.Root, options.Commit) {
-			return nil, fmt.Errorf("commit %q is not a valid git ref", options.Commit)
+	case scope.Commit != "":
+		if !verifyGitRef(p.Root, scope.Commit) {
+			return nil, fmt.Errorf("commit %q is not a valid git ref", scope.Commit)
 		}
-		candidates, err = gitList(p.Root, "diff", "--name-only", "--diff-filter=AM", options.Commit+"^!")
-	case options.Branch != "":
-		base, baseErr := resolveBranchBase(p.Root, options.Branch)
+		candidates, err = gitList(p.Root, "diff", "--name-only", "--diff-filter=AM", scope.Commit+"^!")
+	case scope.Branch != "":
+		base, baseErr := resolveBranchBase(p.Root, scope.Branch)
 		if baseErr != nil {
 			return nil, baseErr
 		}
 		candidates, err = gitList(p.Root, "diff", "--name-only", "--diff-filter=AM", base+"...HEAD")
+	case scope.All:
+		files, gitErr := selectFiles(p, true, false, false, ignore, verbose)
+		if gitErr == nil {
+			return files, nil
+		}
+		// Outside a git repository, fall back to walking the project tree
+		// while skipping hidden directories, build trees, and ignored globs.
+		if _, statErr := os.Stat(filepath.Join(p.Root, ".git")); os.IsNotExist(statErr) {
+			return walkCppDir(p.Root, p.Root, ignore, verbose, out)
+		}
+		return nil, gitErr
 	default:
-		return selectFiles(p, options.All, options.Staged, options.Unstaged, p.Cfg.Lint.Ignore, options.Verbose)
+		return selectFiles(p, scope.All, scope.Staged, scope.Unstaged, ignore, verbose)
 	}
 	if err != nil {
 		return nil, err
 	}
-	return filterLintScopeFiles(p, candidates, p.Cfg.Lint.Ignore, options.Verbose)
+	return filterScopedFiles(p, candidates, ignore, verbose, out)
 }
 
-func cmdFmt(explicitFiles []string, options fmtOptions) error {
+func selectLintScopeFiles(p *Project, options lintOptions) ([]string, error) {
+	return selectScopedFiles(p, options.scopeOptions, p.Cfg.Lint.Ignore, options.Verbose, os.Stdout)
+}
+
+func cmdFmt(explicitPaths []string, options fmtOptions, out, errOut io.Writer) error {
+	if out == nil {
+		out = os.Stdout
+	}
+	if errOut == nil {
+		errOut = os.Stderr
+	}
 	p, err := openProject()
 	if err != nil {
 		return err
 	}
 	var files []string
-	if len(explicitFiles) > 0 {
-		files, err = resolveExplicitFiles(explicitFiles)
+	if len(explicitPaths) > 0 {
+		files, err = resolveExplicitPaths(p.Root, explicitPaths, p.Cfg.Fmt.Ignore, options.Verbose, out)
 	} else {
-		files, err = selectFiles(p, options.All, options.Staged, options.Unstaged, p.Cfg.Fmt.Ignore, options.Verbose)
+		files, err = selectScopedFiles(p, options.scopeOptions, p.Cfg.Fmt.Ignore, options.Verbose, out)
 	}
 	if err != nil {
 		return err
 	}
 	if len(files) == 0 {
-		fmt.Println("No source files to format.")
+		fmt.Fprintln(out, "No source files to format.")
 		return nil
 	}
 	if options.Verbose {
 		for _, file := range files {
-			fmt.Println(file)
+			fmt.Fprintln(out, file)
 		}
 	}
 	clangFormat, err := p.configuredTool("clang-format", p.Cfg.Fmt.Command)
@@ -255,11 +378,16 @@ func cmdFmt(explicitFiles []string, options fmtOptions) error {
 		return err
 	}
 
+	jobs := options.Jobs
+	if jobs <= 0 {
+		jobs = defaultJobs()
+	}
+
 	type res struct {
 		file        string
 		wouldChange bool
 	}
-	results, errs := runParallel(files, defaultJobs(), func(abs string) (res, error) {
+	results, errs := runParallel(files, jobs, func(abs string) (res, error) {
 		if options.DryRun {
 			cmd := exec.Command(clangFormat, "--output-replacements-xml", abs)
 			cmd.Dir = p.Root
@@ -275,9 +403,9 @@ func cmdFmt(explicitFiles []string, options fmtOptions) error {
 		}
 		cmd := exec.Command(clangFormat, "-i", abs)
 		cmd.Dir = p.Root
-		out, err := cmd.CombinedOutput()
+		outBytes, err := cmd.CombinedOutput()
 		if err != nil {
-			return res{}, fmt.Errorf("%s: %s", abs, strings.TrimSpace(string(out)))
+			return res{}, fmt.Errorf("%s: %s", abs, strings.TrimSpace(string(outBytes)))
 		}
 		after, err := os.ReadFile(abs)
 		if err != nil {
@@ -290,7 +418,7 @@ func cmdFmt(explicitFiles []string, options fmtOptions) error {
 	changed := 0
 	for i, r := range results {
 		if errs[i] != nil {
-			fmt.Fprintln(os.Stderr, "cmk:", errs[i])
+			fmt.Fprintln(errOut, "cmk:", errs[i])
 			if firstErr == nil {
 				firstErr = errors.New("clang-format failed on some files")
 			}
@@ -298,7 +426,7 @@ func cmdFmt(explicitFiles []string, options fmtOptions) error {
 		}
 		if r.wouldChange {
 			if options.DryRun {
-				fmt.Println(r.file)
+				fmt.Fprintln(out, r.file)
 			}
 			changed++
 		}
@@ -312,7 +440,7 @@ func cmdFmt(explicitFiles []string, options fmtOptions) error {
 		}
 		return nil
 	}
-	fmt.Printf("Formatted %d file(s), %d changed.\n", len(files), changed)
+	fmt.Fprintf(out, "Formatted %d file(s), %d changed.\n", len(files), changed)
 	return nil
 }
 
