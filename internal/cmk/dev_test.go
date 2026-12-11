@@ -356,6 +356,7 @@ func TestArchiveDependencyPinsOptionalSHA256InLock(t *testing.T) {
 	}))
 	defer server.Close()
 
+	t.Setenv("CMK_CACHE_DIR", "")
 	t.Setenv("XDG_CACHE_HOME", filepath.Join(t.TempDir(), "cache"))
 	deps := map[string]*DepCfg{
 		"pkg": {

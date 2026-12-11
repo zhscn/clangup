@@ -110,17 +110,28 @@ func (p *Project) depPrefix(name string) (string, error) {
 	return filepath.Join(entry, "prefix"), nil
 }
 
-// downloadsDir caches tarballs by sha256. Unlike the store this may
-// live in XDG cache: entries are re-downloadable and hash-verified.
-func downloadsDir() string {
+// cacheDir is cmk's shared cache root. Unlike the store this may live
+// in XDG cache: entries are re-downloadable and hash-verified.
+func cacheDir() string {
+	if d := os.Getenv("CMK_CACHE_DIR"); d != "" {
+		if abs, err := filepath.Abs(d); err == nil {
+			return abs
+		}
+		return d
+	}
 	if d := os.Getenv("XDG_CACHE_HOME"); d != "" {
-		return filepath.Join(d, "cmk", "downloads")
+		return filepath.Join(d, "cmk")
 	}
 	home, err := os.UserHomeDir()
 	if err != nil {
-		return ".cmk-downloads"
+		return ".cmk-cache"
 	}
-	return filepath.Join(home, ".cache", "cmk", "downloads")
+	return filepath.Join(home, ".cache", "cmk")
+}
+
+// downloadsDir caches tarballs by sha256 under cacheDir.
+func downloadsDir() string {
+	return filepath.Join(cacheDir(), "downloads")
 }
 
 // topoOrder returns want (or all deps when want is empty) plus their

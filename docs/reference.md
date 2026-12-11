@@ -409,10 +409,10 @@ By default, `cmk` exposes each dependency to the top-level CMake configure as `-
 | Variable | Default | Purpose |
 | --- | --- | --- |
 | `CMK_STORE_DIR` | `$XDG_DATA_HOME/cmk/store` or `~/.local/share/cmk/store` | Content-addressed dependency store (`<name>-<stamp16>`) and mutable `dev/` worktrees |
+| `CMK_CACHE_DIR` | `$XDG_CACHE_HOME/cmk` or `~/.cache/cmk` | Shared cache root; downloaded dependency source archives live under `downloads/` |
 | `CMK_TOOLS_DIR` | `$CLANGUP_HOME/tools` (`~/.local/share/clangup/tools`) | Shared extracted cache for managed `cmake` and `ninja` binaries |
 | `CMK_CMAKE_DOWNLOAD_BASE` | `https://github.com/Kitware/CMake/releases/download` | Base URL override for upstream Kitware CMake archives and `SHA-256.txt` |
 | `CMK_TOOLS_BASE_URL` | Base of `CLANGUP_INDEX_URL` (`https://dl.clangup.dev`) | Base URL override for `clangup` R2 tool releases (`tools/ninja/<ver>/release.json`) |
-| *(download cache)* | `$XDG_CACHE_HOME/cmk/downloads` or `~/.cache/cmk/downloads` | Cached dependency source archives (`<sha256>-<filename>`) |
 | `CMK_DEFAULT_JOBS` | `max(NumCPU - 1, 1)` | Default parallelism when `-j/--jobs` is omitted |
 | `CMK_MAX_DEPTH` | `2` | Directory scan depth when discovering unmanaged CMake build trees |
 | `CC`, `CXX` | Discovered on `PATH` | Fallback compilers when no `clangup` selector applies |

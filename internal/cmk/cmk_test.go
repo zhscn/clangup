@@ -393,6 +393,54 @@ func TestStorePaths(t *testing.T) {
 	}
 }
 
+func TestCachePaths(t *testing.T) {
+	t.Run("CMK_CACHE_DIR overrides XDG_CACHE_HOME", func(t *testing.T) {
+		dir := filepath.Join(t.TempDir(), "cmk-cache")
+		t.Setenv("CMK_CACHE_DIR", dir)
+		t.Setenv("XDG_CACHE_HOME", filepath.Join(t.TempDir(), "xdg"))
+		if got := cacheDir(); got != dir {
+			t.Errorf("cacheDir() = %q, want %q", got, dir)
+		}
+		if got, want := downloadsDir(), filepath.Join(dir, "downloads"); got != want {
+			t.Errorf("downloadsDir() = %q, want %q", got, want)
+		}
+	})
+
+	t.Run("relative CMK_CACHE_DIR resolves to absolute path", func(t *testing.T) {
+		t.Chdir(t.TempDir())
+		t.Setenv("CMK_CACHE_DIR", "rel-cache")
+		want, err := filepath.Abs("rel-cache")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := cacheDir(); got != want {
+			t.Errorf("cacheDir() = %q, want %q", got, want)
+		}
+		if got, wantDL := downloadsDir(), filepath.Join(want, "downloads"); got != wantDL {
+			t.Errorf("downloadsDir() = %q, want %q", got, wantDL)
+		}
+	})
+
+	t.Run("falls back to XDG_CACHE_HOME", func(t *testing.T) {
+		xdg := filepath.Join(t.TempDir(), "xdg")
+		t.Setenv("CMK_CACHE_DIR", "")
+		t.Setenv("XDG_CACHE_HOME", xdg)
+		if got, want := downloadsDir(), filepath.Join(xdg, "cmk", "downloads"); got != want {
+			t.Errorf("downloadsDir() = %q, want %q", got, want)
+		}
+	})
+
+	t.Run("falls back to HOME/.cache", func(t *testing.T) {
+		home := t.TempDir()
+		t.Setenv("CMK_CACHE_DIR", "")
+		t.Setenv("XDG_CACHE_HOME", "")
+		t.Setenv("HOME", home)
+		if got, want := downloadsDir(), filepath.Join(home, ".cache", "cmk", "downloads"); got != want {
+			t.Errorf("downloadsDir() = %q, want %q", got, want)
+		}
+	})
+}
+
 func TestToolchainCmakeArgs(t *testing.T) {
 	tc := &Toolchain{CC: "/tc/bin/clang", CXX: "/tc/bin/clang++", File: "/tc/toolchain.cmake"}
 	if got := tc.cmakeArgs(nil); len(got) != 1 || got[0] != "-DCMAKE_TOOLCHAIN_FILE=/tc/toolchain.cmake" {
