@@ -1,8 +1,14 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-: "${SOURCE_URL:?}"
-: "${SOURCE_SHA256:?}"
+mkdir -p .cache/sources
+plan=out/plan/channel-plan.json
+curl -fsSL --retry 3 -o .cache/sources/llvm-project.tar.xz "$(jq -er '.source.url' "$plan")"
+printf '%s  %s\n' "$(jq -er '.source.sha256' "$plan")" .cache/sources/llvm-project.tar.xz | shasum -a 256 -c -
+if [[ $RUNNER_OS == macOS ]]; then
+  exit 0
+fi
+
 : "${TARGET:?}"
 : "${DOWNLOAD_ROOT:?}"
 : "${BOOTSTRAP_CHANNEL:?}"
@@ -15,9 +21,7 @@ case "${BOLT_SAMPLING}" in
   *) echo "BOLT_SAMPLING must be 0 or 1" >&2; exit 1 ;;
 esac
 
-mkdir -p .cache/sources .cache/bootstrap
-curl -fsSL -o .cache/sources/llvm-project.tar.xz "${SOURCE_URL}"
-echo "${SOURCE_SHA256}  .cache/sources/llvm-project.tar.xz" | sha256sum -c -
+mkdir -p .cache/bootstrap
 curl -fsSL -o .cache/bootstrap-release.json \
   "${DOWNLOAD_ROOT}/releases/${BOOTSTRAP_CHANNEL}/${BOOTSTRAP_EXACT}/release.json"
 artifact_key="$(jq -er --arg target "${TARGET}" '.artifacts[] | select(.target == $target) | .artifact.key' .cache/bootstrap-release.json)"

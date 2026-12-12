@@ -10,7 +10,9 @@ on:
       - .github/scripts/gcc-pgo-stage.sh
       - .github/workflows/libcxx-channel.yml
       - .github/workflows/libcxx-pgo-*.yml
+      - .github/actions/libcxx-pgo-stage/**
       - .github/scripts/libcxx-pgo-*.sh
+      - .github/scripts/prepare-libcxx-pgo-build.sh
       - .github/workflows/clangup-release.yml
       - cmd/**
       - internal/**
@@ -28,7 +30,9 @@ on:
       - .github/scripts/gcc-pgo-stage.sh
       - .github/workflows/libcxx-channel.yml
       - .github/workflows/libcxx-pgo-*.yml
+      - .github/actions/libcxx-pgo-stage/**
       - .github/scripts/libcxx-pgo-*.sh
+      - .github/scripts/prepare-libcxx-pgo-build.sh
       - .github/workflows/clangup-release.yml
       - cmd/**
       - internal/**
@@ -74,7 +78,7 @@ jobs:
           python3 -m unittest discover -s channels/default/23.1.0/build -p 'test_*.py'
           python3 -m unittest discover -s channels/libcxx/23.1.0/build -p 'test_*.py'
           python3 -m unittest discover -s channels/libcxx-pgo/23.1.5/build -p 'test_*.py'
-          bash -n \
+          for script in \
             channels/default/23.1.0/build/build-linux.sh \
             channels/default/23.1.0/build/build-macos.sh \
             channels/default/23.1.0/build/verify-linux.sh \
@@ -83,13 +87,18 @@ jobs:
             channels/libcxx/23.1.0/build/verify-linux.sh \
             channels/libcxx/23.1.0/build/verify-asan-matrix.sh \
             channels/libcxx-pgo/23.1.5/build/build-linux.sh \
+            channels/libcxx-pgo/23.1.5/build/build-macos.sh \
             channels/libcxx-pgo/23.1.5/build/verify-linux.sh \
             channels/gcc/16.2.0/build/build-linux.sh \
             channels/gcc/16.2.0/build/verify-linux.sh \
             channels/gcc/16.2.0/build/build-macos.sh \
             channels/gcc/16.2.0/build/verify-macos.sh \
             channels/gcc/16.2.0/build/bootstrap.sh \
-            .github/scripts/gcc-pgo-stage.sh
+            .github/scripts/gcc-pgo-stage.sh \
+            .github/scripts/prepare-libcxx-pgo-build.sh \
+            .github/scripts/libcxx-pgo-stage.sh; do
+            bash -n "$script"
+          done
 
       - name: Check module files
         run: go mod tidy -diff

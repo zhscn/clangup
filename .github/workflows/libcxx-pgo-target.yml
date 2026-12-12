@@ -1,0 +1,127 @@
+name: libcxx-pgo target
+
+on:
+  workflow_call:
+    inputs:
+      channel_root:
+        type: string
+        required: true
+      target:
+        type: string
+        required: true
+      runner:
+        type: string
+        required: true
+
+permissions:
+  contents: read
+  packages: read
+
+env:
+  CHANNEL_ROOT: ${{ inputs.channel_root }}
+  TARGET: ${{ inputs.target }}
+  DOWNLOAD_ROOT: https://dl.clangup.dev
+  BUILDER_IMAGE: ghcr.io/zhscn/clangup-builder:1
+  BOOTSTRAP_CHANNEL: default
+  BOOTSTRAP_EXACT: 23.1.0-1
+
+jobs:
+  instrumented:
+    runs-on: ${{ inputs.runner }}
+    timeout-minutes: ${{ inputs.runner == 'ubuntu-24.04-arm' && 480 || 360 }}
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+      - uses: ./.github/actions/libcxx-pgo-stage
+        with:
+          stage: instrumented
+          artifact: instrumented
+
+  profile:
+    needs: instrumented
+    strategy:
+      fail-fast: false
+      matrix:
+        build_type: [Debug, Release]
+    runs-on: ${{ inputs.runner }}
+    timeout-minutes: 360
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: libcxx-pgo-instrumented-${{ inputs.target }}
+          path: out/instrumented
+      - uses: ./.github/actions/libcxx-pgo-stage
+        with:
+          stage: profile
+          build_type: ${{ matrix.build_type }}
+          artifact: profile-${{ matrix.build_type }}
+
+  final:
+    needs: profile
+    runs-on: ${{ inputs.runner }}
+    timeout-minutes: ${{ inputs.runner == 'ubuntu-24.04-arm' && 480 || 360 }}
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: libcxx-pgo-profile-Debug-${{ inputs.target }}
+          path: out/profile-Debug
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: libcxx-pgo-profile-Release-${{ inputs.target }}
+          path: out/profile-Release
+      - uses: ./.github/actions/libcxx-pgo-stage
+        with:
+          stage: final
+          artifact: ${{ inputs.target == 'x86_64-unknown-linux-gnu' && 'final' || 'target' }}
+
+  bolt-profile:
+    if: github.ref == 'refs/heads/main' && inputs.target == 'x86_64-unknown-linux-gnu'
+    needs: final
+    strategy:
+      fail-fast: false
+      matrix:
+        build_type: [Debug, Release]
+    runs-on: [self-hosted, linux, x64, clangup-bolt]
+    timeout-minutes: 720
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: libcxx-pgo-final-${{ inputs.target }}
+          path: out/final
+      - uses: ./.github/actions/libcxx-pgo-stage
+        with:
+          stage: bolt-profile
+          build_type: ${{ matrix.build_type }}
+          artifact: bolt-profile-${{ matrix.build_type }}
+      - name: Clean BOLT runner state
+        if: always()
+        run: |
+          rm -rf "$RUNNER_TEMP/clangup-libcxx-pgo-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          docker container prune --force || true
+          docker builder prune --all --force --filter until=24h || true
+          docker image prune --all --force --filter until=24h || true
+
+  bolt:
+    needs: [final, bolt-profile]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 360
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: libcxx-pgo-final-${{ inputs.target }}
+          path: out/final
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: libcxx-pgo-bolt-profile-Debug-${{ inputs.target }}
+          path: out/bolt-Debug
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: libcxx-pgo-bolt-profile-Release-${{ inputs.target }}
+          path: out/bolt-Release
+      - uses: ./.github/actions/libcxx-pgo-stage
+        with:
+          stage: bolt
+          artifact: target
