@@ -1,31 +1,60 @@
 # clangup & cmk
 
-`clangup` installs reproducible, versioned LLVM/Clang toolchains on Linux and macOS. `cmk` pairs those toolchains with CMake to give C and C++ projects a cohesive CLI workflow for configuring, building, running, testing, formatting, linting, and managing heavy external dependencies—without hiding or replacing CMake itself.
+**`clangup` and `cmk` make the build environment a first-class part of a C or C++ project.** Keep targets and their requirements in `CMakeLists.txt`. Define the build environment separately in `cmk.yaml`.
 
-## Highlights
+`clangup` installs versioned compiler toolchains on Linux and macOS. `cmk` selects the toolchain, records the resolved versions in `cmk.lock`, and uses that environment to build your project and its dependencies.
 
-- **Pinned Clang toolchains (`clangup`)** — Install prebuilt Clang + LLVM tools (`clang`, `clang++`, `lld`, `clang-format`, `clang-tidy`, `clang-scan-deps`, `llvm-symbolizer`, `llvm-ar`) from channels such as `default`, `libcxx`, and PGO/BOLT-optimized `libcxx-pgo`, pinned per platform in `cmk.lock`.
-- **Zero-boilerplate CMake workflows (`cmk`)** — Defaults to `Ninja Multi-Config` in `./build` with `Debug` and `Release` configurations, optional pinned `cmake.version` / `cmake.ninja` downloads, automatic File API staleness checks, C++20/23 module scanner/stdlib wiring (`import std;`), cross-worktree `ccache` sharing, and automatic `LLVM_SYMBOLIZER_PATH` injection for sanitizers.
-- **Native IDE & editor interop** — Mirrors sanitized `compile_commands.json` for `clangd`, generates `CMakeUserPresets.json` for IDEs, ships an embedded JSON Schema for `cmk.yaml`, and provides a native [CLion integration](integrations/clion-cmk/README.md).
-- **Content-addressed dependency store** — Keep simple CMake dependencies in `FetchContent`/`CPM`, and move heavy or non-CMake third-party builds into project-owned Bash recipes cached in a shared content-addressed store with local `cmk dev` worktree overlays.
-- **First-class in-tree Rust crates (`rust:`)** — Drive Cargo `staticlib` builds with the pinned C/C++ toolchain environment and export standard `find_package()` targets (including optional `cxxbridge` codegen) so CMake stays free of Corrosion or Rust toolchain logic.
-- **Works with plain CMake projects too** — Run `cmk build`, `cmk run`, `cmk test`, `cmk tu`, `cmk fmt`, and `cmk lint` against any existing CMake build directory even without `cmk.yaml`.
+## Why the environment matters
+
+Suppose a library exposes a C++23 API that takes a `std::string`. CMake can propagate the library's C++23 requirement to every target that links to it. The standard library choice works differently. If the application uses libc++ and the library was built with libstdc++, the two sides can generate different symbol names for the same function. Adding `-stdlib=libc++` to the application cannot change how the library was compiled.
+
+Both builds need to agree on a standard library before compilation starts. A CMake toolchain file can configure the application's build tree. A dependency that runs its own CMake configuration needs that information again, and an Autotools build has no use for a CMake file.
+
+`clangup` puts that choice in the compiler driver. On Linux, its `libcxx` and `libcxx-pgo` channels use the bundled static libc++ and LLD by default. `cmk` passes the same compiler to CMake and to external dependency recipes. Even a build script that only reads `CXX` gets the same defaults. For compatibility with libraries built against the system libstdc++, choose the `default` channel.
+
+## What belongs where
+
+| Decision | Where to express it |
+| --- | --- |
+| What targets exist, what they link to, and what their consumers require | Define targets and their usage requirements in `CMakeLists.txt`. |
+| Which compiler and C++ runtime to use | Select a `clangup` channel in `cmk.yaml`. Commit `cmk.lock` to share the exact toolchain per platform. |
+| When to enable optimizations or sanitizers | Define configurations such as `Release` and `Asan` in `cmk.yaml`. Switch between them in the same Ninja Multi-Config build tree. |
+| How to build a dependency outside the CMake tree | Write a Bash recipe that builds the dependency and exports the CMake variables that locate its outputs. |
+
+Changing the pinned toolchain gives each external dependency a new cache key. Switching from `Debug` to `Asan` reuses those dependencies. To instrument a separately built library with AddressSanitizer too, set its flags in the recipe or its declared environment. Both are part of the cache key.
+
+On x86-64 Linux, the libc++ channels let you build modern C++ on systems as old as EL7 while keeping the host's glibc and `libgcc_s` unwinder. The host or container supplies the system headers and development libraries. To target a different libc, use a matching build image or configure a cross-compilation toolchain and sysroot explicitly.
+
+## Dependency recipes and CMake
+
+A dependency built with Make might produce a header and a static archive. Another might generate a CMake package in its build directory. Requiring both to support the same installation layout would push packaging work onto every project.
+
+**The recipe chooses which variables CMake receives.** cmk resolves the source and toolchain, builds prerequisites, and caches the result. By default it passes `<Package>_ROOT` to CMake. A recipe can replace that default by writing `$CMK_PREFIX/.cmk-exports`.
+
+```bash
+cat > "$CMK_PREFIX/.cmk-exports" <<EOF
+-DBitCount_INCLUDE_DIR=$CMK_PREFIX/include
+-DBitCount_LIBRARY=$CMK_PREFIX/lib/libbits.a
+EOF
+```
+
+The project can wrap those paths in an imported target. Every caller links to `BitCount::BitCount`, even if the recipe later switches build systems or the archive changes names. [Build the complete example](docs/dependency-recipes.md#build-a-library-without-a-package-file).
 
 ## Installation
 
-Install the latest `clangup` and `cmk` binaries for Linux or macOS (`x86_64` / `aarch64`):
+Install the latest `clangup` and `cmk` binaries on Linux or macOS (`x86_64` / `aarch64`).
 
 ```sh
 curl -fsSL https://dl.clangup.dev/install.sh | sh
 ```
 
-By default, binaries are installed to `~/.local/bin` (override with `CLANGUP_BIN_DIR` or `--bin-dir`):
+The installer uses `~/.local/bin` by default. Set `CLANGUP_BIN_DIR` or pass `--bin-dir` to choose another location.
 
 ```sh
 curl -fsSL https://dl.clangup.dev/install.sh | sh -s -- --bin-dir /usr/local/bin
 ```
 
-Release archives are published on [GitHub Releases](https://github.com/zhscn/clangup/releases). To build from source with Go:
+Release archives are published on [GitHub Releases](https://github.com/zhscn/clangup/releases). You can also build both tools from the repository root with Go.
 
 ```sh
 go install ./cmd/clangup ./cmd/cmk
@@ -33,33 +62,45 @@ go install ./cmd/clangup ./cmd/cmk
 
 ## Quickstart
 
-### 1. Install a Clang toolchain
+### 1. Choose a Clang toolchain
+
+This example uses `libcxx-pgo`. On x86-64 Linux it requires an x86-64-v3 CPU. See the [channel comparison](docs/usage.md#choosing-a-channel) for other platforms and runtime choices.
 
 ```sh
 clangup update
-clangup install libcxx-pgo      # or: default, libcxx
-clangup default libcxx-pgo
-eval "$(clangup env)"           # optional: put the default toolchain on PATH
+clangup install libcxx-pgo
 ```
 
-### 2. Create or initialize a CMake project
-
-Create a new C++23 project from scratch:
+To use the same compiler outside `cmk`, set your host default and add it to the current shell's `PATH`.
 
 ```sh
-cmk new hello
+clangup default libcxx-pgo
+eval "$(clangup env)"
+```
+
+### 2. Build the same project in two configurations
+
+Create a C++23 project and run the same target in Debug and Asan configurations. The generated Asan configuration enables both AddressSanitizer and UndefinedBehaviorSanitizer.
+
+```sh
+cmk new hello --toolchain libcxx-pgo --asan
 cd hello
 cmk run
+cmk run -c Asan
 ```
 
-Or adopt `cmk` in an existing CMake repository (`cmk init` detects installed `clangup` toolchains, `ccache`/`sccache`, vendor directories, and `.gitignore` entries):
+The first run records the toolchain in `cmk.lock`. The second run builds the same `hello` target using the compile and link flags under `Asan` in `cmk.yaml`.
+
+For an existing CMake project, run these commands from its root. `cmk init` detects installed toolchains and compiler caches. The `--asan` option adds the sanitizer configuration.
 
 ```sh
-cmk init
-cmk build                       # configures ./build automatically when missing or stale
+cmk init --toolchain libcxx-pgo --asan
+cmk build
 cmk build -c Release
 cmk test
 ```
+
+If you already have a configured CMake build directory, you can also use `cmk build`, `cmk run`, `cmk test`, `cmk tu`, `cmk fmt`, and `cmk lint` [without a `cmk.yaml` file](docs/usage.md#working-with-unmanaged-foreign-cmake-projects).
 
 ### 3. Daily workflow at a glance
 
@@ -72,12 +113,20 @@ cmk lint --branch               # run clang-tidy on files changed on this branch
 cmk doctor                      # inspect toolchain, build trees, cache, and store
 ```
 
-Enable shell tab-completion (`bash`, `zsh`, `fish`, or `powershell`):
+Both tools provide shell completion for Bash, Zsh, Fish, and PowerShell. In Zsh, load both completion scripts in your shell.
 
 ```sh
 source <(clangup completion zsh)
 source <(cmk completion zsh)
 ```
+
+## More workflows
+
+- **CMake and Ninja.** Pin tool versions per platform, share `ccache` across worktrees, and let `cmk` use the CMake File API to detect when a build tree needs reconfiguration.
+- **C++ modules and diagnostics.** `cmk` supplies CMake with the selected toolchain's module scanner and standard library manifest when available. It also sets `LLVM_SYMBOLIZER_PATH` for sanitizer reports.
+- **External dependencies.** Keep small CMake libraries in `FetchContent` or CPM. Cache expensive builds in the shared, content-addressed store and use `cmk dev` to try a local checkout.
+- **Rust libraries.** The `rust:` section builds Cargo static libraries, optionally runs `cxxbridge`, and exposes the results as CMake package targets.
+- **Editors and IDEs.** Generate `compile_commands.json` for clangd and `CMakeUserPresets.json` for IDEs. The [CLion integration](integrations/clion-cmk/README.md) delegates builds to `cmk`.
 
 ## Command overview
 
@@ -119,7 +168,8 @@ source <(cmk completion zsh)
 
 ## Documentation
 
-- **[Usage Guide](docs/usage.md)** — End-to-end workflows: toolchain channels, `cmk init`, presets & sanitizer configurations, C++20/23 modules, external dependencies & local overlays, formatting/linting, and IDE setup.
+- **[Usage Guide](docs/usage.md)** — Choose a toolchain, configure sanitizers and C++ modules, build dependencies, and set up your editor.
+- **[Dependency recipes](docs/dependency-recipes.md)** — Choose a CMake interface for an installed package, a static archive, or a build tree, and share prerequisites between recipes.
 - **[Reference Manual](docs/reference.md)** — Complete `cmk.yaml` specification, CMake injection & staleness rules, recipe environment contract, `cmk.lock` semantics, CLI flags, consumer JSON protocol, and environment variables.
 - **[Linux libc++ module manifest](docs/linux-libcxx-module-manifest.md)** — How clangup keeps the module manifest paired with its static libc++ and how to verify the local Clang patch.
 - **[CLion Integration](integrations/clion-cmk/README.md)** — JetBrains CLion plugin that delegates CMake profile configuration to `cmk` while keeping CLion's native project model and debugger.

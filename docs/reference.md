@@ -189,9 +189,9 @@ Dependency names match `^[A-Za-z0-9_.-]+$`.
 | `source.sha256` | `string` | Optional 64-hex lowercase SHA-256 digest for `source.url`. Verified on download; whether set or omitted, `cmk.lock` pins the resolved archive digest. |
 | `source.git` | `string` | Git repository URL. Requires `source.ref`; mutually exclusive with `source.url`. |
 | `source.ref` | `string` | Git tag, branch, or commit SHA. Resolved to an exact commit hash in `cmk.lock`. |
-| `patches` | `string[]` | Project-relative globs of unified diffs applied (`git apply` / `patch -p1`) to `source` before running `script`. Requires `source`. |
+| `patches` | `string[]` | Project-relative globs of unified diffs applied with `patch -p1` to `source` before running `script`. Requires `source`. |
 | `extra-inputs` | `string[]` | Project-relative file globs hashed into the dependency's store identity. |
-| `env` | `map<string, string>` | Environment variables expanded, exported to `script`, and hashed into the store identity. |
+| `env` | `map<string, string>` | cmk hashes declared values before expansion and passes expanded values to the recipe. |
 
 #### `rust.<name>`
 
@@ -291,24 +291,25 @@ If injection inputs changed, `cmk` reconfigures with `--fresh` (re-applying any 
 
 ### Store identity
 
-Pinned dependencies build into `<store-dir>/<name>-<stamp16>` (locked per entry via `flock` for safe concurrent builds across processes/worktrees). The 64-bit stamp is derived from:
-- Recipe script contents (`script`),
-- Source identity (archive URL + SHA-256, or Git URL + resolved commit SHA),
+Pinned builds use `<store-dir>/<name>-<stamp16>`. The directory name uses the first 16 hexadecimal digits of the SHA-256 stamp. cmk locks each entry with `flock` so concurrent builds can share the store. The stamp covers the following inputs.
+
+- Dependency name and recipe script contents (`script`),
+- Resolved source identity (archive SHA-256 or Git commit),
 - Patch paths and contents (`patches`),
 - Extra input paths and contents (`extra-inputs`),
 - Toolchain identity (`tc.ID`, including artifact SHA-256),
-- Expanded `dependencies.<name>.env`,
-- Output tree hashes of direct `needs` (dependents only rebuild when a `need`'s installed files actually change).
+- Keys and unexpanded values from `dependencies.<name>.env`,
+- Names and prefix tree hashes of direct `needs`, including their `.cmk-exports` files.
 
 ### Recipe execution environment
 
-Recipes execute via `bash <script>` with `PWD=$CMK_WORK` in a **sanitized environment** (ambient `CFLAGS`, `CXXFLAGS`, `LDFLAGS`, `CMAKE_*`, etc. are stripped; only `PATH`, `HOME`, `USER`, `LOGNAME`, `TMPDIR`, `TERM`, `LANG`, `LC_*`, `SSL_*`, `CURL_CA_BUNDLE`, `HTTP(S)_PROXY`, `NO_PROXY`, `SSH_AUTH_SOCK`, and `GIT_SSH_COMMAND` are inherited).
+cmk runs `bash <script>` in `$CMK_WORK` with a filtered environment. It preserves basic shell, locale, proxy, certificate, SSH agent, and cache settings. Declare build flags in `dependencies.<name>.env` so they participate in the cache key. Recipes do not inherit ambient `CFLAGS`, `CXXFLAGS`, `LDFLAGS`, or `CMAKE_*` variables.
 
 | Variable | Value |
 | --- | --- |
-| `CMK_SRC` | Extracted source root or checked-out Git tree (empty if `source` is omitted; points at local checkout under `cmk dev`). |
-| `CMK_PREFIX` | Staging installation prefix; must be non-empty when the script exits 0. |
-| `CMK_WORK` | Scratch build directory (`$PWD`). |
+| `CMK_SRC` | Extracted source or Git checkout. Unset when no source is supplied. A `cmk dev` override points it at the local checkout. |
+| `CMK_PREFIX` | Installation prefix. cmk reads `.cmk-exports` here and hashes the prefix tree after a successful build. |
+| `CMK_WORK` | Recipe working directory (`$PWD`). Retained with the store entry for build-tree consumers. |
 | `CMK_JOBS` | Parallel job count. |
 | `CMK_PROJECT_ROOT` | Absolute path of the project root. |
 | `CMK_TOOLCHAIN_FILE` | Path to `clangup`'s `toolchain.cmake` (when using a `clangup` toolchain with one). |
@@ -320,7 +321,11 @@ Recipes execute via `bash <script>` with `PWD=$CMK_WORK` in a **sanitized enviro
 
 ### Custom CMake exports (`.cmk-exports`)
 
-By default, `cmk` exposes each dependency to the top-level CMake configure as `-D<cmake-name>_ROOT=<prefix>`. If a recipe writes lines to `$CMK_PREFIX/.cmk-exports` (ignoring blank lines and `#` comments, expanding `${CMK_PREFIX}`), those arguments replace the default `-D<cmake-name>_ROOT` injection.
+By default, cmk passes `-D<cmake-name>_ROOT=<prefix>` to the top-level CMake configure step. A readable `$CMK_PREFIX/.cmk-exports` replaces that argument. An empty file suppresses the default.
+
+Write one complete argument per line. cmk trims surrounding whitespace and skips blank lines and lines beginning with `#`. Expand paths in the recipe when writing the file. cmk passes each remaining line as one argument without shell expansion or unquoting. Use `-DName=value` for settings that should also appear in generated CMake user presets.
+
+cmk collects exports in dependency name order before appending project, preset, and command-line arguments. For repeated `-D` definitions, the last value wins. A dependent recipe receives prerequisite prefixes through its environment. cmk does not forward these exports to the recipe's own configure step. See [Dependency recipes](dependency-recipes.md) for examples of both interfaces.
 
 ---
 

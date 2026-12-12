@@ -242,6 +242,8 @@ target_sources(app
 - **Use CMake `FetchContent` / `CPM`** for lightweight, CMake-native libraries. Because `cmk` injects `CMAKE_TOOLCHAIN_FILE` (and `CC`/`CXX`) at configure time, `FetchContent` subbuilds inherit the project's `clangup` compiler and `libc++` ABI automatically.
 - **Use `cmk.yaml` `dependencies:`** for dependencies that use Autotools/Make/Meson/custom build scripts, require source patches, or are expensive to compile and benefit from being built once into `~/.local/share/cmk/store` and reused across every build directory and Git worktree.
 
+The recipe decides how CMake finds the result. For an installed package, the default `<Package>_ROOT` hint is often sufficient. If the project needs explicit paths to a header directory, archive, or generated package, the recipe can supply them in `$CMK_PREFIX/.cmk-exports`. See [How cmk recipes expose dependencies to CMake](dependency-recipes.md) for a runnable example.
+
 ### Adding and syncing a dependency
 
 `cmk add` appends the dependency entry to `cmk.yaml` and creates an executable Bash recipe stub at `cmk/deps/<name>.sh` (forwarding `$CMK_TOOLCHAIN_FILE` automatically):
