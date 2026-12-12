@@ -35,6 +35,7 @@ driver:
 
 targets:
   - os: linux
+    patch_series: patches/linux.yaml
     arch: x86_64
     triple: x86_64-unknown-linux-gnu
     libc: glibc
@@ -49,6 +50,7 @@ targets:
       bolt: true
 
   - os: linux
+    patch_series: patches/linux.yaml
     arch: aarch64
     triple: aarch64-unknown-linux-gnu
     libc: glibc

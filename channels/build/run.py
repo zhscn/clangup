@@ -618,17 +618,18 @@ unset _clangup_prefix
                 'set(CMAKE_NM "${CMAKE_CURRENT_LIST_DIR}/bin/llvm-nm")',
             ]
         )
-    if (prefix / "bin" / "clang-scan-deps").is_file():
-        lines.append(
-            'set(CMAKE_CXX_COMPILER_CLANG_SCAN_DEPS "${CMAKE_CURRENT_LIST_DIR}/bin/clang-scan-deps")'
-        )
-    if (
-        target.get("driver", {}).get("cxx_stdlib") == "libc++"
-        and (prefix / "lib" / "libc++.modules.json").is_file()
-    ):
-        lines.append(
-            'set(CMAKE_CXX_STDLIB_MODULES_JSON "${CMAKE_CURRENT_LIST_DIR}/lib/libc++.modules.json")'
-        )
+    module_defaults = {"CMAKE_CXX_COMPILER_CLANG_SCAN_DEPS": "bin/clang-scan-deps"}
+    if target.get("driver", {}).get("cxx_stdlib") == "libc++":
+        module_defaults["CMAKE_CXX_STDLIB_MODULES_JSON"] = "lib/libc++.modules.json"
+    for variable, relative_path in module_defaults.items():
+        if (prefix / relative_path).is_file():
+            lines.extend(
+                [
+                    f"if(NOT DEFINED {variable})",
+                    f'  set({variable} "${{CMAKE_CURRENT_LIST_DIR}}/{relative_path}")',
+                    "endif()",
+                ]
+            )
     (prefix / "toolchain.cmake").write_text("\n".join(lines) + "\n", encoding="utf-8")
 
 

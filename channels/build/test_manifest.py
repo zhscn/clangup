@@ -1,6 +1,7 @@
 import argparse
 import importlib.util
 from pathlib import Path
+import subprocess
 import tempfile
 import unittest
 from unittest import mock
@@ -158,6 +159,42 @@ class ManifestTest(unittest.TestCase):
             system_tc = (prefix / "toolchain.cmake").read_text(encoding="utf-8")
             self.assertIn("CMAKE_CXX_COMPILER_CLANG_SCAN_DEPS", system_tc)
             self.assertNotIn("CMAKE_CXX_STDLIB_MODULES_JSON", system_tc)
+
+    def test_toolchain_cmake_respects_module_path_overrides(self):
+        with tempfile.TemporaryDirectory() as directory:
+            prefix = Path(directory)
+            scanner = prefix / "bin" / "clang-scan-deps"
+            manifest = prefix / "lib" / "libc++.modules.json"
+            for path in (scanner, manifest):
+                path.parent.mkdir()
+                path.touch()
+            RUN.write_integration_files(
+                prefix, {"os": "linux", "driver": {"cxx_stdlib": "libc++"}}
+            )
+            probe = prefix / "probe.cmake"
+            probe.write_text(
+                'include("${CMAKE_CURRENT_LIST_DIR}/toolchain.cmake")\n'
+                'file(WRITE "paths.txt" "${CMAKE_CXX_COMPILER_CLANG_SCAN_DEPS}\\n"\n'
+                '     "${CMAKE_CXX_STDLIB_MODULES_JSON}\\n")\n',
+                encoding="utf-8",
+            )
+
+            def paths(*args):
+                subprocess.run(["cmake", *args, "-P", probe], cwd=prefix, check=True)
+                return (prefix / "paths.txt").read_text(encoding="utf-8").splitlines()
+
+            self.assertEqual(paths(), [scanner.as_posix(), manifest.as_posix()])
+            self.assertEqual(
+                paths("-DCMAKE_CXX_STDLIB_MODULES_JSON=/custom/modules.json"),
+                [scanner.as_posix(), "/custom/modules.json"],
+            )
+            self.assertEqual(
+                paths("-DCMAKE_CXX_COMPILER_CLANG_SCAN_DEPS=/custom/scanner"),
+                ["/custom/scanner", manifest.as_posix()],
+            )
+            self.assertEqual(
+                paths("-DCMAKE_CXX_STDLIB_MODULES_JSON="), [scanner.as_posix(), ""]
+            )
 
 
 if __name__ == "__main__":

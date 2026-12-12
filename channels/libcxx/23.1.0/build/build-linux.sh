@@ -42,8 +42,9 @@ ninja -C "${CLANGUP_BUILD}" install
 ninja -C "${CLANGUP_BUILD}" install-builtins install-runtimes
 
 mkdir -p "${CLANGUP_PREFIX}/etc/clang"
-printf '%s\n' '-L<CFGDIR>/../../lib' >"${CLANGUP_PREFIX}/etc/clang/clang.cfg"
-printf '%s\n' '-L<CFGDIR>/../../lib' >"${CLANGUP_PREFIX}/etc/clang/clang++.cfg"
+for driver in clang clang++; do
+  printf '%s\n' '-B<CFGDIR>/../../lib' '-L<CFGDIR>/../../lib' >"${CLANGUP_PREFIX}/etc/clang/${driver}.cfg"
+done
 
 export CLANGUP_RESOURCE_DIR="$("${CLANGUP_PREFIX}/bin/clang" --print-resource-dir)"
 

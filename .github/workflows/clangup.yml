@@ -79,6 +79,7 @@ jobs:
           python3 -m unittest discover -s channels/libcxx/23.1.0/build -p 'test_*.py'
           python3 -m unittest discover -s channels/libcxx-pgo/23.1.5/build -p 'test_*.py'
           for script in \
+            channels/build/verify-linux-libcxx.sh \
             channels/default/23.1.0/build/build-linux.sh \
             channels/default/23.1.0/build/build-macos.sh \
             channels/default/23.1.0/build/verify-linux.sh \

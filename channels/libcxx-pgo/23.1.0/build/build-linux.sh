@@ -83,9 +83,11 @@ record_command() {
 
 write_driver_config() {
   local prefix="$1"
+  local driver
   mkdir -p "${prefix}/etc/clang"
-  printf '%s\n' '-L<CFGDIR>/../../lib' > "${prefix}/etc/clang/clang.cfg"
-  printf '%s\n' '-L<CFGDIR>/../../lib' > "${prefix}/etc/clang/clang++.cfg"
+  for driver in clang clang++; do
+    printf '%s\n' '-B<CFGDIR>/../../lib' '-L<CFGDIR>/../../lib' >"${prefix}/etc/clang/${driver}.cfg"
+  done
 }
 
 configure_training_tree() {

@@ -1,0 +1,5 @@
+schema: clangup.patch-series/v1
+strip: 1
+patches:
+  - path: patches/0003-clang-linux-libcxx-manifest.patch
+    sha256: b39712b2e2cc9316e27604e0702612f1206e55fc6648f09ddaf8e714008dba01

@@ -121,4 +121,5 @@ source <(cmk completion zsh)
 
 - **[Usage Guide](docs/usage.md)** — End-to-end workflows: toolchain channels, `cmk init`, presets & sanitizer configurations, C++20/23 modules, external dependencies & local overlays, formatting/linting, and IDE setup.
 - **[Reference Manual](docs/reference.md)** — Complete `cmk.yaml` specification, CMake injection & staleness rules, recipe environment contract, `cmk.lock` semantics, CLI flags, consumer JSON protocol, and environment variables.
+- **[Linux libc++ module manifest](docs/linux-libcxx-module-manifest.md)** — How clangup keeps the module manifest paired with its static libc++ and how to verify the local Clang patch.
 - **[CLion Integration](integrations/clion-cmk/README.md)** — JetBrains CLion plugin that delegates CMake profile configuration to `cmk` while keeping CLion's native project model and debugger.

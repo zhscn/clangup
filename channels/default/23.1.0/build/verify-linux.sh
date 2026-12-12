@@ -50,6 +50,8 @@ case "$(uname -m)" in
   *) echo "unsupported verification architecture: $(uname -m)" >&2; exit 2 ;;
 esac
 test "$("${prefix}/bin/clang" --target="${compatible_triple}" --print-runtime-dir)" = "${runtime_dir}"
+bash "${script_dir}/../../../build/verify-linux-libcxx.sh" \
+  "${prefix}" "${compatible_triple}" -stdlib=libc++
 
 cat >/tmp/clangup-default-libcxx-cxx20.cc <<'EOF'
 #include <algorithm>
