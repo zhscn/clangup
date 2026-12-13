@@ -279,9 +279,20 @@ In `CMakeLists.txt`, consume the package with standard `find_package(ZLIB REQUIR
 
 ### Updating pinned toolchains and dependencies
 
+Run `cmk update toolchain` to install the current release of the host's channel.
+For an exact selector such as `libcxx-pgo@23.1.5-1`, cmk replaces the version
+and release in `cmk.yaml` and records the new target and checksums in `cmk.lock`.
+For a floating selector such as `libcxx-pgo`, only `cmk.lock` changes.
+Commit the changed files together.
+
+cmk edits the first matching key in platform, OS, then `default` order.
+If several platforms share that key, they inherit the new version. Run
+`cmk config` on each of those platforms to refresh its lock entry before
+using `--locked` there.
+
 ```sh
 cmk update                  # re-resolve floating toolchains, managed cmake/ninja, and Git refs in cmk.lock
-cmk update toolchain        # update only the host platform's toolchain pin
+cmk update toolchain        # upgrade the host toolchain, including an exact version in cmk.yaml
 cmk update cmake ninja      # refresh managed cmake and ninja pins in cmk.lock
 cmk update fmt              # update only fmt's Git commit pin
 cmk sync                    # rebuild any dependencies whose identity changed

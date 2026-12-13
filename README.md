@@ -159,7 +159,7 @@ source <(cmk completion zsh)
 | `cmk lint [file...]` | `l` | Lint source files with `clang-tidy` |
 | `cmk add <name>` | `a` | Add an external dependency entry and recipe stub |
 | `cmk sync [dep...]` | `s` | Build external dependencies into the shared store |
-| `cmk update [dep\|toolchain\|cmake\|ninja...]` | | Advance floating toolchain, managed `cmake`/`ninja`, or Git dependency pins in `cmk.lock` |
+| `cmk update [dep\|toolchain\|cmake\|ninja...]` | | Refresh pins in `cmk.lock`. Naming `toolchain` also upgrades the host's exact selector in `cmk.yaml` to the current channel release |
 | `cmk dev [dep [path] \| --drop dep]` | | Override dependencies with local working trees via `cmk.dev.yaml` |
 | `cmk clean [--prune \| --all]` | | Inspect, prune, or wipe the shared dependency store |
 | `cmk env` / `cmk shell [-- cmd...]` | | Export or enter the full project build environment |

@@ -38,8 +38,8 @@ func cmdSync(names []string, force bool) error {
 	return err
 }
 
-// cmdUpdate re-resolves locked entries: toolchain release and git dep
-// commits. Without arguments everything is re-resolved.
+// Naming toolchain explicitly also advances an exact selector in cmk.yaml.
+// A general update respects the versions declared by the project.
 func cmdUpdate(names []string) error {
 	p, err := openProject()
 	if err != nil {
@@ -64,26 +64,36 @@ func cmdUpdate(names []string) error {
 	}
 
 	dirty := false
-	if all || slices.Contains(names, "toolchain") {
-		selector := p.toolchainSelector()
-		if selector != "" && !strings.Contains(selector, "@") {
+	var upgradeTo string
+	upgradeToolchain := slices.Contains(names, "toolchain")
+	if all || upgradeToolchain {
+		configured := p.toolchainSelector()
+		selector := configured
+		channel, _, exact := strings.Cut(configured, "@")
+		if configured != "" && (upgradeToolchain || !exact) {
+			if channel == "" {
+				return fmt.Errorf("missing toolchain channel in %q", selector)
+			}
 			if err := clangupSyncIndex(); err != nil {
 				return fmt.Errorf("clangup update: %w", err)
 			}
+			selector = channel
 		}
+		// Resolve against an empty pin so a floating channel can advance.
 		pin := lk.toolchainFor(runtime.GOOS, runtime.GOARCH)
-		if !pin.empty() {
-			*pin = LockToolchain{}
-			dirty = true
-		}
-		if p.toolchainSelector() != "" {
-			_, tcDirty, err := resolveToolchain(p.toolchainSelector(), lk)
-			if err != nil {
+		before := *pin
+		*pin = LockToolchain{}
+		if selector != "" {
+			if _, _, err := resolveToolchain(selector, lk); err != nil {
 				return err
 			}
-			dirty = dirty || tcDirty
-			fmt.Fprintf(os.Stderr, "cmk: toolchain pinned to %s\n", pin.Selector)
+			if upgradeToolchain && exact && pin.Selector != configured {
+				upgradeTo = pin.Selector
+			} else {
+				fmt.Fprintf(os.Stderr, "cmk: toolchain pinned to %s\n", pin.Selector)
+			}
 		}
+		dirty = before != *pin
 	}
 	if all || slices.Contains(names, "cmake") {
 		pin := lk.toolFor("cmake", runtime.GOOS, runtime.GOARCH)
@@ -131,15 +141,24 @@ func cmdUpdate(names []string) error {
 	for _, n := range targets {
 		delete(lk.Deps, n)
 	}
-	order, err := topoOrder(p.Cfg.Deps, targets)
-	if err != nil {
-		return err
+	// topoOrder treats an empty selection as all dependencies.
+	if all || len(targets) > 0 {
+		order, err := topoOrder(p.Cfg.Deps, targets)
+		if err != nil {
+			return err
+		}
+		depsDirty, err := ensureLockEntries(p.Cfg, lk, order, p.Dev.Deps)
+		if err != nil {
+			return err
+		}
+		dirty = dirty || depsDirty
 	}
-	depsDirty, err := ensureLockEntries(p.Cfg, lk, order, p.Dev.Deps)
-	if err != nil {
-		return err
-	}
-	if dirty || depsDirty {
+	if upgradeTo != "" {
+		if err := saveToolchainUpgrade(p, upgradeTo); err != nil {
+			return err
+		}
+		fmt.Fprintf(os.Stderr, "cmk: updated cmk.yaml and cmk.lock (%s -> %s)\n", p.toolchainSelector(), upgradeTo)
+	} else if dirty {
 		if err := saveLock(p.Root, lk); err != nil {
 			return err
 		}
@@ -253,13 +272,7 @@ func addDependencyToConfig(path, name string, dependency *DepCfg) error {
 		return fmt.Errorf("%s: root must be a mapping", path)
 	}
 	root := document.Content[0]
-	var dependencies *yaml.Node
-	for i := 0; i+1 < len(root.Content); i += 2 {
-		if root.Content[i].Value == "dependencies" {
-			dependencies = root.Content[i+1]
-			break
-		}
-	}
+	dependencies := mappingValue(root, "dependencies")
 	if dependencies == nil {
 		key := &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Value: "dependencies"}
 		dependencies = &yaml.Node{Kind: yaml.MappingNode, Tag: "!!map"}

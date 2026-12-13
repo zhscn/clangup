@@ -237,8 +237,13 @@ func newSyncCommand() *cobra.Command {
 
 func newUpdateCommand() *cobra.Command {
 	return &cobra.Command{
-		Use:               "update [dependency|toolchain...]",
-		Short:             "Re-resolve locked versions",
+		Use:   "update [dependency|toolchain|cmake|ninja...]",
+		Short: "Refresh locked versions or upgrade the project toolchain",
+		Long: `Run cmk update to refresh cmk.lock while keeping exact versions in cmk.yaml.
+
+Run cmk update toolchain to install the current release of the host's channel.
+If cmk.yaml pins an exact release, cmk also updates the matching selector.
+A floating channel stays floating. Only the host's toolchain pin changes in cmk.lock.`,
 		Args:              cobra.ArbitraryArgs,
 		ValidArgsFunction: completeDepNames(true),
 		RunE: func(_ *cobra.Command, args []string) error {

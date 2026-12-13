@@ -70,7 +70,7 @@ func (t *buildTree) ensureConfigured(policy configurePolicy) error {
 			return err
 		}
 		if dirty {
-			return fmt.Errorf("--locked: cmk.lock does not match toolchain in cmk.yaml; run `cmk config` (or `cmk update toolchain`) and commit the lock")
+			return fmt.Errorf("--locked: cmk.lock does not match toolchain in cmk.yaml; run `cmk config` and commit the lock")
 		}
 		if err := verifyLockedTools(p.Cfg, p.Lock); err != nil {
 			return err

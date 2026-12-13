@@ -12,6 +12,8 @@ import (
 	"strings"
 
 	"go.yaml.in/yaml/v3"
+
+	"github.com/zhscn/clangup/internal/platform"
 )
 
 const configFileName = "cmk.yaml"
@@ -37,20 +39,17 @@ type Config struct {
 type ToolchainCfg map[string]string
 
 func (cfg ToolchainCfg) selectorFor(goos, goarch string) string {
-	if selector := cfg[hostPlatform(goos, goarch)]; selector != "" {
-		return selector
+	return cfg[cfg.keyFor(goos, goarch)]
+}
+
+func (cfg ToolchainCfg) keyFor(goos, goarch string) string {
+	if key := hostPlatform(goos, goarch); cfg[key] != "" {
+		return key
 	}
-	switch goos {
-	case "linux":
-		if cfg["linux"] != "" {
-			return cfg["linux"]
-		}
-	case "darwin":
-		if cfg["macos"] != "" {
-			return cfg["macos"]
-		}
+	if key := platform.OS(goos); cfg[key] != "" {
+		return key
 	}
-	return cfg["default"]
+	return "default"
 }
 
 type SourceCfg struct {
@@ -138,6 +137,17 @@ var cmakeCacheNameRe = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
 var toolchainPlatformRe = regexp.MustCompile(`^(linux|macos)-(x86_64|aarch64)$`)
 var sha256Re = regexp.MustCompile(`^[0-9a-f]{64}$`)
 var toolVersionRe = regexp.MustCompile(`^[0-9]+(?:\.[0-9]+)*$`)
+
+func mappingValue(mapping *yaml.Node, key string) *yaml.Node {
+	if mapping != nil && mapping.Kind == yaml.MappingNode {
+		for i := 0; i < len(mapping.Content); i += 2 {
+			if mapping.Content[i].Value == key {
+				return mapping.Content[i+1]
+			}
+		}
+	}
+	return nil
+}
 
 func loadConfig(root string) (*Config, bool, error) {
 	cfg := &Config{
