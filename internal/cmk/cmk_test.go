@@ -493,6 +493,65 @@ func TestLauncherArgs(t *testing.T) {
 	}
 }
 
+func TestProjectPkgConfigPath(t *testing.T) {
+	const key = "PKG_CONFIG_PATH"
+	p := devTestProject(t, map[string]*DepCfg{
+		"z": {Script: "z.sh"}, "a": {Script: "a.sh"},
+	}, map[string]string{
+		"a.sh": `mkdir -p "$CMK_PREFIX/lib/pkgconfig" "$CMK_PREFIX/share/pkgconfig"`,
+		"z.sh": `mkdir -p "$CMK_PREFIX/lib64/pkgconfig"`,
+	})
+	if err := normalizeConfig(p.Cfg); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv(key, "/host")
+	if _, ok := p.commandEnvOverrides()[key]; ok {
+		t.Fatal("project without installed pkg-config directories changed the caller's path")
+	}
+	mustSync(t, p)
+	a, _ := p.depPrefix("a")
+	z, _ := p.depPrefix("z")
+	dirs := a + "/lib/pkgconfig:" + a + "/share/pkgconfig:" + z + "/lib64/pkgconfig"
+	t.Setenv(key, "/host:"+a+"/lib/pkgconfig")
+	if got := p.commandEnvOverrides()[key]; got != dirs+":/host" {
+		t.Fatalf("command path = %q, want managed directories first and no duplicates", got)
+	}
+	tc := &Toolchain{CC: "cc", CXX: "c++"}
+	if !slices.Contains(composeEnv(p, tc), envEntry{key, dirs, true}) {
+		t.Fatal("cmk env and cmk shell should prepend the same directories")
+	}
+	if err := writeUserPresets(p, tc); err != nil {
+		t.Fatal(err)
+	}
+	data, err := os.ReadFile(filepath.Join(p.Root, "CMakeUserPresets.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var presets presetsFile
+	if err := json.Unmarshal(data, &presets); err != nil {
+		t.Fatal(err)
+	}
+	want := strings.ReplaceAll(dirs, p.Root, "${sourceDir}") + ":$penv{PKG_CONFIG_PATH}"
+	if got := presets.ConfigurePresets[0].Environment[key]; got != want {
+		t.Errorf("preset path = %q, want %q", got, want)
+	}
+
+	_, stamp, err := computeInjection(p, tc, nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Contains(stamp, "env:"+key+"="+dirs+":/host") {
+		t.Error("configure stamp omits the effective pkg-config path")
+	}
+	p.Cfg.Env = map[string]string{key: "${PROJECT_ROOT}/custom"}
+	if got := p.commandEnvOverrides()[key]; got != p.Root+"/custom" {
+		t.Errorf("explicit project path = %q", got)
+	}
+	if got := p.commandEnvOverrides(map[string]string{key: ""})[key]; got != "" {
+		t.Errorf("explicit empty target path = %q", got)
+	}
+}
+
 func TestCcacheEnv(t *testing.T) {
 	t.Setenv("CCACHE_BASEDIR", "")
 	t.Setenv("CCACHE_NOHASHDIR", "")

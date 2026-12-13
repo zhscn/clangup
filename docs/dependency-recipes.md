@@ -31,6 +31,29 @@ printf '%s\n' "-DBitCount_DIR=$CMK_WORK/cmake" > "$CMK_PREFIX/.cmk-exports"
 
 The file replaces the default root argument, even when it is empty. To export both a root and another variable, write both lines. An empty file is useful for a build tool needed only by other recipes.
 
+## Consume a pkg-config module
+
+If the library installs `bitcount.pc` under `lib/pkgconfig`, `lib64/pkgconfig` or `share/pkgconfig` in its prefix, cmk adds those directories to `PKG_CONFIG_PATH` independently of `.cmk-exports`. A recipe that only supplies a pkg-config module can create an empty `.cmk-exports` to suppress CMake's unused package root warning. With `pkg-config` on `PATH`, CMake can use the module name directly.
+
+```cmake
+find_package(PkgConfig REQUIRED)
+pkg_check_modules(BitCount REQUIRED IMPORTED_TARGET bitcount)
+target_link_libraries(app PRIVATE PkgConfig::BitCount)
+```
+
+For a static library, the module may list additional link dependencies in `Libs.private` or `Requires.private`. Limit the `--static` query to that dependency so other packages keep their usual link options.
+
+```cmake
+find_package(PkgConfig REQUIRED)
+block()
+  list(APPEND PKG_CONFIG_ARGN --static)
+  pkg_check_modules(BitCount REQUIRED IMPORTED_TARGET bitcount)
+endblock()
+target_link_libraries(app PRIVATE PkgConfig::BitCount)
+```
+
+The managed directories take precedence over inherited and system paths. If the recipe omits the module, pkg-config may still find a system copy. Run `cmk shell -- pkg-config --variable=prefix bitcount` to check which installation it selected.
+
 ## Build a library without a package file
 
 This example builds a small vendored library with a C++20 compiler and an archiver. It runs offline with cmk, CMake, and Ninja installed. The library exposes a header and an archive, so the recipe exports two paths and the project turns them into one imported target.

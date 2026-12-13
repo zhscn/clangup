@@ -420,9 +420,28 @@ func (p *Project) vars() map[string]string {
 	return v
 }
 
-// commandEnv is os.Environ() plus the ccache defaults, the expanded [env]
-// section, and any extra layers (later layers win: [env] overrides the
-// ccache defaults, explicit layers override [env]).
+// projectEnv supplies the same search path to CMake, its configure stamp and
+// generated presets. Presets inherit the path from the process that runs them.
+func (p *Project) projectEnv(vars map[string]string, inheritedPkgPath string) map[string]string {
+	env := make(map[string]string, len(p.Cfg.Env)+1)
+	for k, val := range p.Cfg.Env {
+		env[k] = expandVars(val, vars)
+	}
+	if _, explicit := env["PKG_CONFIG_PATH"]; !explicit {
+		var dirs []string
+		for _, name := range sortedDepNames(p.Cfg.Deps) {
+			if prefix, err := p.depPrefix(name); err == nil {
+				dirs = append(dirs, pkgconfigDirs(prefix)...)
+			}
+		}
+		if len(dirs) > 0 {
+			env["PKG_CONFIG_PATH"] = prependPath(inheritedPkgPath, dirs...)
+		}
+	}
+	return env
+}
+
+// commandEnv overlays project defaults, then explicit layers, on the caller's environment.
 func (p *Project) commandEnv(layers ...map[string]string) []string {
 	env := os.Environ()
 	for k, val := range p.commandEnvOverrides(layers...) {
@@ -442,9 +461,7 @@ func (p *Project) commandEnvOverrides(layers ...map[string]string) map[string]st
 	for k, val := range p.symbolizerEnv() {
 		merged[k] = val
 	}
-	for k, val := range p.Cfg.Env {
-		merged[k] = expandVars(val, vars)
-	}
+	maps.Copy(merged, p.projectEnv(vars, os.Getenv("PKG_CONFIG_PATH")))
 	for _, layer := range layers {
 		for k, val := range layer {
 			merged[k] = expandVars(val, vars)

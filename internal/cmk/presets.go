@@ -89,8 +89,7 @@ func writeUserPresets(p *Project, tc *Toolchain) error {
 		presetEnv["CCACHE_BASEDIR"] = "${sourceDir}"
 		presetEnv["CCACHE_NOHASHDIR"] = "true"
 	}
-	for key, value := range p.Cfg.Env {
-		value = expandVars(value, vars)
+	for key, value := range p.projectEnv(vars, "$penv{PKG_CONFIG_PATH}") {
 		presetEnv[key] = strings.ReplaceAll(value, p.Root+string(filepath.Separator), "${sourceDir}/")
 	}
 	if len(presetEnv) == 0 {

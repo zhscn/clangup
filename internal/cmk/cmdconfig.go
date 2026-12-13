@@ -266,8 +266,7 @@ type injectionParts struct {
 	// userArgs are the expanded CMake variables and arguments, plus the selected
 	// preset's args and ad-hoc CLI args when configuring.
 	userArgs []string
-	// envStamp folds the [env] overlay into the identity: configure
-	// reads it through $ENV{...}, and no file mtime reflects a change.
+	// CMake caches package lookups even when the search path changes.
 	envStamp []string
 	// toolStamp folds managed cmake/ninja versions and paths into the
 	// identity so changing cmake.version or cmake.ninja reconfigures fresh.
@@ -300,7 +299,7 @@ func (p *Project) injectionParts(tc *Toolchain, preset *PresetCfg, extraArgs []s
 		argvOnly:  []string{"-DCMAKE_SUPPRESS_REGENERATION=ON"},
 		exports:   exports,
 		userArgs:  append(variableArgs(p.Cfg.Configure.Variables, vars), expandAll(p.Cfg.Configure.Args, vars)...),
-		envStamp:  envStampEntries(p),
+		envStamp:  envStampEntries(p.projectEnv(vars, os.Getenv("PKG_CONFIG_PATH"))),
 		toolStamp: p.tools.stampEntries(),
 		rustStamp: rustStampEntries(p),
 	}
@@ -345,7 +344,7 @@ func (in *injectionParts) argv() []string {
 
 // stampArgs is the injection identity recorded in the stamp: the argv
 // (which already carries the per-configuration flag cache variables) plus
-// the [env] overlay.
+// the project environment.
 func (in *injectionParts) stampArgs() []string {
 	out := in.argv()
 	out = append(out, "preset:"+in.preset, "generator:"+in.generator)
@@ -363,18 +362,11 @@ func computeInjection(p *Project, tc *Toolchain, preset *PresetCfg, extraArgs []
 	return parts.argv(), parts.stampArgs(), nil
 }
 
-// envStampEntries folds the expanded [env] section into the injection
-// identity: configure reads it through $ENV{...} and sub-configures
-// inherit it, so a change must reconfigure like any -D change would.
-func envStampEntries(p *Project) []string {
-	if len(p.Cfg.Env) == 0 {
-		return nil
-	}
-	vars := p.vars()
-	keys := slices.Sorted(maps.Keys(p.Cfg.Env))
+func envStampEntries(env map[string]string) []string {
+	keys := slices.Sorted(maps.Keys(env))
 	out := make([]string, 0, len(keys))
 	for _, k := range keys {
-		out = append(out, "env:"+k+"="+expandVars(p.Cfg.Env[k], vars))
+		out = append(out, "env:"+k+"="+env[k])
 	}
 	return out
 }

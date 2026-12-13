@@ -269,6 +269,12 @@ During `cmk config`, `cmk` injects the resolved toolchain as follows:
 3. **Other custom `CMAKE_TOOLCHAIN_FILE`** — Preserves the user's toolchain file and injects `-DCMAKE_C_COMPILER` and `-DCMAKE_CXX_COMPILER`.
 4. **C++20/23 modules** — When present in the `clangup` toolchain (and not already defined by the user), injects `-DCMAKE_CXX_COMPILER_CLANG_SCAN_DEPS=<prefix>/bin/clang-scan-deps` and (for `libc++` toolchains) `-DCMAKE_CXX_STDLIB_MODULES_JSON=<prefix>/lib/libc++.modules.json`.
 
+### pkg-config search path
+
+For project commands and generated CMake presets, cmk prepends existing `lib/pkgconfig`, `lib64/pkgconfig` and `share/pkgconfig` directories from each dependency prefix to `PKG_CONFIG_PATH`. Dependencies are searched in name order, followed by the caller's paths. Presets inherit those paths from the process running CMake. Setting `env.PKG_CONFIG_PATH` in `cmk.yaml` replaces the automatic value, including when set to an empty string.
+
+CMake can cache a library location after a successful lookup. When cmk supplies `PKG_CONFIG_PATH`, it includes the effective value in the configure stamp so changing the search order triggers a fresh configure. Recipes have a separate [search path based on their prerequisites](#recipe-execution-environment).
+
 ### Runtime sanitizer & `ccache` environment
 
 - **`LLVM_SYMBOLIZER_PATH`** — Automatically set to `<clangup-prefix>/bin/llvm-symbolizer` in command environments, `cmk env`/`cmk shell`, and `CMakeUserPresets.json` when unset in the ambient environment, `env`, and `target-env`.

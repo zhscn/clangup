@@ -31,7 +31,7 @@ func composeEnv(p *Project, tc *Toolchain) []envEntry {
 		pathDirs = append(pathDirs, filepath.Join(tc.Root, "bin"))
 	}
 	names := sortedDepNames(p.Cfg.Deps)
-	var prefixes, pkgDirs []string
+	var prefixes []string
 	for _, n := range names {
 		pfx, err := p.depPrefix(n)
 		if err != nil {
@@ -42,7 +42,6 @@ func composeEnv(p *Project, tc *Toolchain) []envEntry {
 		if st, err := os.Stat(filepath.Join(pfx, "bin")); err == nil && st.IsDir() {
 			pathDirs = append(pathDirs, filepath.Join(pfx, "bin"))
 		}
-		pkgDirs = append(pkgDirs, pkgconfigDirs(pfx)...)
 	}
 
 	if len(pathDirs) > 0 {
@@ -71,13 +70,10 @@ func composeEnv(p *Project, tc *Toolchain) []envEntry {
 	if len(prefixes) > 0 {
 		entries = append(entries, envEntry{"CMAKE_PREFIX_PATH", strings.Join(prefixes, ":"), true})
 	}
-	if len(pkgDirs) > 0 {
-		entries = append(entries, envEntry{"PKG_CONFIG_PATH", strings.Join(pkgDirs, ":"), true})
-	}
-
-	vars := p.vars()
-	for _, k := range slices.Sorted(maps.Keys(p.Cfg.Env)) {
-		entries = append(entries, envEntry{k, expandVars(p.Cfg.Env[k], vars), false})
+	env := p.projectEnv(p.vars(), "")
+	for _, k := range slices.Sorted(maps.Keys(env)) {
+		_, explicit := p.Cfg.Env[k]
+		entries = append(entries, envEntry{k, env[k], k == "PKG_CONFIG_PATH" && !explicit})
 	}
 	return entries
 }

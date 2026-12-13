@@ -343,7 +343,7 @@ target_link_libraries(app PRIVATE m)
 	}
 	// Lint an unbuilt tree. cmk can compile module providers to get their
 	// BMIs, while the application's object and link steps are unnecessary.
-	if err := cmdLint([]string{"src/m.cppm", "src/main.cc"}, lintOptions{}); err != nil {
+	if err := cmdLint([]string{"src/m.cppm", "src/main.cc"}, lintOptions{}, os.Stdout, os.Stderr); err != nil {
 		t.Fatalf("cmdLint on unbuilt C++23 module tree failed: %v", err)
 	}
 	if fileExists(filepath.Join(root, "build/Debug/app")) || fileExists(filepath.Join(root, "build/CMakeFiles/app.dir/Debug/src/main.cc.o")) {
