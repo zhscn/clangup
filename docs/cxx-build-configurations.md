@@ -1,40 +1,132 @@
-# Choosing a build configuration for C++ modules and sanitizers
+# Build configurations across C++ dependencies
 
-Use a **cmk configuration** when all C++ targets in a build should agree on libc++ hardening or sanitizer instrumentation. Use **separate presets and build directories** when two builds need independent settings. Both choices keep the policy local to the project. A target can still own its warnings, private definitions and other options that affect only its own sources.
+Two executables can depend on the same library and still need different builds of it. When the build system uses configuration as an input to dependency graph evaluation, it can build the library once per required configuration. Consumers with matching requirements can share the result.
 
-The difficult case is two targets in the *same* configuration that need different versions of a shared build artifact. Consider two executables, `regular` and `hardened`, that both use `import std;`. A correct build must get the requested mode into each compiler invocation that needs it **and** decide when those invocations can share a result. In CMake 4.5.1 these are separate decisions. Checking only the executable's command line can miss a failure in either one.
+For cmk, **start with one policy per CMake configuration or build tree**. That covers most uses of libc++ hardening and AddressSanitizer (ASan). When policies must coexist in one configuration, a project can select compiler options per target. CMake 4.5.1 and Clang can build separate standard library modules for those targets. Ordinary libraries that need both policies at once still require separate targets.
 
-## Why the choice of artifact matters
+## One dependency graph, two builds
+
+Consider an application built from two libraries, `foo` and `bar`. Both use `core`, which imports the C++ standard library. A code generator produces a header for `core`. We want two executables from the same sources, one using the toolchain defaults and the other enabling libc++ debug checks throughout the application's C++ code.
+
+```text
+       regular                    hardened
+       /     \                    /      \
+     foo     bar                foo      bar
+       \     /                    \      /
+        core                        core
+         |                           |
+   std (default)                std (debug)
+```
+
+Each column represents a different configuration of the same targets. Inside a column, the paths through `foo` and `bar` should converge on one build of `core`. Across columns, the two builds of `core` need different standard library definitions. Both can use the same generator executable if its build inputs and execution platform agree. Sharing the executable still allows each build to generate a different header.
+
+Three decisions determine whether this works.
+
+1. **Propagation.** Which dependencies inherit the application's configuration? The libraries in this example should inherit hardening. The generator runs on the build machine and can keep its own settings.
+2. **Compilation and linking.** Which actions need each setting? Hardening must be in effect when the standard library definitions are read. ASan requires instrumentation when compiling objects and a runtime at the final link.
+3. **Reuse.** Which results can be shared? Consumers with compatible compiler settings and standard library definitions can share a module. A change in a private application logging switch should leave that module reusable.
+
+[CMake usage requirements](https://cmake.org/cmake/help/v4.5/manual/cmake-buildsystem.7.html#target-usage-requirements) travel from a dependency to its consumers. If `core` publishes a definition, `foo` and `bar` can inherit it. If `hardened` privately requests checks, that request does not travel back through `foo` and `bar` to recompile `core`. Within one CMake configuration, `add_library(core STATIC ...)` gives both consumers the same archive.
+
+## How other build systems choose a dependency's configuration
+
+### Bazel pairs a target label with a configuration
+
+A single `cc_library` declaration can correspond to several [configured targets](https://bazel.build/query/cquery). Conceptually, the identity of a node is `(label, configuration)`. Both paths to `//lib:core` in the hardened build can therefore reach the same node, while the regular build reaches a different one.
+
+Ordinary dependencies generally inherit the current configuration. A rule can apply a [configuration transition](https://bazel.build/extending/config) to change it on a dependency edge. A split transition can request several configurations, for example one per architecture. A tool used during the build can use the execution configuration.
+
+Once a rule selects a feature, [C++ toolchain flag sets](https://bazel.build/docs/cc-toolchain-config-reference) can map it to the relevant actions. For ASan, a Clang toolchain could apply `-fsanitize=address -fno-omit-frame-pointer` to compilation and `-fsanitize=address` to the executable link. The [C++ rules](https://bazel.build/reference/be/c-cpp) also expose `copts` and `local_defines` for the target itself and `defines` for requirements that reach consumers. A rule building a module still has to identify which options affect that action.
+
+### Buck2 makes the role of each dependency explicit
+
+Buck2 resolves configurations and transitions to produce a [configured target graph](https://buck2.build/docs/users/commands/cquery/). Analysis then produces the actions to run. A rule can describe a library, a code generator and a compiler as distinct [kinds of dependencies](https://buck2.build/docs/api/build/attrs/).
+
+| Rule attribute | Configuration choice |
+| --- | --- |
+| `attrs.dep()` | Build an ordinary dependency such as `core` in the target configuration. |
+| `attrs.exec_dep()` | Build the generator for the platform where the action runs. |
+| `attrs.toolchain_dep()` | Resolve a toolchain compatible with the target and execution platforms. |
+| `attrs.transition_dep()` | Apply a transition before configuring a dependency. |
+| `attrs.split_transition_dep()` | Request several configurations of one dependency. |
+
+This distinction matters even on a single machine. A generator should still run when the application targets a different platform. A project might also choose an optimized third-party library for a debug application. [Buck2 configurations](https://buck2.build/docs/rule_authors/configurations/) and [transitions](https://buck2.build/docs/rule_authors/configuration_transitions/) give rule authors the mechanism to express those choices. The project defines the meaning of settings such as hardening.
+
+### Cargo limits the choices to common cases
+
+Cargo's [profiles and overrides](https://doc.rust-lang.org/cargo/reference/profiles.html#overrides) let the workspace root set defaults and make exceptions by package or build role. A development build can keep workspace code easy to debug while optimizing external dependencies and build tools.
+
+```toml
+[profile.dev]
+opt-level = 0
+
+[profile.dev.package."*"]
+opt-level = 2
+
+[profile.dev.build-override]
+opt-level = 2
+```
+
+The wildcard covers packages outside the workspace. The build override covers build scripts, procedural macros and their dependencies. A crate used by both the application and a build script may be compiled twice when the settings differ. Cargo exposes a limited set of overrides, so a project can handle these cases without defining transitions for every edge.
+
+With an explicit `--target`, [`rustflags`](https://doc.rust-lang.org/cargo/reference/config.html#buildrustflags) apply to target builds and leave host tools alone. Rust normally uses a prebuilt standard library. Rebuilding it under the active profile requires a separate mechanism such as nightly Cargo's [`-Z build-std`](https://doc.rust-lang.org/cargo/reference/unstable.html#build-std).
+
+### What this means for cmk
+
+| Question | CMake 4.5 | Cargo | Bazel and Buck2 |
+| --- | --- | --- | --- |
+| How can a dependency get different settings? | Select a build configuration or define separate targets. | Override supported settings by package or role. | Configure the target along each dependency edge. |
+| Can a single declaration produce different builds? | Across build configurations, with special handling for some module providers. | In specific cases such as host and target builds. | Whenever the graph requires different configured instances. |
+| Who separates a build tool from target code? | The project supplies a host tool or arranges a separate build. | Cargo handles build scripts and procedural macros. | The rule describes which tools run on the execution platform. |
+
+Cargo demonstrates how far a small set of overrides can go. Bazel and Buck2 show what a general solution requires. The distinction matters for cmk because CMake already makes a limited form of this choice when it builds an imported module.
+
+## Where CMake 4.5.1 can build two variants
+
+### What the compiler reads at import time
 
 With `#include <vector>`, the compiler reads the libc++ headers under the translation unit's current macro definitions. With `import std;`, the compiler reads a binary module interface (BMI) built earlier from `std.cppm`. The importer can instantiate templates, but it cannot rerun the preprocessor over definitions already stored in the BMI. A macro set only on the importer arrives too late to select those checks.
 
-[libc++ hardening](https://libcxx.llvm.org/Hardening.html#abi) illustrates a subtle consequence. The mode selects checks and contributes to the ABI tags of selected inline functions. These tags allow different implementations to coexist without violating the one-definition rule. The public libc++ ABI stays the same. An unexpected tag can reveal that a translation unit used a different mode, even when the executable links successfully. A separate ABI option that changes an iterator type or object layout requires a compatibility check across library boundaries.
+[libc++ hardening](https://libcxx.llvm.org/Hardening.html#abi) illustrates a subtle consequence. The mode selects checks and contributes to the ABI tags of selected inline functions. These tags allow different implementations to coexist without violating the one-definition rule. Selecting a hardening mode preserves the public libc++ ABI. An unexpected tag can reveal that a translation unit used a different mode, even when the executable links successfully. A separate ABI option that changes an iterator type or object layout requires a compatibility check across library boundaries.
 
 [AddressSanitizer](https://clang.llvm.org/docs/AddressSanitizer.html#usage) raises a related question about coverage. The compiler instruments code as it builds each object, and the final link needs the sanitizer runtime. Linking an instrumented executable against an ordinary archive leaves code already compiled into the archive uninstrumented. Adding the runtime at link time cannot recover that coverage.
 
-| Setting | Where to apply it | What to check |
-| --- | --- | --- |
-| Private warnings or logging switches | The target that owns the source | Does the setting affect a shared definition? |
-| `_LIBCPP_HARDENING_MODE` | Code reading libc++ headers and the build of `std` used by that code | Did the importer receive a BMI built with its intended mode? |
-| `-fsanitize=address` | Compile the code to be checked and link the final executable through the compiler driver | Which libraries have instrumentation, and is the runtime linked? |
-| Standard library or ABI selection | Toolchain and every dependency crossing the affected ABI boundary | Are the headers, modules, archives and runtime compatible? |
-
-## How CMake 4.5.1 chooses a standard library BMI
-
-[CMake usage requirements](https://cmake.org/cmake/help/v4.5/manual/cmake-buildsystem.7.html#target-usage-requirements) flow from a dependency to its consumers. If `app` links `core`, an interface definition on `core` can affect `app`. Applying a hardening policy privately to `app` leaves the compilation of `core` unchanged. To build two variants of `core` in the same configuration, the project must create two targets or arrange separate builds.
+### Passing an option and selecting a BMI
 
 For [`import std`](https://cmake.org/cmake/help/v4.5/manual/cmake-cxxmodules.7.html#import-std-support), CMake creates an internal target to build a BMI from the standard library sources. Two details of the 4.5.1 implementation explain why apparently equivalent CMake commands give different results.
 
 1. **Which options reach the module?** [`CopyUsageEffects` and `CopyCxxModulesEntries`](https://github.com/Kitware/CMake/blob/v4.5.1/Source/cmTarget.cxx#L1870-L1950) copy the consumer's effective compile options, including transitive options, and take compile definitions from the module provider. A consumer's `target_compile_definitions` can therefore appear on `main.cc` and be absent from `std.cppm`.
 2. **Which consumers share it?** [`GetCxxSyntheticTarget`](https://github.com/Kitware/CMake/blob/v4.5.1/Source/cmGeneratorTarget.cxx#L5725-L5733) looks up the internal target by a hash of selected usage requirements. For the Clang driver used here, [the option classifier](https://github.com/Kitware/CMake/blob/v4.5.1/Source/cmCxxModuleUsageEffects.cxx#L132-L152) separates preprocessor options such as `-D` from [the options included in that hash](https://github.com/Kitware/CMake/blob/v4.5.1/Source/cmCxxModuleUsageEffects.cxx#L253-L310). A definition passed via `target_compile_options` can reach the BMI build while leaving its reuse decision unchanged.
 
-This explains why testing just one executable can be misleading. A direct `-D` works when the only consumer requests hardening. Add a second consumer and the first one CMake processes can determine the mode for both. The [two-consumer experiment](#reproduce-the-two-consumer-case) below changes only declaration order to expose this behavior.
+### Using Clang configuration files to distinguish consumers
 
-## Using cmk today
+To isolate the module build, remove the intermediate libraries and let both executables import `std` directly. Only `hardened` links an `INTERFACE` target that sets `_LIBCPP_HARDENING_MODE` to `_LIBCPP_HARDENING_MODE_DEBUG`. The experiment compares a compile definition, a direct `-D` compile option and a Clang configuration file.
 
-The clangup toolchain selects a compiler, the default standard library and its module sources. The project can then choose hardening and instrumentation independently for each build configuration. This lets a developer switch between Debug and Asan while keeping the same toolchain and dependency installations.
+The [Clang configuration file](https://clang.llvm.org/docs/UsersManual.html#configuration-files) contains the same `-D` flag. The interface target passes `--config=<absolute-path>` as a C++ compile option. CMake 4.5.1 includes that option in the usage hash. Clang expands the file when compiling the module and its importer.
 
-For a multi-config build, put the common policy in [`cmake.configurations`](reference.md#cmakeconfigurations). Select it with `cmk build -c Debug` or `cmk build -c Asan`. In this example Debug enables libc++ checks, Asan instruments C and C++ code, and Release keeps the toolchain defaults.
+The [reproducible example](#reproduce-the-two-consumer-case) uses CMake 4.5.1, Ninja 1.13.2 and Clang with libc++ 23.1.5 on x86-64 Linux. Each row counts the distinct `std` BMI paths in the two module maps. The ABI tags come from `std::initializer_list<int>::begin` in each object file.
+
+| Method | First target | `std` BMIs | `regular` tag | `hardened` tag |
+| --- | --- | ---: | --- | --- |
+| `target_compile_definitions` | regular | 1 | `nqe230105` | `nqe230105` |
+| Direct `-D` | regular | 1 | `nqe230105` | `nqe230105` |
+| Direct `-D` | hardened | 1 | `dee230105` | `dee230105` |
+| `--config` | either | 2 | `nqe230105` | `dee230105` |
+| `--config` after switching to `FAST` | regular | 2 | `nqe230105` | `fqe230105` |
+
+The two direct `-D` builds both link. In one, both objects carry the default tag. In the other, both carry the debug tag. Reversing target order exposes the reuse of the first consumer's BMI. With `--config`, each object gets the intended tag in either order. The exact tags depend on the libc++ version and vendor defaults.
+
+### Why the filename matters on incremental builds
+
+A fixed path such as `debug.cfg` works for a clean build but can hide later edits. In this example, Ninja tracks the compiler command but has no dependency on the driver configuration file. After changing the file from `DEBUG` to `FAST`, the old object can still carry the debug tag.
+
+Use the SHA-256 digest of the exact file contents as the filename and regenerate the path at configure time. When the mode changes, Ninja sees a different command. In the last row, it rebuilt the affected BMI and `hardened` object while leaving the `regular` object intact. The separation of the two BMIs relies on CMake's current option classification. Recheck both target orders and an incremental change when upgrading the toolchain.
+
+## Three design choices for cmk
+
+### A. Select a configuration or preset (supported)
+
+Use this when the two columns of the graph can be built separately. With Ninja Multi-Config, [`cmake.configurations`](reference.md#cmakeconfigurations) gives each configuration its own outputs in the same tree. Select one with `cmk build -c Debug` or `cmk build -c Asan`. In this example Debug enables libc++ checks, Asan instruments C and C++ code, and Release keeps its usual defaults.
 
 ```yaml
 version: 1
@@ -53,37 +145,78 @@ cmake:
       link: ["-fsanitize=address"]
 ```
 
-cmk writes `cxx` into `CMAKE_CXX_FLAGS_<CONFIG>`. This gives the importer and the standard library module the same setting in that configuration. Supplying flags replaces the corresponding default string, which is why Debug includes `-g`. [CMake language flags](https://cmake.org/cmake/help/v4.5/variable/CMAKE_LANG_FLAGS_CONFIG.html) also reach compiler-driven links. The explicit `link` entry records the runtime requirement and can repeat the sanitizer flag on those commands.
+cmk combines `compile` with `cxx` in `CMAKE_CXX_FLAGS_<CONFIG>` and with `c` in `CMAKE_C_FLAGS_<CONFIG>`. This gives the importer and the standard library module the same setting in that configuration. Supplying flags replaces the corresponding default string, which is why Debug includes `-g`. [CMake language flags](https://cmake.org/cmake/help/v4.5/variable/CMAKE_LANG_FLAGS_CONFIG.html) also reach compiler-driven links. The explicit `link` entry records the runtime requirement and can repeat the sanitizer flag on those commands.
 
 For single-config Ninja, use a preset with `build-type: Debug` and set `CMAKE_CXX_FLAGS_DEBUG` under that preset's `variables`. A second preset can use a different build directory and a different value. Choose the suffix for the active build type. A `RelWithDebInfo` build ignores `CMAKE_CXX_FLAGS_DEBUG`.
 
-[Dependency recipes](dependency-recipes.md) build outside the application's CMake graph. A recipe that installs one Release archive can serve several configurations, just like a system package. Reuse it when its ABI and instrumentation coverage are acceptable. If a dependency needs another build, make that choice an explicit recipe input, include it in the cache identity and select the corresponding installation. Otherwise two different builds could resolve to the same archive.
+The configuration also reaches C++ tools built in that tree. A [dependency recipe](dependency-recipes.md) runs a separate build and can install a single Release archive for all application configurations, like a system package. Reuse that installation when its ABI and instrumentation coverage are acceptable. If a recipe needs a different build, make the choice an explicit input to the recipe and its cache identity.
 
-## How other build systems handle the same choice
+### B. Named profiles backed by Clang configuration files (proposal)
 
-Suppose `regular` and `hardened` both depend on `core`, and `core` needs a different build for each executable. A code generator used to build `core` still runs on the host. Which dependency edges should carry the application's settings?
+A project might want libc++ checks on several libraries and AddressSanitizer on just a subset. The following `profiles` section illustrates how a project could define each set of options once and combine them on individual targets. It is a proposed extension to `cmk.yaml`.
 
-**Bazel** identifies a configured target by its label and configuration. A rule can apply a [configuration transition](https://bazel.build/extending/config) on a dependency edge, so the same `//lib:core` label can have two configured instances. A tool that runs during the build can use an execution configuration. [C++ toolchain features](https://bazel.build/docs/cc-toolchain-config-reference) translate the selected settings into flags for specific actions, such as compilation and linking. A rule author still has to connect a hardening setting to the action building the module. Each distinct configuration also adds work during analysis.
+```yaml
+profiles:
+  hardened:
+    cxx:
+      - -D_LIBCPP_HARDENING_MODE=_LIBCPP_HARDENING_MODE_DEBUG
+  asan:
+    compile:
+      - -fsanitize=address
+      - -fno-omit-frame-pointer
+    link:
+      - -fsanitize=address
+```
 
-**Buck2** makes the role of a dependency explicit in the rule. [Ordinary, execution and toolchain dependencies](https://buck2.build/docs/rule_authors/configurations/) let a rule distinguish a library that runs on the target from a tool that runs on the build machine. A [transition dependency](https://buck2.build/docs/rule_authors/configuration_transitions/) can change the configuration used for `core`. A split transition can request multiple variants from one edge. For cmk, the useful lesson is to decide which dependencies need a setting before passing flags into every recipe, particularly when a recipe builds both a generator and a library.
+During configuration, cmk would generate a CMake package with one `INTERFACE` target per profile and make it discoverable by `find_package`. The project could then opt `foo` into both profiles.
 
-**Cargo** offers a closer model for cmk's default workflow. The workspace root selects [profiles](https://doc.rust-lang.org/cargo/reference/profiles.html) with overrides for specific packages and build dependencies. With an explicit `--target`, [`rustflags`](https://doc.rust-lang.org/cargo/reference/config.html#buildrustflags) apply to target builds while host build scripts and procedural macros stay separate. Profile overrides cover a defined set of settings. They cannot request arbitrary configurations of the same library per incoming edge. The standard library is normally prebuilt, with [nightly `-Z build-std`](https://doc.rust-lang.org/cargo/reference/unstable.html#build-std) providing an explicit way to bring it into the build.
+```cmake
+find_package(cmk-profiles REQUIRED)
+target_link_libraries(foo PRIVATE cmk::hardened cmk::asan)
+```
 
-## Design options for cmk
+The package would store the compile options in [Clang configuration files](https://clang.llvm.org/docs/UsersManual.html#configuration-files), each named after the hash of its contents.
 
-Keep the configuration or preset as the default unit of selection. It already isolates build outputs, and CMake owns the graph that produces them. If projects need mixed policies in one build, cmk could help them express the policy while CMake decides which artifacts to share. The following two proposals address those responsibilities separately.
+```text
+build/.cmk/profiles/
+├── <hash1>.cfg
+├── <hash2>.cfg
+└── cmk-profilesConfig.cmake
+```
 
-### An opt-in profile for selected targets
+Each interface target would use `target_compile_options` to pass `--config=<absolute-path>` for the relevant language. Clang would load both files for C++ sources in `foo` and only the ASan file for C sources. The package would expose `link` through `target_link_options`. For ASan, the final executable must receive the runtime link option even if only a library is instrumented.
 
-A project could describe a named policy once and have cmk generate a CMake `INTERFACE` target for it. The project would link the policy privately to each target whose sources need it, exporting the requirement publicly only where callers must share it. For example, a test executable and a test-specific build of `core` could both select the policy. A host generator would stay independent. If both executables link the same compiled `core` target, it still has one set of objects.
+A standalone CMake package illustrates the effect of composing profiles. On the toolchain above, three executables selected three distinct `std` BMIs. One used the defaults, one enabled hardening, and one enabled both hardening and ASan. Both hardened objects carried the debug tag. Only the object built with ASan referenced `__asan_init`.
 
-The profile would have to distinguish C++ options needed by dependency scanning and BMI compilation from instrumentation and final link options. It should diagnose conflicting hardening modes on one target. The Clang experiment below gives a way to isolate BMIs, at the cost of depending on CMake's option classification. Any implementation would need to track generated files as inputs to configuration, compilation and compiler caches, and recheck behavior on toolchain upgrades.
+Profiles would follow CMake's existing usage requirements. Selecting `cmk::asan` on `foo` leaves `core`'s objects unchanged. To instrument `core` too, the project must apply the profile to that target. If the two executables need different builds of `core` at once, the project still needs two library targets.
 
-### Explicit module configuration in CMake
+### C. Evaluate a configured target graph (design alternative)
 
-A more durable solution would let a module provider identify the definitions that affect its interface. For libc++, that list could include `_LIBCPP_HARDENING_MODE`. CMake could resolve those definitions for each consumer, diagnose incompatible requirements, pass the resulting values to the scanner and module compiler, and include the same values in the BMI reuse decision. The key must distinguish an undefined macro from one defined with an empty value. An unrelated application logging macro would leave the BMI reusable.
+A general solution would start at `regular` and `hardened`, carry each configuration down the dependency edges, and apply transitions for tools and other exceptions. The two paths through `foo` and `bar` would resolve to one `core` instance per configuration. Both applications could select the same build of the generator.
 
-This requires support in the layer that chooses the BMI. If the requirement grows to building arbitrary variants of ordinary libraries as well, a general solution needs configured targets, dependency transitions and separate output identities throughout the graph. cmk would have to understand edges that currently exist only inside the CMake project. For a small number of variants, explicit library targets or separate build directories keep those decisions visible to the project.
+For cmk to do this automatically, it would need a model of ordinary CMake targets, their dependency edges, the actions they produce and the outputs each variant owns. It would also need to keep that model consistent with the project's CMake logic. That cost makes a second graph difficult to justify for a few mixed builds.
+
+## Recommended division of responsibilities
+
+| Layer | Owns |
+| --- | --- |
+| Toolchain | Compiler, target platform, standard library, module sources and ABI runtime |
+| Configuration | Optimization, debug information, sanitizer coverage and hardening shared by a build |
+| CMake target | Source files, dependencies, local options and requirements published to consumers |
+
+Use a configuration or preset for settings shared across a build. When only a subset of targets needs different settings, try the interface target pattern in the project first. A reusable profile package becomes worthwhile when multiple projects need the same conventions.
+
+### A narrower change in CMake
+
+CMake already selects BMIs for consumers. It could let a target identify the definitions that must also apply when building its imported modules. The following property is hypothetical.
+
+```cmake
+set_property(TARGET foo PROPERTY
+  CXX_MODULE_COMPATIBILITY_DEFINITIONS
+  _LIBCPP_HARDENING_MODE)
+```
+
+CMake could resolve the declared macros for each consumer, pass their values to the dependency scanner and module compiler, and include the same values in the BMI reuse decision. The key would distinguish an undefined macro from one defined with an empty value. Conflicting requirements would need a diagnostic. This would let hardening select a different `std` BMI while an unrelated logging definition leaves it reusable. Ordinary library variants would remain a separate choice.
 
 ## Reproduce the two-consumer case
 
@@ -100,7 +233,7 @@ int main() {
 }
 ```
 
-In `CMakeLists.txt`, only `hardened` requests a different mode. The `config` branch uses [Clang driver configuration files](https://clang.llvm.org/docs/UsersManual.html#configuration-files). The driver expands the file into compiler arguments. CMake sees the path as a compile option and includes it in the usage hash on this toolchain.
+Save the following as `CMakeLists.txt`. The `method` cache entry selects how the interface target communicates the hardening mode.
 
 ```cmake
 cmake_minimum_required(VERSION 4.5)
@@ -138,7 +271,7 @@ foreach(t IN LISTS order)
 endforeach()
 ```
 
-Build each case in a separate tree. The compile database shows which options reached `std.cppm`. Clang's module maps show which BMI each executable read. Inspect the object files before linking can merge inline symbols.
+Build each case in a separate tree. The compile database shows which options reached `std.cppm`. Clang's module maps show which BMI each executable read. Inspect the individual object files so the linker's treatment of inline symbols cannot hide a difference.
 
 ```sh
 probe() {
@@ -163,20 +296,4 @@ probe split-reversed config 'hardened;regular'
 probe split config 'regular;hardened' FAST
 ```
 
-### Reading the results
-
-Each row counts distinct `std.cppm` BMI paths used by the two executables. The tags below come from `std::initializer_list<int>::begin` on this libc++ build. Other releases and vendors may use different tags or defaults.
-
-| Method | First target | `std` BMIs | `regular` tag | `hardened` tag |
-| --- | --- | ---: | --- | --- |
-| `definition` | regular | 1 | `nqe230105` | `nqe230105` |
-| `direct` | regular | 1 | `nqe230105` | `nqe230105` |
-| `direct` | hardened | 1 | `dee230105` | `dee230105` |
-| `config` | either | 2 | `nqe230105` | `dee230105` |
-| `config` after switching to `FAST` | regular | 2 | `nqe230105` | `fqe230105` |
-
-The last command reconfigures the existing `split` tree. Hashing the file contents changes the `--config` path on the command line. Ninja recompiles the affected BMI and `hardened` object and leaves the `regular` object intact.
-
-To see why the filename matters, replace `${hash}.cfg` with `hardening.cfg` in a fresh copy and repeat the two `split` commands. In this build Ninja sees unchanged compiler commands and has no dependency on the contents of the driver configuration file. The file now requests `FAST`, but the object still carries the Debug tag `dee230105`.
-
-This workaround depends on how CMake 4.5.1 classifies Clang options. When changing compiler or generator versions, check both declaration orders and an incremental mode change before relying on it.
+The last command reconfigures the existing `split` tree. To reproduce the stale result with a fixed filename, replace `${hash}.cfg` with `hardening.cfg` in a fresh copy and repeat both `probe split config` commands. Check the file contents alongside the `hardened` tag after the second build.
