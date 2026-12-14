@@ -1,0 +1,36 @@
+Subject: [PATCH] [clang] Prefer the libc++ manifest in Linux -B directories
+
+clangup supplies the same directory to -B and -L. Check each prefix for a
+library and its manifest before the normal shared-library-first lookup can
+select a different installation. Retain the upstream fallback for drivers
+that find no such pair.
+
+diff --git a/clang/lib/Driver/Driver.cpp b/clang/lib/Driver/Driver.cpp
+index e606cdc..6de4580 100644
+--- a/clang/lib/Driver/Driver.cpp
++++ b/clang/lib/Driver/Driver.cpp
+@@ -6930,2 +6930,24 @@ std::string Driver::GetStdModuleManifestPath(const Compilation &C,
+   case ToolChain::CST_Libcxx: {
++    // clangup passes its flat library directory via both -B and -L. Looking
++    // for libc++.so across all paths first can select a host manifest even
++    // when the linker picks the bundled libc++.a from an earlier directory.
++    if (TC.getTriple().isOSLinux()) {
++      const bool Static =
++          C.getArgs().hasArg(options::OPT_static, options::OPT_static_pie,
++                             options::OPT_static_libstdcxx);
++      for (const Arg *A : C.getArgs().filtered(options::OPT_B)) {
++        std::string Dir = A->getValue();
++        if (Dir.empty())
++          continue;
++        if (Dir.front() == '=')
++          Dir.replace(0, 1, SysRoot);
++        SmallString<128> Manifest(Dir);
++        llvm::sys::path::append(Manifest, "libc++.modules.json");
++        if (TC.getVFS().exists(Manifest) &&
++            (TC.getVFS().exists(Dir + "/libc++.a") ||
++             (!Static && TC.getVFS().exists(Dir + "/libc++.so"))))
++          return std::string(Manifest);
++      }
++    }
++
+     auto evaluate = [&](const char *library) -> std::optional<std::string> {

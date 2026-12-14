@@ -70,6 +70,31 @@ func TestLibcxxPGOReleasePlan(t *testing.T) {
 	}
 }
 
+func TestLibcxxPGO2317ReleasePlan(t *testing.T) {
+	loaded, err := Load(filepath.Join("..", "..", "channels", "libcxx-pgo", "23.1.7", "release.yaml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	plan, err := Lock(loaded)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if plan.Release.Channel != "libcxx-pgo" || plan.Release.Version != "23.1.7" ||
+		len(plan.Targets) != 3 || len(plan.Source.Patches) != 0 {
+		t.Fatalf("unexpected libcxx-pgo 23.1.7 plan: %#v", plan)
+	}
+	for _, target := range plan.Targets {
+		if target.OS == "linux" {
+			if target.Source == nil || len(target.Source.Patches) != 1 ||
+				target.Source.Patches[0].Path != "patches/0001-clang-linux-libcxx-manifest.patch" {
+				t.Fatalf("unexpected Linux target source for %s: %#v", target.Triple, target.Source)
+			}
+		} else if target.Source != nil {
+			t.Fatalf("target %s unexpectedly overrides the shared source: %#v", target.Triple, target.Source)
+		}
+	}
+}
+
 func TestLoadRejectsUnknownField(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "release.yaml")
 	writeTestRelease(t, path, "mystery: true\n")

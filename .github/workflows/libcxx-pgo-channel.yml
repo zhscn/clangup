@@ -24,7 +24,7 @@ jobs:
       - name: Resolve channel release
         id: plan
         env:
-          CHANNEL_ROOT: channels/libcxx-pgo/23.1.5
+          CHANNEL_ROOT: channels/libcxx-pgo/23.1.7
         run: |
           mkdir -p out/plan
           go run ./cmd/channel-plan "$CHANNEL_ROOT/release.yaml" out/plan/channel-plan.json
