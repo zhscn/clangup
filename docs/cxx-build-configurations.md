@@ -239,7 +239,6 @@ Save the following as `CMakeLists.txt`. The `method` cache entry selects how the
 cmake_minimum_required(VERSION 4.5)
 project(probe LANGUAGES CXX)
 set(CMAKE_CXX_STANDARD 23)
-set(CMAKE_CXX_MODULE_STD ON)
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 
 set(method "definition" CACHE STRING "definition, direct or config")

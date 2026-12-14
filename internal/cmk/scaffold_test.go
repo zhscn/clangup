@@ -196,8 +196,11 @@ func TestNewDetectsEnvironmentAndScaffoldsModernTemplate(t *testing.T) {
 	if strings.Contains(cmakeText, "-fsanitize=") {
 		t.Fatalf("CMakeLists.txt should not hardcode sanitizers on Debug:\n%s", cmakeText)
 	}
-	if !strings.Contains(cmakeText, "CMAKE_CXX_MODULE_STD") {
-		t.Fatalf("CMakeLists.txt should mention CMAKE_CXX_MODULE_STD:\n%s", cmakeText)
+	if !strings.Contains(cmakeText, "cmake_minimum_required(VERSION 3.24...4.5)") {
+		t.Fatalf("CMakeLists.txt should enable CMake 4.5 policies while supporting 3.24:\n%s", cmakeText)
+	}
+	if strings.Contains(cmakeText, "CMAKE_CXX_MODULE_STD") {
+		t.Fatalf("CMakeLists.txt contains the obsolete CMAKE_CXX_MODULE_STD setting:\n%s", cmakeText)
 	}
 
 	cmkYAMLData, err := os.ReadFile(filepath.Join(projDir, "cmk.yaml"))

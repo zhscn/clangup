@@ -597,7 +597,7 @@ func runNew(name string, options newOptions, in io.Reader, errOut io.Writer, int
 	return nil
 }
 
-const cmakeListsTemplate = `cmake_minimum_required(VERSION 3.24)
+const cmakeListsTemplate = `cmake_minimum_required(VERSION 3.24...4.5)
 project(
   {name}
   VERSION 0.1.0
@@ -607,10 +607,6 @@ project(
 set(CMAKE_CXX_STANDARD 23)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)   # -std=c++23, not -std=gnu++23
-
-# C++23 ` + "`import std;`" + ` (requires CMake 4.5+ and a clangup libcxx/libcxx-pgo toolchain;
-# set cmake.version in cmk.yaml if your system CMake is older):
-# set(CMAKE_CXX_MODULE_STD ON)
 
 add_executable({name} src/main.cc)
 

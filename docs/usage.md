@@ -211,16 +211,17 @@ Setting `cmake.launcher: ccache` in `cmk.yaml` injects `CMAKE_<LANG>_COMPILER_LA
 
 When a project selects a `clangup` toolchain (`libcxx` or `libcxx-pgo`), `cmk` automatically passes the toolchain's `clang-scan-deps` and `libc++.modules.json` paths (`CMAKE_CXX_COMPILER_CLANG_SCAN_DEPS` and `CMAKE_CXX_STDLIB_MODULES_JSON`) to CMake.
 
-With CMake 4.0+ (including CMake 4.5's native `CMAKE_CXX_MODULE_STD` support), `import std;` and named C++20 modules work without manual toolchain plumbing:
+With CMake 4.5 or newer, Ninja or Ninja Multi-Config, and a compatible standard library, you can replace `#include <print>` in the `cmk new` example with `import std;`. The generated project uses [CMake policies through 4.5](https://cmake.org/cmake/help/v4.5/command/cmake_minimum_required.html), so [module scanning](https://cmake.org/cmake/help/v4.5/policy/CMP0155.html) is enabled by default. If your system CMake is older, set `cmake.version` in `cmk.yaml` to `"4.5.1"`.
+
+For a project that also defines its own named module, list the interface unit in a `CXX_MODULES` file set. CMake discovers `import std;` when scanning the sources and supplies the standard library module automatically.
 
 ```cmake
-cmake_minimum_required(VERSION 4.0)
+cmake_minimum_required(VERSION 4.5)
 project(modular_app LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 23)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
-set(CMAKE_CXX_MODULE_STD ON)
 
 add_executable(app)
 target_sources(app
@@ -229,9 +230,7 @@ target_sources(app
 )
 ```
 
-`cmk` also handles two sharp edges of C++ modules in tooling:
-1. **`clangd` compatibility** — When mirroring `compile_commands.json` to the project root, `cmk` strips CMake's synthetic `__cmake_cxx23` / `__cmake_cxx26` stdlib BMI compilation entries so `clangd` does not misindex standard library sources.
-2. **`cmk lint` and imported modules** — Before running `clang-tidy` on a Ninja build tree, `cmk lint` builds the BMIs needed by the selected files. If a BMI is produced by compiling a module object, cmk builds that object. Linking is unnecessary.
+When mirroring `compile_commands.json` to the project root, `cmk` filters out synthetic binary module interface (BMI) build commands so `clangd` sees the source compilation entries. On Ninja builds, `cmk lint` prepares the BMIs needed by the selected files before running `clang-tidy`. If compiling a module object produces a required BMI, cmk builds that object without linking.
 
 ---
 
