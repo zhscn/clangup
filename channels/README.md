@@ -29,10 +29,14 @@ All three channels build independently. Linux jobs use the versioned
 builds use Xcode and the GCC build starts with Homebrew GCC.
 
 Publish the bootstrap image before running a Linux build with a new seed.
-Run **default channel** on `main` first when the bucket is empty because
-the uploader needs a default release to initialize the index. After that,
-the **libcxx channel** and **gcc channel** workflows can publish in either
-order. The Ninja release workflow uses the published `libcxx` channel by
+Either **default channel** or **libcxx channel** can initialize an empty
+index on `main`. If `libcxx` publishes first, clients that omit the channel
+use `libcxx` until they sync an index containing `default`. The first
+`default` release makes it the default for subsequent index updates.
+The **gcc channel** can publish once either Clang channel has initialized
+the index.
+
+The Ninja release workflow uses the published `libcxx` channel by
 default.
 
 ## Release workflow
