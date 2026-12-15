@@ -6,6 +6,7 @@ on:
       - .github/workflows/clangup.yml
       - .github/workflows/*-channel.yml
       - .github/workflows/channel.yml
+      - .github/workflows/delete-channel-release.yml
       - .github/workflows/*-target.yml
       - .github/actions/*-stage/**
       - .github/scripts/*.sh
@@ -23,6 +24,7 @@ on:
       - .github/workflows/clangup.yml
       - .github/workflows/*-channel.yml
       - .github/workflows/channel.yml
+      - .github/workflows/delete-channel-release.yml
       - .github/workflows/*-target.yml
       - .github/actions/*-stage/**
       - .github/scripts/*.sh

@@ -57,6 +57,30 @@ The publish job requires a successful build of the selected compiler family.
 It downloads only `<channel>-target-*` artifacts and verifies the complete
 target set before uploading anything.
 
+## Removing a superseded release
+
+Keep the newest release of each major version in each channel. After
+verifying a replacement, run [Delete channel release](../.github/workflows/delete-channel-release.yml)
+on `main`. Select the channel and enter the full version and revision.
+For example, once `libcxx@23.1.8-1` is available, remove `libcxx@23.1.7-1`
+with the following command.
+
+```sh
+gh workflow run delete-channel-release.yml --ref main -f channel=libcxx -f release=23.1.7-1
+```
+
+Each run removes one release across all platforms. The uploader protects
+the channel's current release and the newest release of each major version.
+For example, publishing 24.1.0-1 leaves the newest 23.x release protected.
+For the same upstream version, the higher packaging revision takes precedence.
+
+The uploader accepts deletion requests only from this manual workflow.
+It removes the release from the index and reserves its exact version in
+the same conditional write. It then deletes the files under
+`releases/<channel>/<version>-<revision>/`. If cleanup fails, repeat the
+same request to remove any remaining files. To publish another build of
+a deleted version, use a new revision.
+
 ## Package files
 
 Each build job verifies the source archive and applies the patches selected
