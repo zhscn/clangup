@@ -1,7 +1,7 @@
 {
   "llvm": {
-    "version": "23.1.7",
-    "sha256": "dad1251bcc0b96000c6dc68097b571b7de9794cb77c30c0adbd35d297de6923c",
+    "version": "23.1.8",
+    "sha256": "3c29e3e3f31b01df916fabbbf3590bb1901e6e88f96daa1891f9722a33916433",
     "releases": {"default": 1, "libcxx": 1},
     "patches": {"linux": ["0001-clang-linux-libcxx-manifest.patch"]}
   },
