@@ -2,7 +2,7 @@
 
 When a program imports `std`, Clang and CMake need the `std.cppm` that matches the libc++ headers and static library in the clangup toolchain. The toolchain's `lib/libc++.modules.json` identifies that file. If the host also provides libc++, Clang 23 can select the host's manifest even when the linker selects the toolchain's archive.
 
-On Linux, the `libcxx` and `libcxx-pgo` channels use the bundled libc++ by default. The `default` channel uses the system libstdc++ unless you select `-stdlib=libc++`. Linking the bundled libc++ statically lets you deploy programs without shipping `libc++.so` or `libc++abi.so`. Programs can still depend on glibc and `libgcc_s` at runtime.
+On Linux, the `libcxx` channel uses the bundled libc++ by default. The `default` channel uses the system libstdc++ unless you select `-stdlib=libc++`. Linking the bundled libc++ statically lets you deploy programs without shipping `libc++.so` or `libc++abi.so`. Programs can still depend on glibc and `libgcc_s` at runtime.
 
 ## Why Clang and the linker can select different installations
 
@@ -29,7 +29,7 @@ The manifest lookup depends on which query the build uses.
 
 ## How the local patch selects a manifest
 
-For Linux targets using libc++, [the clangup patch](../channels/libcxx-pgo/23.1.7/patches/0001-clang-linux-libcxx-manifest.patch) checks the `-B` directories in command-line order. It selects the first directory that contains both a manifest and an eligible library. Either `libc++.a` or `libc++.so` qualifies by default. With `-static`, `-static-pie`, or `-static-libstdc++`, this check requires `libc++.a`.
+For Linux targets using libc++, [the clangup patch](../channels/libcxx/23.1.7/patches/0001-clang-linux-libcxx-manifest.patch) checks the `-B` directories in command-line order. It selects the first directory that contains both a manifest and an eligible library. Either `libc++.a` or `libc++.so` qualifies by default. With `-static`, `-static-pie`, or `-static-libstdc++`, this check requires `libc++.a`.
 
 If no directory qualifies, Clang falls back to the upstream lookup. The `-nostdlib` option still yields `<NOT PRESENT>`. The patch leaves the link command unchanged and does not inspect extra search paths passed directly to the linker. If you use `-L` to select another libc++ installation, make sure the headers and manifest come from that installation too.
 
@@ -75,12 +75,12 @@ bash channels/build/verify-cmake-modules.sh "$prefix"
 
 ## Maintain the patch across LLVM upgrades
 
-Each channel version has its own build inputs. Linux targets reference `patches/linux.yaml` through the target's `patch_series` field in `release.yaml`. The build applies the Linux patch after the common patches. Keep the patch contents and SHA-256 digests in sync across versions that share the fix. macOS targets use only the common patches.
+Each channel version has its own build inputs. Linux targets reference `patches/linux.yaml` through the target's `patch_series` field in `release.yaml`. Keep the patch contents and SHA-256 digests in sync across both channels. macOS targets build from unpatched sources.
 
 When upgrading LLVM, run the two-directory example with an unpatched compiler first. If the queries still disagree, check that the patch applies to the new sources. Update the digest in `patches/linux.yaml` if the patch changes, then generate the channel plan to validate it. Set `llvm_src` to the root of the matching LLVM release source tree and adjust `channel` for the version under review.
 
 ```bash
-channel=channels/libcxx-pgo/23.1.7
+channel=channels/libcxx/23.1.7
 patch="$PWD/$channel/patches/0001-clang-linux-libcxx-manifest.patch"
 git -C "$llvm_src" apply --check "$patch"
 sha256sum "$patch"

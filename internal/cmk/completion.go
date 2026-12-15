@@ -25,15 +25,14 @@ func registerInitFlagCompletions(command *cobra.Command) {
 				out = append(out, s)
 			}
 		}
-		if installed, err := clangupHostToolchains(hostTarget()); err == nil {
-			for _, tc := range installed {
-				add(tc.Channel)
-				add(tc.ExactSelector())
-			}
+		for _, tc := range scaffoldToolchains() {
+			add(tc.Channel)
+			add(tc.ExactSelector())
 		}
-		for _, builtin := range []string{"default", "libcxx", "libcxx-pgo", "gcc", "gcc-pgo", "system"} {
-			add(builtin)
+		for _, channel := range scaffoldChannels {
+			add(channel)
 		}
+		add("system")
 		return out, cobra.ShellCompDirectiveNoFileComp
 	})
 	_ = command.RegisterFlagCompletionFunc("launcher", func(_ *cobra.Command, _ []string, _ string) ([]string, cobra.ShellCompDirective) {

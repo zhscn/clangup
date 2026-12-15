@@ -35,7 +35,7 @@ class ReuseTest(unittest.TestCase):
             "optimization": {"pgo": True, "bolt": False},
         }
         plan = {
-            "release": {"channel": "libcxx-pgo", "version": "23.1.7", "release": 1},
+            "release": {"channel": "libcxx", "version": "23.1.7", "release": 1},
             "source": {**source, "patchset_sha256": "c" * 64},
             "targets": [target, {"os": "macos"}],
         }

@@ -131,7 +131,7 @@ Use this when the two columns of the graph can be built separately. With Ninja M
 ```yaml
 version: 1
 toolchain:
-  default: libcxx-pgo
+  default: libcxx
 cmake:
   version: "4.5.1"
   ninja: "1.13.2"
@@ -220,7 +220,7 @@ CMake could resolve the declared macros for each consumer, pass their values to 
 
 ## Reproduce the two-consumer case
 
-Use an empty directory with CMake 4.5.1, Ninja 1.13.2 and clangup's `libcxx-pgo@23.1.5-1` (Clang and libc++ 23.1.5 on x86-64 Linux). Set `CMAKE_TOOLCHAIN_FILE` in the environment to the installed `toolchain.cmake` so CMake can find the compiler, dependency scanner and libc++ module manifest. The probe uses a single Debug configuration to isolate target differences.
+Use an empty directory with CMake 4.5.1, Ninja 1.13.2 and Clang with libc++ 23.1.5 on x86-64 Linux. Set `CMAKE_TOOLCHAIN_FILE` in the environment to the installed `toolchain.cmake` so CMake can find the compiler, dependency scanner and libc++ module manifest. The probe uses a single Debug configuration to isolate target differences.
 
 Both executables compile the same `main.cc`.
 

@@ -21,7 +21,7 @@ func stubToolchainUpdate(t *testing.T, wantSelector string) {
 		return nil
 	}
 	clangupEnsure = func(selector, target string) (*clangup.ResolveResult, error) {
-		if selector != wantSelector || target != hostTarget() || synced != (selector == "libcxx-pgo") {
+		if selector != wantSelector || target != hostTarget() || synced != (selector == "libcxx") {
 			t.Fatalf("ensure(%q, %q), index refreshed = %v", selector, target, synced)
 		}
 		version := "23.1.5"
@@ -29,7 +29,7 @@ func stubToolchainUpdate(t *testing.T, wantSelector string) {
 			version = "23.1.4"
 		}
 		return &clangup.ResolveResult{
-			Channel: "libcxx-pgo", Version: version, Release: 1, Target: target,
+			Channel: "libcxx", Version: version, Release: 1, Target: target,
 			ManifestSHA256: strings.Repeat("a", 64), ArtifactSHA256: strings.Repeat("b", 64),
 			Install: &clangup.InstallResult{Prefix: ".", CC: configFileName, CXX: configFileName},
 		}, nil
@@ -37,7 +37,7 @@ func stubToolchainUpdate(t *testing.T, wantSelector string) {
 }
 
 func TestUpdateToolchain(t *testing.T) {
-	const old, latest = "libcxx-pgo@23.1.4-1", "libcxx-pgo@23.1.5-1"
+	const old, latest = "libcxx@23.1.4-1", "libcxx@23.1.5-1"
 	host, osKey := platform.Host(), platform.OS(runtime.GOOS)
 	other := "linux-x86_64"
 	if host == other {
@@ -47,11 +47,11 @@ func TestUpdateToolchain(t *testing.T) {
 		name, selectors, wantSelector, wantPin string
 		all                                    bool
 	}{
-		{"platform", "  default: " + old + "\n  " + osKey + ": " + old + "\n  " + host + ": 'SELECT'  # keep", "libcxx-pgo", latest, false},
-		{"os", "  default: " + old + "\n  " + osKey + ": \"SELECT\"", "libcxx-pgo", latest, false},
-		{"default", "  {default: SELECT, " + other + ": " + old + "}", "libcxx-pgo", latest, false},
-		{"floating", "  default: libcxx-pgo", "libcxx-pgo", latest, false},
-		{"current", "  default: " + latest, "libcxx-pgo", latest, false},
+		{"platform", "  default: " + old + "\n  " + osKey + ": " + old + "\n  " + host + ": 'SELECT'  # keep", "libcxx", latest, false},
+		{"os", "  default: " + old + "\n  " + osKey + ": \"SELECT\"", "libcxx", latest, false},
+		{"default", "  {default: SELECT, " + other + ": " + old + "}", "libcxx", latest, false},
+		{"floating", "  default: libcxx", "libcxx", latest, false},
+		{"current", "  default: " + latest, "libcxx", latest, false},
 		{"general update", "  default: SELECT", old, old, true},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
@@ -98,12 +98,12 @@ func TestUpdateToolchain(t *testing.T) {
 }
 
 func TestUpdateToolchainFailurePreservesProject(t *testing.T) {
-	const config = "version: 1\ntoolchain: {default: libcxx-pgo@23.1.4-1}\ndependencies:\n  fmt:\n    script: fmt.sh\n    source: {git: ./missing, ref: main}\n"
+	const config = "version: 1\ntoolchain: {default: libcxx@23.1.4-1}\ndependencies:\n  fmt:\n    script: fmt.sh\n    source: {git: ./missing, ref: main}\n"
 	const lock = "version: 1\n"
 	for _, failure := range []string{"index", "install", "dependency", "lock"} {
 		t.Run(failure, func(t *testing.T) {
 			t.Chdir(t.TempDir())
-			stubToolchainUpdate(t, "libcxx-pgo")
+			stubToolchainUpdate(t, "libcxx")
 			if err := os.WriteFile(configFileName, []byte(config), 0o644); err != nil {
 				t.Fatal(err)
 			}

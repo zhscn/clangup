@@ -127,12 +127,12 @@ func TestEffectiveSelectorUsesMatchingChannelPin(t *testing.T) {
 func TestToolchainSelectorUsesHostPlatform(t *testing.T) {
 	cfg := ToolchainCfg{
 		"default": "fallback", "linux": "libcxx", "macos": "default",
-		"linux-aarch64": "libcxx-pgo",
+		"linux-aarch64": "gcc",
 	}
 	if got := cfg.selectorFor("linux", "amd64"); got != "libcxx" {
 		t.Fatalf("linux selector = %q", got)
 	}
-	if got := cfg.selectorFor("linux", "arm64"); got != "libcxx-pgo" {
+	if got := cfg.selectorFor("linux", "arm64"); got != "gcc" {
 		t.Fatalf("Linux aarch64 selector = %q", got)
 	}
 	if got := cfg.selectorFor("darwin", "arm64"); got != "default" {

@@ -9,89 +9,57 @@ import (
 	"testing"
 )
 
-func TestDefaultReleasePlan(t *testing.T) {
-	loaded, err := Load(filepath.Join("..", "..", "channels", "default", "23.1.0", "release.yaml"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	plan, err := Lock(loaded)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if plan.Release.Channel != "default" || len(plan.Targets) != 3 || len(plan.Source.Patches) != 2 {
-		t.Fatalf("unexpected default plan: %#v", plan)
-	}
-	if plan.Targets[0].Triple != "aarch64-unknown-linux-gnu" || plan.Targets[1].Driver.RTLib != "compiler-rt" {
-		t.Fatalf("target policy was not resolved: %#v", plan.Targets)
-	}
-}
-
-func TestLibcxxReleasePlan(t *testing.T) {
-	loaded, err := Load(filepath.Join("..", "..", "channels", "libcxx", "23.1.0", "release.yaml"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	plan, err := Lock(loaded)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if plan.Release.Channel != "libcxx" || len(plan.Targets) != 2 || len(plan.Source.Patches) != 2 {
-		t.Fatalf("unexpected libcxx plan: %#v", plan)
-	}
-	for _, target := range plan.Targets {
-		if target.OS != "linux" || target.Driver.CXXStdlib != "libc++" ||
-			target.Driver.CXXStdlibLinkage != "static" || target.Driver.Linker != "lld" ||
-			target.Driver.RTLib != "compiler-rt" || target.Driver.UnwindLib != "libgcc" {
-			t.Fatalf("unexpected libcxx target contract: %#v", target)
-		}
-	}
-}
-
-func TestLibcxxPGOReleasePlan(t *testing.T) {
-	loaded, err := Load(filepath.Join("..", "..", "channels", "libcxx-pgo", "23.1.0", "release.yaml"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	plan, err := Lock(loaded)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if plan.Release.Channel != "libcxx-pgo" || len(plan.Targets) != 3 || len(plan.Source.Patches) != 2 {
-		t.Fatalf("unexpected libcxx-pgo plan: %#v", plan)
-	}
-	for _, target := range plan.Targets {
-		if !target.Optimization.PGO || target.Optimization.BOLT != (target.OS == "linux" && target.Arch == "x86_64") {
-			t.Fatalf("unexpected libcxx-pgo target contract: %#v", target)
-		}
-		if target.OS == "macos" && (target.Driver.Linker != "system" ||
-			target.Driver.CXXStdlib != "system" || target.Driver.UnwindLib != "system") {
-			t.Fatalf("unexpected libcxx-pgo macOS driver contract: %#v", target)
-		}
-	}
-}
-
-func TestLibcxxPGO2317ReleasePlan(t *testing.T) {
-	loaded, err := Load(filepath.Join("..", "..", "channels", "libcxx-pgo", "23.1.7", "release.yaml"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	plan, err := Lock(loaded)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if plan.Release.Channel != "libcxx-pgo" || plan.Release.Version != "23.1.7" ||
-		len(plan.Targets) != 3 || len(plan.Source.Patches) != 0 {
-		t.Fatalf("unexpected libcxx-pgo 23.1.7 plan: %#v", plan)
-	}
-	for _, target := range plan.Targets {
-		if target.OS == "linux" {
-			if target.Source == nil || len(target.Source.Patches) != 1 ||
-				target.Source.Patches[0].Path != "patches/0001-clang-linux-libcxx-manifest.patch" {
-				t.Fatalf("unexpected Linux target source for %s: %#v", target.Triple, target.Source)
+func TestClang2317ReleasePlans(t *testing.T) {
+	for _, channel := range []string{"default", "libcxx"} {
+		t.Run(channel, func(t *testing.T) {
+			loaded, err := Load(filepath.Join("..", "..", "channels", channel, "23.1.7", "release.yaml"))
+			if err != nil {
+				t.Fatal(err)
 			}
-		} else if target.Source != nil {
-			t.Fatalf("target %s unexpectedly overrides the shared source: %#v", target.Triple, target.Source)
+			plan, err := Lock(loaded)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if plan.Release != (ReleaseIdentity{Channel: channel, Version: "23.1.7", Release: 1}) ||
+				len(plan.Targets) != 3 || len(plan.Source.Patches) != 0 {
+				t.Fatalf("unexpected release plan: %#v", plan)
+			}
+			for _, target := range plan.Targets {
+				checkClang2317Target(t, channel, target)
+			}
+		})
+	}
+}
+
+func checkClang2317Target(t *testing.T, channel string, target LockedTarget) {
+	t.Helper()
+	pgo := channel == "libcxx"
+	if target.Optimization.PGO != pgo || target.Optimization.BOLT != (pgo && target.Triple == "x86_64-unknown-linux-gnu") {
+		t.Fatalf("unexpected optimization for %s: %#v", target.Triple, target.Optimization)
+	}
+	if target.OS == "macos" {
+		if target.Source != nil || target.Driver.CXXStdlib != "system" || target.Driver.Linker != "system" {
+			t.Fatalf("unexpected macOS target: %#v", target)
 		}
+		return
+	}
+	if target.Source == nil || len(target.Source.Patches) != 1 ||
+		target.Source.Patches[0].Path != "patches/0001-clang-linux-libcxx-manifest.patch" {
+		t.Fatalf("unexpected Linux source for %s: %#v", target.Triple, target.Source)
+	}
+	if target.RuntimeDelivery["libcxx"].Linkage != "static" || target.RuntimeDelivery["libcxxabi"].Linkage != "static" {
+		t.Fatalf("missing static libc++ runtime for %s", target.Triple)
+	}
+	driver := Driver{Libc: "system", CXXStdlib: "system", CXXStdlibLinkage: "system",
+		Linker: "system", RTLib: "system", UnwindLib: "system"}
+	x86ISA := "x86-64"
+	if pgo {
+		driver = Driver{Libc: "system", CXXStdlib: "libc++", CXXStdlibLinkage: "static",
+			Linker: "lld", RTLib: "compiler-rt", UnwindLib: "libgcc"}
+		x86ISA = "x86-64-v3"
+	}
+	if target.Driver != driver || (target.Arch == "x86_64" && target.CPUISA != x86ISA) {
+		t.Fatalf("unexpected driver or CPU for %s: %#v, %s", target.Triple, target.Driver, target.CPUISA)
 	}
 }
 

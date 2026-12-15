@@ -10,7 +10,7 @@ Suppose a library exposes a C++23 API that takes a `std::string`. CMake can prop
 
 Both builds need to agree on a standard library before compilation starts. A CMake toolchain file can configure the application's build tree. A dependency that runs its own CMake configuration needs that information again, and an Autotools build has no use for a CMake file.
 
-`clangup` puts that choice in the compiler driver. On Linux, its `libcxx` and `libcxx-pgo` channels use the bundled static libc++ and LLD by default. `cmk` passes the same compiler to CMake and to external dependency recipes. Even a build script that only reads `CXX` gets the same defaults. For compatibility with libraries built against the system libstdc++, choose the `default` channel.
+`clangup` puts that choice in the compiler driver. On Linux, its `libcxx` channel uses the bundled static libc++ and LLD by default. `cmk` passes the same compiler to CMake and to external dependency recipes. Even a build script that only reads `CXX` gets the same defaults. For compatibility with libraries built against the system libstdc++, choose the `default` channel.
 
 ## What belongs where
 
@@ -23,7 +23,7 @@ Both builds need to agree on a standard library before compilation starts. A CMa
 
 Changing the pinned toolchain gives each external dependency a new cache key. Switching from `Debug` to `Asan` reuses those dependencies. To instrument a separately built library with AddressSanitizer too, set its flags in the recipe or its declared environment. Both are part of the cache key.
 
-On x86-64 Linux, the libc++ channels let you build modern C++ on systems as old as EL7 while keeping the host's glibc and `libgcc_s` unwinder. The host or container supplies the system headers and development libraries. To target a different libc, use a matching build image or configure a cross-compilation toolchain and sysroot explicitly.
+On x86-64 Linux, the `libcxx` channel lets you build modern C++ on systems as old as EL7 while keeping the host's glibc and `libgcc_s` unwinder. The host or container supplies the system headers and development libraries. To target a different libc, use a matching build image or configure a cross-compilation toolchain and sysroot explicitly.
 
 ## Dependency recipes and CMake
 
@@ -64,17 +64,17 @@ go install ./cmd/clangup ./cmd/cmk
 
 ### 1. Choose a Clang toolchain
 
-This example uses `libcxx-pgo`. On x86-64 Linux it requires an x86-64-v3 CPU. See the [channel comparison](docs/usage.md#choosing-a-channel) for other platforms and runtime choices.
+This example uses `libcxx`. On x86-64 Linux it requires an x86-64-v3 CPU. See the [channel comparison](docs/usage.md#choosing-a-channel) for other platforms and runtime choices.
 
 ```sh
 clangup update
-clangup install libcxx-pgo
+clangup install libcxx
 ```
 
 To use the same compiler outside `cmk`, set your host default and add it to the current shell's `PATH`.
 
 ```sh
-clangup default libcxx-pgo
+clangup default libcxx
 eval "$(clangup env)"
 ```
 
@@ -83,7 +83,7 @@ eval "$(clangup env)"
 Create a C++23 project and run the same target in Debug and Asan configurations. The generated Asan configuration enables both AddressSanitizer and UndefinedBehaviorSanitizer.
 
 ```sh
-cmk new hello --toolchain libcxx-pgo --asan
+cmk new hello --toolchain libcxx --asan
 cd hello
 cmk run
 cmk run -c Asan
@@ -94,7 +94,7 @@ The first run records the toolchain in `cmk.lock`. The second run builds the sam
 For an existing CMake project, run these commands from its root. `cmk init` detects installed toolchains and compiler caches. The `--asan` option adds the sanitizer configuration.
 
 ```sh
-cmk init --toolchain libcxx-pgo --asan
+cmk init --toolchain libcxx --asan
 cmk build
 cmk build -c Release
 cmk test

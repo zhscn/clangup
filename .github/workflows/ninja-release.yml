@@ -21,7 +21,7 @@ on:
       macos_toolchain:
         description: clangup toolchain selector used on macOS
         required: false
-        default: "libcxx-pgo"
+        default: "libcxx"
         type: string
       publish:
         description: Upload and publish to R2

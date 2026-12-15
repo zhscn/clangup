@@ -26,8 +26,7 @@ version: 1
 
 toolchain:
   default: default
-  linux: libcxx-pgo
-  linux-aarch64: libcxx
+  linux: libcxx
   macos: default
 
 cmake:

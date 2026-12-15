@@ -8,7 +8,7 @@ concurrency:
   cancel-in-progress: false
 
 env:
-  CHANNEL_ROOT: channels/default/23.1.0
+  CHANNEL_ROOT: channels/default/23.1.7
   BOOTSTRAP_IMAGE: ghcr.io/zhscn/clangup-seed:22.1.8-1
 
 jobs:
@@ -93,7 +93,7 @@ jobs:
           SOURCE_SHA256: ${{ needs.plan.outputs.source_sha256 }}
         run: |
           mkdir -p .cache/sources
-          curl -fsSL -o .cache/sources/llvm-project.tar.xz "$SOURCE_URL"
+          curl -fsSL --retry 3 -o .cache/sources/llvm-project.tar.xz "$SOURCE_URL"
           echo "$SOURCE_SHA256  .cache/sources/llvm-project.tar.xz" | sha256sum -c -
       - name: Resolve bootstrap
         id: bootstrap
@@ -124,7 +124,11 @@ jobs:
         run: |
           mkdir -p verify/prefix
           tar --use-compress-program=unzstd -xf out/${{ matrix.triple }}/toolchain.tar.zst -C verify/prefix
-          docker run --rm --network host --mount type=bind,src="$PWD/verify/prefix",dst=/opt/clangup,readonly --mount type=bind,src="$PWD",dst=/workspace,readonly "${{ matrix.verify_image }}" bash "/workspace/$CHANNEL_ROOT/build/verify-linux.sh" /opt/clangup "${{ matrix.profile }}"
+          docker run --rm --network host \
+            --mount type=bind,src="$PWD/verify/prefix",dst=/opt/clangup,readonly \
+            --mount type=bind,src="$PWD",dst=/workspace,readonly \
+            "${{ matrix.verify_image }}" bash /workspace/channels/build/verify-clang-el.sh \
+            "${{ matrix.profile }}" /opt/clangup default
           bash .github/scripts/verify-cmake-modules.sh "${{ steps.bootstrap.outputs.ref }}" -DCMAKE_CXX_FLAGS=-stdlib=libc++
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
@@ -136,13 +140,19 @@ jobs:
   macos:
     name: build arm64-apple-darwin
     needs: plan
-    runs-on: macos-14
+    runs-on: xcode-27
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
     timeout-minutes: 360
     permissions:
       contents: read
     steps:
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
-      - run: brew install cmake ninja zstd gnu-tar
+      - name: Prepare Xcode and build tools
+        run: |
+          xcodebuild -version
+          xcrun clang++ --version
+          brew install cmake ninja zstd gnu-tar
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           name: default-plan
@@ -153,7 +163,7 @@ jobs:
           SOURCE_SHA256: ${{ needs.plan.outputs.source_sha256 }}
         run: |
           mkdir -p .cache/sources
-          curl -fsSL -o .cache/sources/llvm-project.tar.xz "$SOURCE_URL"
+          curl -fsSL --retry 3 -o .cache/sources/llvm-project.tar.xz "$SOURCE_URL"
           echo "$SOURCE_SHA256  .cache/sources/llvm-project.tar.xz" | shasum -a 256 -c -
       - name: Build target
         env:
@@ -164,6 +174,10 @@ jobs:
           export CLANGUP_BOOTSTRAP_IDENTITY="$(xcodebuild -version | tr '\n' ' ')"
           export CLANGUP_BUILD_ENVIRONMENT_IDENTITY="$CLANGUP_BOOTSTRAP_IDENTITY"
           python3 channels/build/run.py --plan out/plan/channel-plan.json --target arm64-apple-darwin --source .cache/sources/llvm-project.tar.xz --channel-root "$CHANNEL_ROOT" --config-dir "$CHANNEL_ROOT/build" --work .cache/build-macos/work --output out/arm64-apple-darwin --jobs "$(sysctl -n hw.ncpu)" --source-date-epoch "$SOURCE_DATE_EPOCH"
+      - name: Verify C++ modules
+        run: |
+          bash channels/build/verify-cmake-modules.sh .cache/build-macos/work/prefix \
+            -DCMAKE_OSX_SYSROOT="$(xcrun --sdk macosx --show-sdk-path)"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: default-target-arm64-apple-darwin
@@ -182,10 +196,19 @@ jobs:
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
+          name: default-plan
+          path: out/plan
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
           pattern: default-target-*
           path: out/targets
-      - name: Assemble release
-        run: python3 channels/build/assemble.py --targets out/targets --output out/release
+      - name: Assemble and check release against plan
+        run: |
+          python3 channels/build/assemble.py --targets out/targets --output out/release
+          jq -e --slurpfile plan out/plan/channel-plan.json '
+            .release == $plan[0].release and
+            ([.artifacts[].target] | sort) == ([$plan[0].targets[].triple] | sort)
+          ' out/release/release.json
       - name: Publish release
         env:
           UPLOAD_ENDPOINT: ${{ vars.CLANGUP_UPLOAD_ENDPOINT }}

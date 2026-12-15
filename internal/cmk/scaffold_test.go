@@ -40,7 +40,7 @@ func TestInitDetectsEnvironmentAndLoadsCleanly(t *testing.T) {
 	}
 
 	stubInitDetection(t, []clangup.InstalledToolchain{
-		{Channel: "libcxx-pgo", Version: "23.1.5", Release: 1, IsDefault: true, InIndex: true},
+		{Channel: "libcxx", Version: "23.1.7", Release: 1, IsDefault: true, InIndex: true},
 	}, "ccache")
 
 	t.Chdir(root)
@@ -61,8 +61,8 @@ func TestInitDetectsEnvironmentAndLoadsCleanly(t *testing.T) {
 	if err != nil || !managed {
 		t.Fatalf("loadConfig failed: managed=%v err=%v", managed, err)
 	}
-	if cfg.Toolchain["default"] != "libcxx-pgo" {
-		t.Fatalf("toolchain.default = %q, want libcxx-pgo", cfg.Toolchain["default"])
+	if cfg.Toolchain["default"] != "libcxx" {
+		t.Fatalf("toolchain.default = %q, want libcxx", cfg.Toolchain["default"])
 	}
 	if cfg.Configure.CompilerLauncher != "ccache" {
 		t.Fatalf("cmake.launcher = %q, want ccache", cfg.Configure.CompilerLauncher)
@@ -75,7 +75,7 @@ func TestInitDetectsEnvironmentAndLoadsCleanly(t *testing.T) {
 	}
 }
 
-func TestInitFlagsAsanLinuxLibcxxAndGitignoreUpdate(t *testing.T) {
+func TestInitFlagsAsanLibcxxAndGitignoreUpdate(t *testing.T) {
 	root := t.TempDir()
 	if err := os.WriteFile(filepath.Join(root, ".gitignore"), []byte("/build/\ncompile_commands.json\n"), 0o644); err != nil {
 		t.Fatal(err)
@@ -93,7 +93,7 @@ func TestInitFlagsAsanLinuxLibcxxAndGitignoreUpdate(t *testing.T) {
 	if err != nil {
 		t.Fatalf("loadConfig failed: %v", err)
 	}
-	if cfg.Toolchain["linux"] != "libcxx" || cfg.Toolchain["default"] != "" {
+	if cfg.Toolchain["default"] != "libcxx" || cfg.Toolchain["linux"] != "" {
 		t.Fatalf("unexpected toolchain map: %v", cfg.Toolchain)
 	}
 	if cfg.Configure.CompilerLauncher != "" {
@@ -128,10 +128,11 @@ func TestInitInteractiveWizard(t *testing.T) {
 		t.Fatal(err)
 	}
 	stubInitDetection(t, []clangup.InstalledToolchain{
-		{Channel: "libcxx-pgo", Version: "23.1.5", Release: 1, IsDefault: true, InIndex: true},
+		{Channel: "retired", Version: "22.1.8", Release: 1, IsDefault: true, InIndex: true},
+		{Channel: "libcxx", Version: "23.1.7", Release: 1, InIndex: true},
 	}, "ccache")
 
-	// Pick menu item 2 (pinned release libcxx-pgo@23.1.5-1), disable ccache (n),
+	// Pick menu item 2 (pinned release libcxx@23.1.7-1), disable ccache (n),
 	// enable Asan (y), accept default Yes for .gitignore (empty line).
 	input := strings.NewReader("2\nn\ny\n\n")
 	var errOut bytes.Buffer
@@ -143,8 +144,8 @@ func TestInitInteractiveWizard(t *testing.T) {
 	if err != nil {
 		t.Fatalf("loadConfig failed: %v", err)
 	}
-	if cfg.Toolchain["default"] != "libcxx-pgo@23.1.5-1" {
-		t.Fatalf("toolchain.default = %q, want libcxx-pgo@23.1.5-1", cfg.Toolchain["default"])
+	if cfg.Toolchain["default"] != "libcxx@23.1.7-1" {
+		t.Fatalf("toolchain.default = %q, want libcxx@23.1.7-1", cfg.Toolchain["default"])
 	}
 	if cfg.Configure.CompilerLauncher != "" {
 		t.Fatalf("launcher = %q, want empty", cfg.Configure.CompilerLauncher)
@@ -158,7 +159,7 @@ func TestInitInteractiveWizard(t *testing.T) {
 
 	// Verify init flag completions include installed selectors and launchers.
 	t.Chdir(root)
-	if got := runComplete(t, "init", "--toolchain", ""); !eqStrings(got, []string{"libcxx-pgo", "libcxx-pgo@23.1.5-1", "default", "libcxx", "gcc", "gcc-pgo", "system"}) {
+	if got := runComplete(t, "init", "--toolchain", ""); !eqStrings(got, []string{"libcxx", "libcxx@23.1.7-1", "default", "gcc", "gcc-pgo", "system"}) {
 		t.Fatalf("init --toolchain completion = %v", got)
 	}
 	if got := runComplete(t, "init", "--launcher", ""); !eqStrings(got, []string{"ccache", "sccache", "none"}) {
@@ -169,7 +170,7 @@ func TestInitInteractiveWizard(t *testing.T) {
 func TestNewDetectsEnvironmentAndScaffoldsModernTemplate(t *testing.T) {
 	root := t.TempDir()
 	stubInitDetection(t, []clangup.InstalledToolchain{
-		{Channel: "libcxx-pgo", Version: "23.1.5", Release: 1, IsDefault: true, InIndex: true},
+		{Channel: "libcxx", Version: "23.1.7", Release: 1, IsDefault: true, InIndex: true},
 	}, "ccache")
 
 	t.Chdir(root)
@@ -224,8 +225,8 @@ func TestNewDetectsEnvironmentAndScaffoldsModernTemplate(t *testing.T) {
 	if err != nil || !managed {
 		t.Fatalf("loadConfig failed: managed=%v err=%v", managed, err)
 	}
-	if cfg.Toolchain["default"] != "libcxx-pgo" {
-		t.Fatalf("toolchain.default = %q, want libcxx-pgo", cfg.Toolchain["default"])
+	if cfg.Toolchain["default"] != "libcxx" {
+		t.Fatalf("toolchain.default = %q, want libcxx", cfg.Toolchain["default"])
 	}
 	if cfg.Configure.CompilerLauncher != "ccache" {
 		t.Fatalf("cmake.launcher = %q, want ccache", cfg.Configure.CompilerLauncher)
@@ -295,7 +296,7 @@ func TestNewFlagsAndInteractiveWizard(t *testing.T) {
 	}
 
 	// Verify new flag completions match init flag completions.
-	if got := runComplete(t, "new", "--toolchain", ""); !eqStrings(got, []string{"gcc-pgo", "gcc-pgo@16.2.0-1", "default", "libcxx", "libcxx-pgo", "gcc", "system"}) {
+	if got := runComplete(t, "new", "--toolchain", ""); !eqStrings(got, []string{"gcc-pgo", "gcc-pgo@16.2.0-1", "default", "libcxx", "gcc", "system"}) {
 		t.Fatalf("new --toolchain completion = %v", got)
 	}
 	if got := runComplete(t, "new", "--launcher", ""); !eqStrings(got, []string{"ccache", "sccache", "none"}) {

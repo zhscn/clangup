@@ -14,11 +14,6 @@ func checkCPUISA(check *doctorCheck, record *toolchain.InstallRecord) bool {
 		return true
 	}
 	isa := record.CPUISA
-	// Older install records predate CPU metadata. Linux x86-64 libcxx-pgo
-	// releases declare v3 in their manifests.
-	if isa == "" && record.Channel == "libcxx-pgo" && record.Target == "x86_64-unknown-linux-gnu" {
-		isa = "x86-64-v3"
-	}
 	switch isa {
 	case "", "x86-64", "x86-64-v1":
 		return true

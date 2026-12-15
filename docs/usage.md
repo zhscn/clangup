@@ -8,13 +8,14 @@ This guide walks through day-to-day workflows with `clangup` and `cmk`, from ins
 
 ### Choosing a channel
 
-`clangup` distributes prebuilt LLVM/Clang toolchains organized by **channel**. A selector can name a floating channel (such as `libcxx-pgo`) or an exact release (`libcxx-pgo@23.1.5-1`).
+`clangup` distributes prebuilt LLVM/Clang toolchains organized by **channel**. A selector can name a floating channel (such as `libcxx`) or an exact release (`libcxx@23.1.7-1`).
 
-| Channel | Linux (`x86_64` / `aarch64`) | macOS (`x86_64` / `aarch64`) | Notes |
-| --- | --- | --- | --- |
-| `default` | Host libstdc++, system linker, libgcc | Apple SDK libc++, system `ld` / `ar` | Drop-in ABI compatibility with system libraries |
-| `libcxx` | Bundled `libc++`, `lld`, `compiler-rt`, `libgcc_s` | *(Linux only)* | Self-contained modern C++ standard library & fast LLD linking |
-| `libcxx-pgo` | Same driver contract as `libcxx`, built with PGO + ThinLTO (+ BOLT on `x86_64`) | System libc++/linker, built with PGO | Fastest compile times; Linux `x86_64` requires an `x86-64-v3` CPU |
+| Clang channel | Linux (`x86_64` / `aarch64`) | macOS (`aarch64`) |
+| --- | --- | --- |
+| `default` | System libstdc++, system linker, libgcc | Apple SDK libc++, system linker |
+| `libcxx` | Bundled static libc++, LLD, compiler-rt, libgcc_s | Apple SDK libc++, system linker |
+
+The `libcxx` compiler uses profile-guided optimization on both platforms. Linux builds also use ThinLTO and, on x86-64, BOLT. Running it on x86-64 Linux requires an x86-64-v3 CPU. On older x86-64 hosts, use `default` and pass `-stdlib=libc++` to compile and link with the bundled static libc++.
 
 ### Everyday toolchain commands
 
@@ -22,13 +23,13 @@ This guide walks through day-to-day workflows with `clangup` and `cmk`, from ins
 # Fetch the latest channel index and inspect available channels/releases
 clangup update
 clangup list --remote
-clangup list --remote libcxx-pgo
+clangup list --remote libcxx
 clangup list --remote --all
 
 # Install a channel (or pin an exact release) and mark it as the host default
-clangup install libcxx-pgo
-clangup install libcxx@23.1.0-1
-clangup default libcxx-pgo
+clangup install libcxx
+clangup install default@23.1.7-1
+clangup default libcxx
 
 # Expose the default toolchain's bin/ directory in the current shell
 eval "$(clangup env)"
@@ -36,7 +37,7 @@ eval "$(clangup env)"
 # Inspect installed toolchains, check host health, or clean up
 clangup list
 clangup doctor
-clangup uninstall libcxx@23.1.0-1
+clangup uninstall default@23.1.7-1
 clangup gc
 ```
 
@@ -47,8 +48,8 @@ clangup gc
 To install an artifact offline or from a custom HTTPS mirror without consulting the channel index, keep its `.manifest.json` beside the `.tar.zst` archive:
 
 ```sh
-clangup install --file ./clang-libcxx-23.1.5-1.tar.zst
-clangup install --url https://mirror.example.com/clang-libcxx-23.1.5-1.tar.zst
+clangup install --file ./clang-libcxx-23.1.7-1.tar.zst
+clangup install --url https://mirror.example.com/clang-libcxx-23.1.7-1.tar.zst
 ```
 
 ---
@@ -71,7 +72,7 @@ For scripts or non-interactive setup, pass `-y` and explicit flags:
 
 ```sh
 cmk new myapp -y
-cmk new myapp --toolchain libcxx-pgo --launcher ccache --asan=false
+cmk new myapp --toolchain libcxx --launcher ccache --asan=false
 ```
 
 ### Initializing `cmk.yaml` in an existing CMake repository
@@ -83,7 +84,7 @@ cmk init
 ```
 
 `cmk init` inspects the host and repository automatically:
-- **Toolchains** — Detects locally installed `clangup` toolchains (preferring the active default).
+- **Toolchains** — Suggests installed toolchains from `default`, `libcxx`, `gcc` and `gcc-pgo`, preferring the active default. Pass `--toolchain` to select a custom channel.
 - **Compiler launcher** — Detects `ccache` or `sccache` on `PATH`.
 - **Vendor directories** — Detects `third_party/`, `vendor/`, and `external/` and excludes them from `cmk fmt` and `cmk lint`.
 - **`.gitignore`** — Checks whether `build/`, `compile_commands.json`, `CMakeUserPresets.json`, and `cmk.dev.yaml` are ignored.
@@ -92,7 +93,7 @@ On an interactive terminal, `cmk init` asks a short sequence of confirmation pro
 
 ```sh
 cmk init -y
-cmk init --toolchain libcxx-pgo --launcher ccache --asan --gitignore
+cmk init --toolchain libcxx --launcher ccache --asan --gitignore
 cmk init --toolchain system --force
 ```
 
@@ -211,7 +212,7 @@ Setting `cmake.launcher: ccache` in `cmk.yaml` injects `CMAKE_<LANG>_COMPILER_LA
 
 cmk selects the `clang-scan-deps` shipped with the compiler. CMake detects
 the active C++ standard library and asks the compiler for its module manifest.
-On Linux, choose `libcxx-pgo` or `libcxx` for the bundled libc++ and `default`
+On Linux, choose `libcxx` for the bundled libc++ and `default`
 for the system libstdc++. On macOS the SDK determines which standard library
 modules are available.
 
@@ -308,9 +309,9 @@ In `CMakeLists.txt`, consume the package with standard `find_package(ZLIB REQUIR
 ### Updating pinned toolchains and dependencies
 
 Run `cmk update toolchain` to install the current release of the host's channel.
-For an exact selector such as `libcxx-pgo@23.1.5-1`, cmk replaces the version
+For an exact selector such as `libcxx@23.1.7-1`, cmk replaces the version
 and release in `cmk.yaml` and records the new target and checksums in `cmk.lock`.
-For a floating selector such as `libcxx-pgo`, only `cmk.lock` changes.
+For a floating selector such as `libcxx`, only `cmk.lock` changes.
 Commit the changed files together.
 
 cmk edits the first matching key in platform, OS, then `default` order.
@@ -373,7 +374,7 @@ Declare in-tree Rust `staticlib` crates under `rust` in `cmk.yaml`. In this exam
 version: 1
 
 toolchain:
-  default: libcxx-pgo
+  default: libcxx
 
 rust:
   rust_cli:

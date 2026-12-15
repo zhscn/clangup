@@ -9,6 +9,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -152,11 +153,28 @@ func normalizeChoice(value string) string {
 	}
 }
 
+var scaffoldChannels = []string{"default", "libcxx", "gcc", "gcc-pgo"}
+
+// An installed channel can outlive its releases in the public index.
+// Suggest maintained channels for new projects and accept any explicit selector.
+func scaffoldToolchains() []clangup.InstalledToolchain {
+	installed, err := clangupHostToolchains(hostTarget())
+	if err != nil {
+		return nil
+	}
+	var choices []clangup.InstalledToolchain
+	for _, tc := range installed {
+		if slices.Contains(scaffoldChannels, tc.Channel) {
+			choices = append(choices, tc)
+		}
+	}
+	return choices
+}
+
 func detectHostEnv() initEnv {
-	var env initEnv
-	if installed, err := clangupHostToolchains(hostTarget()); err == nil && len(installed) > 0 {
-		env.Toolchains = installed
-		env.DefaultToolchain = installed[0].PreferredSelector()
+	env := initEnv{Toolchains: scaffoldToolchains()}
+	if len(env.Toolchains) > 0 {
+		env.DefaultToolchain = env.Toolchains[0].PreferredSelector()
 	}
 	for _, candidate := range []string{"ccache", "sccache"} {
 		if _, err := initLookPath(candidate); err == nil {
@@ -238,7 +256,7 @@ func promptInitPlan(scanner *bufio.Scanner, out io.Writer, env initEnv, options 
 				}
 			}
 		} else {
-			fmt.Fprint(out, "Toolchain selector (e.g. libcxx-pgo, gcc, default, or Enter for system) [system]: ")
+			fmt.Fprint(out, "Toolchain selector (e.g. libcxx, gcc, default, or Enter for system) [system]: ")
 			if line, ok := readPromptLine(scanner); ok && line != "" {
 				plan.Toolchain = normalizeChoice(line)
 			}
@@ -343,24 +361,20 @@ func renderCmkYAML(plan initPlan) string {
 	b.WriteString("\nversion: 1\n\n")
 
 	b.WriteString("# Toolchain selectors are resolved in exact-platform, OS, default order.\n")
-	b.WriteString("# Channels: default, libcxx, libcxx-pgo, gcc, gcc-pgo (or <channel>@<ver>-<rel>).\n")
+	b.WriteString("# Channels: " + strings.Join(scaffoldChannels, ", ") + " (or <channel>@<ver>-<rel>).\n")
 	if plan.Toolchain != "" {
 		channel, _, _ := strings.Cut(plan.Toolchain, "@")
 		b.WriteString("toolchain:\n")
-		switch channel {
-		case "libcxx":
-			b.WriteString("  linux: " + yamlInlineString(plan.Toolchain) + "\n")
-			b.WriteString("  # macos: default\n")
-		case "gcc-pgo":
+		if channel == "gcc-pgo" {
 			b.WriteString("  linux: " + yamlInlineString(plan.Toolchain) + "\n")
 			b.WriteString("  # macos: gcc\n")
-		default:
+		} else {
 			b.WriteString("  default: " + yamlInlineString(plan.Toolchain) + "\n")
 		}
 	} else {
 		b.WriteString("# toolchain:\n")
 		b.WriteString("#   default: default\n")
-		b.WriteString("#   linux: libcxx-pgo\n")
+		b.WriteString("#   linux: libcxx\n")
 		b.WriteString("#   macos: default\n")
 	}
 
