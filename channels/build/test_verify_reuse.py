@@ -1,70 +1,79 @@
-from pathlib import Path
 import tempfile
 import unittest
+from pathlib import Path
 
-import run
+from assemble import assemble
+from release import TARGETS, load_json, resolve, write_json
+from run import write_target_output
 from verify_reuse import verify
 
 
-class ReuseTest(unittest.TestCase):
+class PackageTest(unittest.TestCase):
     def setUp(self):
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)
-        self.root = Path(temp.name)
-        self.plan = self.root / "plan.json"
-        source = {
-            "url": "https://example.org/llvm.tar.xz",
-            "sha256": "a" * 64,
-            "patchset_sha256": "b" * 64,
-            "patches": [],
-        }
-        target = {
-            "triple": "aarch64-unknown-linux-gnu",
-            "os": "linux",
-            "arch": "aarch64",
-            "source": source,
-            "driver_requirements": [],
-            "driver": {
-                "libc": "glibc",
-                "cxx_stdlib": "libc++",
-                "cxx_stdlib_linkage": "static",
-                "linker": "lld",
-                "rtlib": "compiler-rt",
-                "unwindlib": "libgcc",
-            },
-            "optimization": {"pgo": True, "bolt": False},
-        }
-        plan = {
-            "release": {"channel": "libcxx", "version": "23.1.7", "release": 1},
-            "source": {**source, "patchset_sha256": "c" * 64},
-            "targets": [target, {"os": "macos"}],
-        }
-        run.write_json(self.plan, plan)
-        directory = self.root / target["triple"]
-        directory.mkdir()
-        self.artifact = directory / "toolchain.tar.zst"
-        self.artifact.write_bytes(b"linux")
-        build = {
-            "commit": "abc",
-            "plan_sha256": run.sha256_file(self.plan),
-            "source_identity_sha256": run.source_identity(source),
-        }
-        manifest = run.make_manifest({**plan, "source": source}, target, self.artifact, build)
-        run.write_target_output(directory, plan["release"], target, self.artifact, manifest)
+        self.targets = Path(temp.name) / "targets"
+        self.output = Path(temp.name) / "release"
+        for triple in TARGETS:
+            directory = self.targets / triple
+            directory.mkdir(parents=True)
+            artifact = directory / "toolchain.tar.zst"
+            artifact.write_bytes(triple.encode())
+            write_target_output(
+                directory, resolve("libcxx", triple), artifact, {"commit": "abc"}
+            )
+        self.linux = self.targets / "x86_64-unknown-linux-gnu"
 
-    def test_uses_linux_patchset_and_skips_macos(self):
-        verify(self.plan, self.root, "abc")
+    def test_only_client_metadata_is_published(self):
+        assemble("libcxx", self.targets, self.output)
+        release = load_json(self.output / "release.json")
+        self.assertEqual({a["target"] for a in release["artifacts"]}, set(TARGETS))
+        self.assertFalse(list(self.output.rglob("build-info.json")))
+        self.assertEqual(len(list(self.output.rglob("manifest.json"))), len(TARGETS))
+        manifest = load_json(self.linux / "manifest.json")
+        self.assertEqual(
+            set(manifest),
+            {
+                "schema",
+                "release",
+                "artifact",
+                "driver",
+                "driver_requirements",
+                "runtime_requirements",
+            },
+        )
+
+    def test_reuse_requires_linux_but_publication_requires_all_targets(self):
+        (self.targets / "arm64-apple-darwin/manifest.json").unlink()
+        verify(self.targets, "abc")
+        with self.assertRaisesRegex(SystemExit, "target set"):
+            assemble("libcxx", self.targets, self.output)
 
     def test_rejects_wrong_commit(self):
-        with self.assertRaisesRegex(SystemExit, "manifest"):
-            verify(self.plan, self.root, "def")
+        with self.assertRaisesRegex(SystemExit, "commit"):
+            verify(self.targets, "def")
 
-    def test_rejects_changed_plan(self):
-        self.plan.write_bytes(self.plan.read_bytes() + b"\n")
-        with self.assertRaisesRegex(SystemExit, "manifest"):
-            verify(self.plan, self.root, "abc")
+    def test_rejects_changed_source(self):
+        path = self.linux / "build-info.json"
+        info = load_json(path)
+        info["source"]["patches"].clear()
+        write_json(path, info)
+        with self.assertRaisesRegex(SystemExit, "different build inputs"):
+            verify(self.targets, "abc")
 
     def test_rejects_changed_artifact(self):
-        self.artifact.write_bytes(b"other")
+        (self.linux / "toolchain.tar.zst").write_bytes(b"other")
         with self.assertRaisesRegex(SystemExit, "manifest"):
-            verify(self.plan, self.root, "abc")
+            verify(self.targets, "abc")
+
+    def test_rejects_mixed_channels(self):
+        with self.assertRaisesRegex(SystemExit, "different build inputs"):
+            assemble("default", self.targets, self.output)
+
+    def test_rejects_duplicate_target(self):
+        path = self.linux / "manifest.json"
+        manifest = load_json(path)
+        manifest["runtime_requirements"]["triple"] = "arm64-apple-darwin"
+        write_json(path, manifest)
+        with self.assertRaisesRegex(SystemExit, "duplicate"):
+            assemble("libcxx", self.targets, self.output)

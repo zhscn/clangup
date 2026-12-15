@@ -42,10 +42,6 @@ jobs:
       BUILDER_IMAGE: ghcr.io/zhscn/clangup-builder@sha256:ca2a077d2e00c6d3575b2bbc2c0db746d3a697f06a7155e2a2ebeb80e0cde5f3
     steps:
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
-      - if: inputs.stage == 'profile'
-        uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6
-        with:
-          go-version-file: go.mod
       - if: runner.os == 'macOS'
         run: brew install make gmp mpfr libmpc zstd gnu-tar
       - if: runner.os == 'Linux'

@@ -8,50 +8,11 @@ concurrency:
   cancel-in-progress: false
 
 env:
-  CHANNEL_ROOT: channels/default/23.1.7
   BOOTSTRAP_IMAGE: ghcr.io/zhscn/clangup-seed:22.1.8-1
 
 jobs:
-  plan:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 15
-    permissions:
-      contents: read
-    outputs:
-      source_url: ${{ steps.plan.outputs.source_url }}
-      source_sha256: ${{ steps.plan.outputs.source_sha256 }}
-      source_date_epoch: ${{ steps.plan.outputs.source_date_epoch }}
-    steps:
-      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
-      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6
-        with:
-          go-version-file: go.mod
-          cache: true
-      - name: Resolve channel release
-        run: |
-          mkdir -p out/plan
-          go run ./cmd/channel-plan "$CHANNEL_ROOT/release.yaml" out/plan/channel-plan.json
-      - name: Export build inputs
-        id: plan
-        run: |
-          python3 - <<'PY' >> "$GITHUB_OUTPUT"
-          import json
-          with open("out/plan/channel-plan.json", encoding="utf-8") as file:
-              plan = json.load(file)
-          print(f"source_url={plan['source']['url']}")
-          print(f"source_sha256={plan['source']['sha256']}")
-          PY
-          echo "source_date_epoch=$(git log -1 --format=%ct)" >> "$GITHUB_OUTPUT"
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
-        with:
-          name: default-plan
-          path: out/plan/channel-plan.json
-          if-no-files-found: error
-          retention-days: 7
-
   linux:
     name: build ${{ matrix.triple }}
-    needs: plan
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 360
     permissions:
@@ -83,18 +44,8 @@ jobs:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
-        with:
-          name: default-plan
-          path: out/plan
       - name: Download source
-        env:
-          SOURCE_URL: ${{ needs.plan.outputs.source_url }}
-          SOURCE_SHA256: ${{ needs.plan.outputs.source_sha256 }}
-        run: |
-          mkdir -p .cache/sources
-          curl -fsSL --retry 3 -o .cache/sources/llvm-project.tar.xz "$SOURCE_URL"
-          echo "$SOURCE_SHA256  .cache/sources/llvm-project.tar.xz" | sha256sum -c -
+        run: python3 channels/build/release.py default --download .cache/sources/llvm-project.tar.xz
       - name: Resolve bootstrap
         id: bootstrap
         env:
@@ -107,19 +58,17 @@ jobs:
           echo "identity=${IMAGE%:*}@${index_digest}#${platform_digest}" >> "$GITHUB_OUTPUT"
       - name: Build target
         env:
-          SOURCE_DATE_EPOCH: ${{ needs.plan.outputs.source_date_epoch }}
           BOOTSTRAP_IDENTITY: ${{ steps.bootstrap.outputs.identity }}
         run: |
           mkdir -p ".cache/build-${{ matrix.arch }}" "out/${{ matrix.triple }}"
           docker run --rm --network none \
             --mount type=bind,src="$PWD",dst=/workspace,readonly \
-            --mount type=bind,src="$PWD/out/plan/channel-plan.json",dst=/input/channel-plan.json,readonly \
             --mount type=bind,src="$PWD/.cache/sources/llvm-project.tar.xz",dst=/input/llvm-project.tar.xz,readonly \
             --mount type=bind,src="$PWD/.cache/build-${{ matrix.arch }}",dst=/build \
             --mount type=bind,src="$PWD/out/${{ matrix.triple }}",dst=/out \
             -e CLANGUP_BUILD_COMMIT=${{ github.sha }} -e CLANGUP_BUILD_ENVIRONMENT_IDENTITY="$BOOTSTRAP_IDENTITY" -e CLANGUP_BOOTSTRAP_KIND=seed-image -e CLANGUP_BOOTSTRAP_IDENTITY="$BOOTSTRAP_IDENTITY" \
             "${{ steps.bootstrap.outputs.ref }}" \
-            python3 /workspace/channels/build/run.py --plan /input/channel-plan.json --target "${{ matrix.triple }}" --source /input/llvm-project.tar.xz --channel-root "/workspace/$CHANNEL_ROOT" --config-dir "/workspace/$CHANNEL_ROOT/build" --work /build/work --output /out --jobs "$(nproc)" --link-jobs 2 --source-date-epoch "$SOURCE_DATE_EPOCH"
+            python3 /workspace/channels/build/run.py --channel default --target "${{ matrix.triple }}" --source /input/llvm-project.tar.xz --work /build/work --output /out --jobs "$(nproc)" --link-jobs 2 --source-date-epoch "$(git log -1 --format=%ct)"
       - name: Verify baseline
         run: |
           mkdir -p verify/prefix
@@ -139,7 +88,6 @@ jobs:
 
   macos:
     name: build arm64-apple-darwin
-    needs: plan
     runs-on: xcode-27
     env:
       DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
@@ -153,27 +101,16 @@ jobs:
           xcodebuild -version
           xcrun clang++ --version
           brew install cmake ninja zstd gnu-tar
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
-        with:
-          name: default-plan
-          path: out/plan
       - name: Download source
-        env:
-          SOURCE_URL: ${{ needs.plan.outputs.source_url }}
-          SOURCE_SHA256: ${{ needs.plan.outputs.source_sha256 }}
-        run: |
-          mkdir -p .cache/sources
-          curl -fsSL --retry 3 -o .cache/sources/llvm-project.tar.xz "$SOURCE_URL"
-          echo "$SOURCE_SHA256  .cache/sources/llvm-project.tar.xz" | shasum -a 256 -c -
+        run: python3 channels/build/release.py default --download .cache/sources/llvm-project.tar.xz
       - name: Build target
         env:
           CLANGUP_BUILD_COMMIT: ${{ github.sha }}
           CLANGUP_BOOTSTRAP_KIND: xcode
-          SOURCE_DATE_EPOCH: ${{ needs.plan.outputs.source_date_epoch }}
         run: |
           export CLANGUP_BOOTSTRAP_IDENTITY="$(xcodebuild -version | tr '\n' ' ')"
           export CLANGUP_BUILD_ENVIRONMENT_IDENTITY="$CLANGUP_BOOTSTRAP_IDENTITY"
-          python3 channels/build/run.py --plan out/plan/channel-plan.json --target arm64-apple-darwin --source .cache/sources/llvm-project.tar.xz --channel-root "$CHANNEL_ROOT" --config-dir "$CHANNEL_ROOT/build" --work .cache/build-macos/work --output out/arm64-apple-darwin --jobs "$(sysctl -n hw.ncpu)" --source-date-epoch "$SOURCE_DATE_EPOCH"
+          python3 channels/build/run.py --channel default --target arm64-apple-darwin --source .cache/sources/llvm-project.tar.xz --work .cache/build-macos/work --output out/arm64-apple-darwin --jobs "$(sysctl -n hw.ncpu)" --source-date-epoch "$(git log -1 --format=%ct)"
       - name: Verify C++ modules
         run: |
           bash channels/build/verify-cmake-modules.sh .cache/build-macos/work/prefix \
@@ -196,19 +133,10 @@ jobs:
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
-          name: default-plan
-          path: out/plan
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
-        with:
           pattern: default-target-*
           path: out/targets
-      - name: Assemble and check release against plan
-        run: |
-          python3 channels/build/assemble.py --targets out/targets --output out/release
-          jq -e --slurpfile plan out/plan/channel-plan.json '
-            .release == $plan[0].release and
-            ([.artifacts[].target] | sort) == ([$plan[0].targets[].triple] | sort)
-          ' out/release/release.json
+      - name: Verify and assemble release
+        run: python3 channels/build/assemble.py --channel default --targets out/targets --output out/release
       - name: Publish release
         env:
           UPLOAD_ENDPOINT: ${{ vars.CLANGUP_UPLOAD_ENDPOINT }}

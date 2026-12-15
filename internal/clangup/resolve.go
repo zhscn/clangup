@@ -27,7 +27,6 @@ func loadIndex() (*toolchain.Index, error) {
 
 type selection struct {
 	channel, exact, base string
-	release              toolchain.IndexRelease
 	artifact             *toolchain.Artifact
 	manifest             *toolchain.Manifest
 }
@@ -36,15 +35,17 @@ type selection struct {
 // identity every result document and the on-disk record are built from.
 // A resolve that installs nothing passes an empty prefix.
 func (s *selection) record(prefix string) toolchain.InstallRecord {
+	return manifestRecord(s.manifest, prefix, s.artifact.Manifest.SHA256)
+}
+
+func manifestRecord(m *toolchain.Manifest, prefix, digest string) toolchain.InstallRecord {
 	return toolchain.InstallRecord{
-		Channel: s.channel, Version: s.release.Version, Release: s.release.Release,
-		Target: s.artifact.Target, Prefix: prefix,
-		ManifestSHA256: s.artifact.Manifest.SHA256, ArtifactSHA256: s.artifact.Artifact.SHA256,
-		CPUISA:             s.manifest.RuntimeRequirements.CPUISA,
-		DriverRequirements: s.manifest.DriverRequirements.ExternalComponents,
-		ArchiveSHA256:      s.manifest.Source.Archive.SHA256,
-		PatchsetSHA256:     s.manifest.Source.PatchsetSHA256,
-		Driver:             s.manifest.Driver, Optimization: s.manifest.Optimization,
+		Channel: m.Release.Channel, Version: m.Release.Version, Release: m.Release.Release,
+		Target: m.RuntimeRequirements.Triple, Prefix: prefix,
+		ManifestSHA256: digest, ArtifactSHA256: m.Artifact.SHA256,
+		CPUISA:             m.RuntimeRequirements.CPUISA,
+		DriverRequirements: m.DriverRequirements.ExternalComponents,
+		Driver:             m.Driver,
 	}
 }
 
@@ -94,7 +95,7 @@ func resolveSelector(selector, explicitTarget string) (*selection, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &selection{channel: channelName, exact: exact, release: selected, artifact: artifact, manifest: manifest, base: base}, nil
+	return &selection{channel: channelName, exact: exact, artifact: artifact, manifest: manifest, base: base}, nil
 }
 
 func selectArtifact(client *toolchain.Client, base string, release *toolchain.Release, explicit string) (*toolchain.Artifact, *toolchain.Manifest, error) {

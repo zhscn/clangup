@@ -3,7 +3,6 @@ set -euo pipefail
 
 stage=$1
 repo=$PWD
-channel=channels/gcc/16.2.0
 root=$(realpath "${RUNNER_TEMP:?}")/clangup-gcc-pgo
 tar=tar
 if [[ $RUNNER_OS == macOS ]]; then
@@ -19,8 +18,7 @@ if [[ $stage == profile ]]; then
         exit 2
     fi
     mkdir -p "$root/seed"
-    go run ./cmd/channel-plan "$channel/release-pgo.yaml" "$root/plan.json"
-    curl -fsSL --retry 3 "$(jq -er '.source.url' "$root/plan.json")" -o "$root/gcc.tar.xz"
+    python3 channels/build/release.py gcc-pgo --download "$root/gcc.tar.xz"
     curl -fsSL --retry 3 "$DOWNLOAD_ROOT/releases/gcc/$SEED_RELEASE/release.json" -o "$root/seed-release.json"
     key=$(jq -er --arg target "$TARGET" '.artifacts[] | select(.target == $target) | .artifact.key' "$root/seed-release.json")
     sha=$(jq -er --arg target "$TARGET" '.artifacts[] | select(.target == $target) | .artifact.sha256' "$root/seed-release.json")
@@ -52,8 +50,7 @@ DOCKERFILE
         -e HOME=/pgo/home -e CLANGUP_BUILD_COMMIT -e CLANGUP_BUILD_ENVIRONMENT_IDENTITY \
         -e CLANGUP_BOOTSTRAP_IDENTITY -e CLANGUP_BOOTSTRAP_PREFIX=/pgo/seed \
         "$image" python3 /workspace/channels/build/run.py \
-        --plan /pgo/plan.json --source /pgo/gcc.tar.xz --target "$TARGET" \
-        --channel-root "/workspace/$channel" --config-dir "/workspace/$channel/build" \
+        --channel gcc-pgo --source /pgo/gcc.tar.xz --target "$TARGET" \
         --work /pgo/work --output /out --jobs "$(nproc)" --source-date-epoch "$epoch" --gcc-stage "$stage"
 else
     export CLANGUP_BOOTSTRAP_PREFIX="$root/seed"
@@ -62,8 +59,8 @@ else
         { xcodebuild -version; xcrun --show-sdk-path; sw_vers; brew list --versions make gmp mpfr libmpc; } |
             shasum -a 256 | cut -d' ' -f1
     )
-    python3 channels/build/run.py --plan "$root/plan.json" --source "$root/gcc.tar.xz" \
-        --target "$TARGET" --channel-root "$channel" --config-dir "$channel/build" \
+    python3 channels/build/run.py --channel gcc-pgo --source "$root/gcc.tar.xz" \
+        --target "$TARGET" \
         --work "$root/work" --output out/stage --jobs "$(sysctl -n hw.ncpu)" \
         --source-date-epoch "$epoch" --gcc-stage "$stage"
 fi
@@ -73,7 +70,7 @@ if [[ $stage != feedback ]]; then
     # Preserve subsecond mtimes and links so make can reuse the previous stages.
     "$tar" --format=pax --pax-option=delete=atime,delete=ctime \
         --use-compress-program='zstd -T0 -3' -cf out/stage/checkpoint.tar.zst \
-        -C "$root" plan.json seed-identity seed work
+        -C "$root" seed-identity seed work
     exit 0
 fi
 
@@ -82,9 +79,9 @@ mkdir -p "$root/relocated"
 if [[ $RUNNER_OS == Linux ]]; then
     docker run --rm --network none --user "$(id -u):$(id -g)" \
         -v "$root/relocated:/toolchain:ro" -v "$root:/pgo" \
-        -v "$repo/$channel/build:/verify:ro" \
+        -v "$repo/channels/gcc:/verify:ro" \
         "$image" bash /verify/verify-linux.sh /toolchain /pgo/standalone
     docker run --rm --network none -v "$root/standalone:/app:ro" "$VERIFY_IMAGE" /app
 else
-    bash "$channel/build/verify-macos.sh" "$root/relocated" "$root/standalone"
+    bash "channels/gcc/verify-macos.sh" "$root/relocated" "$root/standalone"
 fi

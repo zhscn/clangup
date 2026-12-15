@@ -1,0 +1,14 @@
+{
+  "llvm": {
+    "version": "23.1.7",
+    "sha256": "dad1251bcc0b96000c6dc68097b571b7de9794cb77c30c0adbd35d297de6923c",
+    "releases": {"default": 1, "libcxx": 1},
+    "patches": {"linux": ["0001-clang-linux-libcxx-manifest.patch"]}
+  },
+  "gcc": {
+    "version": "16.2.0",
+    "sha256": "e6738e29597f733270731aa90600f37ffdc045079dfc27ec7e8192cc81085c3e",
+    "releases": {"gcc": 1, "gcc-pgo": 1},
+    "patches": {"macos": ["gcc-16.2.0-darwin.patch"]}
+  }
+}

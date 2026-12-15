@@ -1,10 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-mkdir -p .cache/sources
-plan=out/plan/channel-plan.json
-curl -fsSL --retry 3 -o .cache/sources/llvm-project.tar.xz "$(jq -er '.source.url' "$plan")"
-printf '%s  %s\n' "$(jq -er '.source.sha256' "$plan")" .cache/sources/llvm-project.tar.xz | shasum -a 256 -c -
+python3 channels/build/release.py libcxx --download .cache/sources/llvm-project.tar.xz
 if [[ $RUNNER_OS == macOS ]]; then
   exit 0
 fi

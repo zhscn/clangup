@@ -1,14 +1,8 @@
 # Building the default Clang channel
 
-Run **default channel** on `main` to build and publish all three targets in
-[`release.yaml`](../release.yaml). The workflow locks the source and patches
-once, then compares the release identity and target list with that plan
-before publishing.
-
-When the release bucket is empty, publish `default` first to initialize
-the index. The Linux `libcxx` build uses that release as its compiler.
-Once `libcxx` is available, GCC and Ninja can build independently.
-The `gcc-pgo` build uses a published `gcc` release.
+Run **default channel** on `main` to build and publish both Linux targets
+and Apple Silicon. See the [release guide](../README.md) for source pins
+and the bootstrap order.
 
 Linux builds use the Clang 22.1.8 seed image. Clang itself links static
 libc++, while the installed driver selects the host libstdc++, linker and
@@ -17,7 +11,7 @@ AArch64 compiler targets Armv8-A.
 
 For projects that select `-stdlib=libc++`, the package includes static
 libc++ and libc++abi, module sources and the matching manifest. The
-[Linux driver patch](../../../../docs/linux-libcxx-module-manifest.md)
+[Linux driver patch](../../docs/linux-libcxx-module-manifest.md)
 keeps manifest lookup consistent with library lookup when the host also
 provides libc++. The release checks exercise the default driver first,
 then build with the bundled library on both Linux targets.

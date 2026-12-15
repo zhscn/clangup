@@ -57,8 +57,8 @@ jobs:
         with:
           pattern: gcc-pgo-feedback-*
           path: out/targets
-      - name: Assemble release
-        run: python3 channels/build/assemble.py --targets out/targets --output out/release
+      - name: Verify and assemble release
+        run: python3 channels/build/assemble.py --channel gcc-pgo --targets out/targets --output out/release
       - name: Publish release
         env:
           UPLOAD_ENDPOINT: ${{ vars.CLANGUP_UPLOAD_ENDPOINT }}

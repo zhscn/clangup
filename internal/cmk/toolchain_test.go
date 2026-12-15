@@ -45,7 +45,7 @@ func TestResolveToolchainUsesClangupInProcess(t *testing.T) {
 		Prefix:         prefix,
 		ManifestSHA256: strings.Repeat("a", 64),
 		ArtifactSHA256: strings.Repeat("b", 64),
-		Driver:         map[string]any{"cxx_stdlib": map[string]any{"name": "libc++"}},
+		Driver:         toolchain.Driver{CXXStdlib: toolchain.CXXStdlib{Name: "libc++"}},
 	}); err != nil {
 		t.Fatal(err)
 	}

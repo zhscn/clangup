@@ -85,15 +85,7 @@ func installDirect(file, location, prefix, explicitTarget string, force bool) (*
 	if err := toolchain.InstallArchive(archive, prefix, force, channel); err != nil {
 		return nil, err
 	}
-	record := toolchain.InstallRecord{
-		Channel: channel, Version: manifest.Release.Version, Release: manifest.Release.Release,
-		Target: manifest.RuntimeRequirements.Triple, Prefix: prefix,
-		ManifestSHA256: hex.EncodeToString(manifestDigest[:]), ArtifactSHA256: object.SHA256,
-		CPUISA:             manifest.RuntimeRequirements.CPUISA,
-		DriverRequirements: manifest.DriverRequirements.ExternalComponents,
-		ArchiveSHA256:      manifest.Source.Archive.SHA256, PatchsetSHA256: manifest.Source.PatchsetSHA256,
-		Driver: manifest.Driver, Optimization: manifest.Optimization,
-	}
+	record := manifestRecord(&manifest, prefix, hex.EncodeToString(manifestDigest[:]))
 	if err := toolchain.RecordInstall(record); err != nil {
 		_ = os.RemoveAll(prefix)
 		return nil, err

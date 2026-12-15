@@ -8,10 +8,11 @@ stages run again with Xcode 27.2 so the same compiler produces and consumes
 the profiles.
 
 The workflow accepts packages from a completed **libcxx channel** run
-dispatched on `main`. It checks the channel plan, Linux build inputs, source
-and patch identities, and package hashes before starting the macOS build.
-The imported manifests retain the original build commit. The publish job
-checks the release identity and target list against the plan before upload.
+dispatched on `main`. Before rebuilding macOS, the workflow compares the
+Linux build scripts, checks the source and patch hashes against the
+[current release inputs](../README.md), and verifies each archive and
+manifest. The CI build records retain the original commit for each
+imported package.
 
 ## Profile-guided optimization
 
@@ -20,7 +21,7 @@ jobs use it to compile Clang and LLD on Linux or Clang on macOS. Each job
 merges its raw profiles into a single `clang.profdata`. The final build
 combines both profiles and uses them to optimize the distribution.
 
-Linux builds use the published `default@23.1.7-1` toolchain and the clangup
+Linux builds use the published `default` toolchain and the clangup
 builder image. Both Linux targets use ThinLTO. macOS builds use Apple Clang
 and the SDK tools supplied by Xcode. The macOS and Linux AArch64 jobs produce
 their target packages during the final build.

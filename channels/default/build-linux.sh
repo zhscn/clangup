@@ -8,8 +8,6 @@ script_dir="$(CDPATH= cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 : "${CLANGUP_PREFIX:?}"
 : "${CLANGUP_TARGET_TRIPLE:?}"
 : "${CLANGUP_ARCH:?}"
-: "${CLANGUP_PROJECTS:?}"
-: "${CLANGUP_RUNTIMES:?}"
 : "${CLANGUP_JOBS:?}"
 : "${CLANGUP_LINK_JOBS:?}"
 
@@ -31,7 +29,7 @@ cmake_args=(
   cmake -G Ninja
   -S "${CLANGUP_SOURCE}/llvm"
   -B "${CLANGUP_BUILD}"
-  -C "${script_dir}/common.cmake"
+  -C "${script_dir}/../build/llvm.cmake"
   -C "${script_dir}/linux.cmake"
 )
 printf '%s\n' "${cmake_args[@]}" > "$(dirname -- "${CLANGUP_BUILD}")/cmake-arguments.txt"

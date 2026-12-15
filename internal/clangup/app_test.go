@@ -41,7 +41,7 @@ func TestInstalledExactResolvesImportedChannel(t *testing.T) {
 		Channel: "libcxx", Version: "23.1.0", Release: 1,
 		Target: "x86_64-unknown-linux-gnu", Prefix: prefix,
 		ManifestSHA256: "manifest", ArtifactSHA256: "artifact",
-		Driver: map[string]any{"cxx_stdlib": map[string]any{"name": "libc++"}},
+		Driver: toolchain.Driver{CXXStdlib: toolchain.CXXStdlib{Name: "libc++"}},
 	}
 	if err := toolchain.RecordInstall(record); err != nil {
 		t.Fatal(err)
@@ -51,7 +51,7 @@ func TestInstalledExactResolvesImportedChannel(t *testing.T) {
 		t.Fatalf("installed = %#v, %v", installed, err)
 	}
 	result := resolveResultFor("libcxx@23.1.0-1", installed)
-	if result.Channel != "libcxx" || result.Driver["cxx_stdlib"] == nil {
+	if result.Channel != "libcxx" || result.Driver.CXXStdlib.Name != "libc++" {
 		t.Fatalf("result = %#v", result)
 	}
 }

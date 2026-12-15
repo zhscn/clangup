@@ -11,24 +11,21 @@ import (
 // consumer interface and the text output are rendered from.
 
 type ResolveResult struct {
-	Schema             string         `json:"schema"`
-	Selector           string         `json:"selector"`
-	Channel            string         `json:"channel"`
-	Version            string         `json:"version"`
-	Release            int            `json:"release"`
-	Target             string         `json:"target"`
-	ManifestSHA256     string         `json:"manifest_sha256"`
-	ArtifactSHA256     string         `json:"artifact_sha256"`
-	DriverRequirements []string       `json:"driver_requirements"`
-	ArchiveSHA256      string         `json:"archive_sha256"`
-	PatchsetSHA256     string         `json:"patchset_sha256"`
-	Driver             map[string]any `json:"driver"`
-	Optimization       map[string]any `json:"optimization,omitempty"`
-	Install            *InstallResult `json:"install,omitempty"`
+	Schema             string           `json:"schema"`
+	Selector           string           `json:"selector"`
+	Channel            string           `json:"channel"`
+	Version            string           `json:"version"`
+	Release            int              `json:"release"`
+	Target             string           `json:"target"`
+	ManifestSHA256     string           `json:"manifest_sha256"`
+	ArtifactSHA256     string           `json:"artifact_sha256"`
+	DriverRequirements []string         `json:"driver_requirements"`
+	Driver             toolchain.Driver `json:"driver"`
+	Install            *InstallResult   `json:"install,omitempty"`
 }
 
 func (r *ResolveResult) CXXStdlib() string {
-	return driverValue(r.Driver, "cxx_stdlib", "name")
+	return r.Driver.CXXStdlib.Name
 }
 
 type InstallResult struct {
@@ -46,7 +43,7 @@ type InstallResult struct {
 	ToolchainFile      string            `json:"toolchain_file,omitempty"`
 	StdlibModulesJSON  string            `json:"stdlib_modules_json,omitempty"`
 	Tools              map[string]string `json:"tools,omitempty"`
-	Driver             map[string]any    `json:"driver"`
+	Driver             toolchain.Driver  `json:"driver"`
 }
 
 // SyncIndex refreshes the cached channel index from the configured index URL.
@@ -98,8 +95,7 @@ func resolveResultFor(selector string, record *toolchain.InstallRecord) *Resolve
 		Schema: "clangup.resolve/v1", Selector: selector,
 		Channel: record.Channel, Version: record.Version, Release: record.Release, Target: record.Target,
 		ManifestSHA256: record.ManifestSHA256, ArtifactSHA256: record.ArtifactSHA256,
-		DriverRequirements: record.DriverRequirements, ArchiveSHA256: record.ArchiveSHA256,
-		PatchsetSHA256: record.PatchsetSHA256, Driver: record.Driver, Optimization: record.Optimization,
+		DriverRequirements: record.DriverRequirements, Driver: record.Driver,
 	}
 }
 
@@ -172,7 +168,7 @@ func installationResult(record *toolchain.InstallRecord) *InstallResult {
 	if path := filepath.Join(record.Prefix, "toolchain.cmake"); fileExists(path) {
 		result.ToolchainFile = path
 	}
-	if driverValue(record.Driver, "cxx_stdlib", "name") == "libc++" {
+	if record.Driver.CXXStdlib.Name == "libc++" {
 		if path := filepath.Join(record.Prefix, "lib", "libc++.modules.json"); fileExists(path) {
 			result.StdlibModulesJSON = path
 		}

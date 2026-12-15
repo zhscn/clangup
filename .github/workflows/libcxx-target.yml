@@ -3,9 +3,6 @@ name: libcxx target
 on:
   workflow_call:
     inputs:
-      channel_root:
-        type: string
-        required: true
       target:
         type: string
         required: true
@@ -18,7 +15,6 @@ permissions:
   packages: read
 
 env:
-  CHANNEL_ROOT: ${{ inputs.channel_root }}
   TARGET: ${{ inputs.target }}
   DOWNLOAD_ROOT: https://dl.clangup.dev
   BUILDER_IMAGE: ghcr.io/zhscn/clangup-builder:1

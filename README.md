@@ -172,5 +172,6 @@ source <(cmk completion zsh)
 - **[Usage Guide](docs/usage.md)** — Choose a toolchain, configure sanitizers and C++ modules, build dependencies, and set up your editor.
 - **[Dependency recipes](docs/dependency-recipes.md)** — Choose a CMake interface for an installed package, a static archive, or a build tree, and share prerequisites between recipes.
 - **[Reference Manual](docs/reference.md)** — Complete `cmk.yaml` specification, CMake injection & staleness rules, recipe environment contract, `cmk.lock` semantics, CLI flags, consumer JSON protocol, and environment variables.
+- **[Building toolchains](channels/README.md)** — Select source versions and patches, bootstrap the channels, and assemble a release.
 - **[Linux libc++ module manifest](docs/linux-libcxx-module-manifest.md)** — How clangup keeps the module manifest paired with its static libc++ and how to verify the local Clang patch.
 - **[CLion Integration](integrations/clion-cmk/README.md)** — JetBrains CLion plugin that delegates CMake profile configuration to `cmk` while keeping CLion's native project model and debugger.

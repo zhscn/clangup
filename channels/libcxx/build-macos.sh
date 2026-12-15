@@ -7,8 +7,6 @@ script_dir="$(CDPATH= cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 : "${CLANGUP_BUILD:?}"
 : "${CLANGUP_PREFIX:?}"
 : "${CLANGUP_TARGET_TRIPLE:?}"
-: "${CLANGUP_PROJECTS:?}"
-: "${CLANGUP_RUNTIMES:?}"
 : "${CLANGUP_JOBS:?}"
 : "${CLANGUP_MIN_MACOS_VERSION:?}"
 : "${CLANGUP_OPTIMIZATION_PGO:?}"
@@ -69,7 +67,7 @@ stage_instrumented() {
     cmake -G Ninja
     -S "${CLANGUP_SOURCE}/llvm"
     -B "${instrumented_build}"
-    -C "${script_dir}/common.cmake"
+    -C "${script_dir}/../build/llvm.cmake"
     -C "${script_dir}/macos.cmake"
     -C "${script_dir}/instrumented-macos.cmake"
   )
@@ -123,7 +121,7 @@ stage_final() {
     cmake -G Ninja
     -S "${CLANGUP_SOURCE}/llvm"
     -B "${CLANGUP_BUILD}"
-    -C "${script_dir}/common.cmake"
+    -C "${script_dir}/../build/llvm.cmake"
     -C "${script_dir}/macos.cmake"
     -C "${script_dir}/final-macos.cmake"
   )

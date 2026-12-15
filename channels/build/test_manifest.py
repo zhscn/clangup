@@ -1,103 +1,64 @@
 import argparse
-import importlib.util
-from pathlib import Path
 import subprocess
 import tempfile
 import unittest
+from pathlib import Path
 from unittest import mock
 
-
-MODULE_PATH = Path(__file__).with_name("run.py")
-SPEC = importlib.util.spec_from_file_location("channel_build_run", MODULE_PATH)
-RUN = importlib.util.module_from_spec(SPEC)
-assert SPEC.loader is not None
-SPEC.loader.exec_module(RUN)
+import release
+import run as RUN
 
 
 class ManifestTest(unittest.TestCase):
     def test_gcc_pgo_checkpoints_require_order_and_matching_inputs(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
-            channel = root / "channel"
-            scripts = channel / "build"
-            scripts.mkdir(parents=True)
-            (scripts / "build-linux.sh").touch()
-            plan = root / "plan.json"
-            plan.write_text("{}")
             args = argparse.Namespace(
+                channel="gcc-pgo",
                 gcc_stage="profile",
                 work=root / "work",
-                plan=plan,
                 source=root / "gcc.tar.xz",
-                channel_root=channel,
                 jobs=2,
             )
-            lock = {"source": {"sha256": "a" * 64, "patchset_sha256": "b" * 64}}
-            target = {"os": "linux", "triple": "x86_64-unknown-linux-gnu"}
+            spec = release.resolve("gcc-pgo", "x86_64-unknown-linux-gnu")
             tree = args.work / "source" / "gcc"
             profile_data = args.work / "build" / "profile.gcda"
 
             def prepare_source(*_):
                 tree.mkdir(parents=True)
-                return tree, RUN.source_identity(lock["source"])
+                return tree
 
             with (
                 mock.patch.object(RUN, "prepare_source", side_effect=prepare_source),
                 mock.patch.object(RUN, "run") as run,
-                mock.patch.object(RUN, "package_gcc") as package,
+                mock.patch.object(RUN, "package_target") as package,
             ):
-                RUN.build_gcc(args, lock, target)
+                RUN.build_gcc(args, spec)
                 self.assertEqual(run.call_args.args[0][-1], "profile")
                 args.gcc_stage = "feedback"
                 with self.assertRaisesRegex(SystemExit, "matching train checkpoint"):
-                    RUN.build_gcc(args, lock, target)
+                    RUN.build_gcc(args, spec)
 
                 args.gcc_stage = "train"
                 with self.assertRaisesRegex(SystemExit, "no profile data"):
-                    RUN.build_gcc(args, lock, target)
+                    RUN.build_gcc(args, spec)
                 profile_data.parent.mkdir()
                 profile_data.touch()
-                RUN.build_gcc(args, lock, target)
+                RUN.build_gcc(args, spec)
                 self.assertEqual(run.call_args.args[0][-1], "train")
 
                 args.gcc_stage = "feedback"
-                with mock.patch.dict("os.environ", CLANGUP_BOOTSTRAP_IDENTITY="different"):
-                    with self.assertRaisesRegex(SystemExit, "matching train checkpoint"):
-                        RUN.build_gcc(args, lock, target)
-                RUN.build_gcc(args, lock, target)
-                self.assertEqual(run.call_args.args[0][-1], "feedback")
+                with mock.patch.dict(
+                    "os.environ", CLANGUP_BOOTSTRAP_IDENTITY="different"
+                ):
+                    with self.assertRaisesRegex(
+                        SystemExit, "matching train checkpoint"
+                    ):
+                        RUN.build_gcc(args, spec)
+                RUN.build_gcc(args, spec)
+                self.assertEqual(run.call_args_list[-2].args[0][-1], "feedback")
+                self.assertTrue(run.call_args.args[0][1].endswith("verify-linux.sh"))
                 package.assert_called_once()
-
-    def test_source_identity_has_no_repository_object_reference(self):
-        with tempfile.TemporaryDirectory() as directory:
-            artifact = Path(directory) / "toolchain.tar.zst"
-            artifact.write_bytes(b"artifact")
-            plan = {
-                "release": {"channel": "default", "version": "23.1.0", "release": 1},
-                "source": {
-                    "url": "https://example.com/llvm.tar.xz",
-                    "sha256": "a" * 64,
-                    "patchset_sha256": "b" * 64,
-                    "patches": [{"path": "patches/fix.patch", "sha256": "c" * 64, "strip": 1}],
-                },
-            }
-            target = {
-                "os": "linux",
-                "arch": "x86_64",
-                "triple": "x86_64-unknown-linux-gnu",
-                "driver_requirements": [],
-                "driver": {
-                    "libc": "system",
-                    "cxx_stdlib": "system",
-                    "cxx_stdlib_linkage": "system",
-                    "linker": "system",
-                    "rtlib": "system",
-                    "unwindlib": "system",
-                },
-            }
-            manifest = RUN.make_manifest(plan, target, artifact, {})
-            self.assertNotIn("target", manifest["source"]["archive"])
-            self.assertNotIn("target", manifest["source"]["patches"][0])
 
     def test_bolt_validation_returns_only_recorded_inputs(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -129,7 +90,9 @@ class ManifestTest(unittest.TestCase):
             (prefix / "bin" / "llvm-objcopy").touch()
             sections = "  [ 1] .rela.text RELA 0000000000000000\n"
             with (
-                mock.patch.object(RUN.subprocess, "check_output", return_value=sections),
+                mock.patch.object(
+                    RUN.subprocess, "check_output", return_value=sections
+                ),
                 mock.patch.object(RUN, "run") as run,
             ):
                 RUN.drop_bolt_relocations(prefix, [recorded], build)
@@ -144,21 +107,10 @@ class ManifestTest(unittest.TestCase):
             (prefix / "bin" / "clang-scan-deps").write_text("", encoding="utf-8")
             (prefix / "lib" / "libc++.modules.json").write_text("{}", encoding="utf-8")
 
-            RUN.write_integration_files(
-                prefix,
-                {"os": "linux", "driver": {"cxx_stdlib": "libc++"}},
-            )
-            libcxx_tc = (prefix / "toolchain.cmake").read_text(encoding="utf-8")
-            self.assertIn("CMAKE_CXX_COMPILER_CLANG_SCAN_DEPS", libcxx_tc)
-            self.assertNotIn("CMAKE_CXX_STDLIB_MODULES_JSON", libcxx_tc)
-
-            RUN.write_integration_files(
-                prefix,
-                {"os": "linux", "driver": {"cxx_stdlib": "system"}},
-            )
-            system_tc = (prefix / "toolchain.cmake").read_text(encoding="utf-8")
-            self.assertIn("CMAKE_CXX_COMPILER_CLANG_SCAN_DEPS", system_tc)
-            self.assertNotIn("CMAKE_CXX_STDLIB_MODULES_JSON", system_tc)
+            RUN.write_integration_files(prefix, "linux")
+            toolchain = (prefix / "toolchain.cmake").read_text(encoding="utf-8")
+            self.assertIn("CMAKE_CXX_COMPILER_CLANG_SCAN_DEPS", toolchain)
+            self.assertNotIn("CMAKE_CXX_STDLIB_MODULES_JSON", toolchain)
 
     def test_toolchain_cmake_respects_module_path_overrides(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -168,9 +120,7 @@ class ManifestTest(unittest.TestCase):
             for path in (scanner, manifest):
                 path.parent.mkdir()
                 path.touch()
-            RUN.write_integration_files(
-                prefix, {"os": "linux", "driver": {"cxx_stdlib": "libc++"}}
-            )
+            RUN.write_integration_files(prefix, "linux")
             probe = prefix / "probe.cmake"
             probe.write_text(
                 'include("${CMAKE_CURRENT_LIST_DIR}/toolchain.cmake")\n'

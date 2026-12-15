@@ -16,14 +16,12 @@ commit=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$REUSE_RUN_ID" |
 }
 
 git fetch --no-tags --depth=1 origin "$commit"
-git diff --exit-code "$commit" HEAD -- "$CHANNEL_ROOT" ':(exclude)**/*.md' \
-  channels/build/run.py 'channels/build/verify-*.sh' docker/scripts/fix-el-repos.sh \
+git diff --exit-code "$commit" HEAD -- channels/libcxx ':(exclude)**/*.md' \
+  channels/build/run.py channels/build/release.py channels/build/llvm.cmake 'channels/build/verify-*.sh' docker/scripts/fix-el-repos.sh \
   .github/scripts/{prepare-libcxx-build,libcxx-stage,verify-cmake-modules}.sh \
   .github/actions/libcxx-stage .github/workflows/libcxx-target.yml docker/clangup-pgo-builder
 
-gh run download "$REUSE_RUN_ID" --name libcxx-plan --dir out/previous-plan
-cmp out/plan/channel-plan.json out/previous-plan/channel-plan.json
 for target in aarch64-unknown-linux-gnu x86_64-unknown-linux-gnu; do
   gh run download "$REUSE_RUN_ID" --name "libcxx-target-$target" --dir "out/linux/$target"
 done
-python3 channels/build/verify_reuse.py out/plan/channel-plan.json out/linux "$commit"
+python3 channels/build/verify_reuse.py out/linux "$commit"

@@ -6,9 +6,8 @@ mkdir -p "$root/home" out/stage
 export CLANGUP_BUILD_COMMIT=$GITHUB_SHA
 
 args=(
-  --plan out/plan/channel-plan.json --target "$TARGET"
+  --channel libcxx --target "$TARGET"
   --source .cache/sources/llvm-project.tar.xz
-  --channel-root "$CHANNEL_ROOT" --config-dir "$CHANNEL_ROOT/build"
   --source-date-epoch "$(git log -1 --format=%ct)"
 )
 case "$STAGE" in

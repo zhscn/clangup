@@ -70,25 +70,22 @@ jobs:
 
       - name: Check build scripts
         run: |
-          python3 -m py_compile \
-            channels/build/run.py \
-            channels/build/assemble.py \
-            channels/build/publish.py
+          python3 -m py_compile channels/build/*.py
           python3 -m unittest discover -s channels/build -p 'test_*.py'
-          python3 -m unittest discover -s channels/default/23.1.7/build -p 'test_*.py'
-          python3 -m unittest discover -s channels/libcxx/23.1.7/build -p 'test_*.py'
+          python3 -m unittest discover -s channels/default -p 'test_*.py'
+          python3 -m unittest discover -s channels/libcxx -p 'test_*.py'
           for script in \
             .github/scripts/verify-cmake-modules.sh \
             channels/build/verify-*.sh \
-            channels/default/23.1.7/build/build-linux.sh \
-            channels/default/23.1.7/build/build-macos.sh \
-            channels/libcxx/23.1.7/build/build-linux.sh \
-            channels/libcxx/23.1.7/build/build-macos.sh \
-            channels/gcc/16.2.0/build/build-linux.sh \
-            channels/gcc/16.2.0/build/verify-linux.sh \
-            channels/gcc/16.2.0/build/build-macos.sh \
-            channels/gcc/16.2.0/build/verify-macos.sh \
-            channels/gcc/16.2.0/build/bootstrap.sh \
+            channels/default/build-linux.sh \
+            channels/default/build-macos.sh \
+            channels/libcxx/build-linux.sh \
+            channels/libcxx/build-macos.sh \
+            channels/gcc/build-linux.sh \
+            channels/gcc/verify-linux.sh \
+            channels/gcc/build-macos.sh \
+            channels/gcc/verify-macos.sh \
+            channels/gcc/bootstrap.sh \
             .github/scripts/gcc-pgo-stage.sh \
             .github/scripts/prepare-libcxx-build.sh \
             .github/scripts/libcxx-reuse.sh \

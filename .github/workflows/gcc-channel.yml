@@ -8,7 +8,6 @@ concurrency:
   cancel-in-progress: false
 
 env:
-  CHANNEL_ROOT: channels/gcc/16.2.0
   BUILDER_IMAGE: ghcr.io/zhscn/clangup-builder:1
   DOWNLOAD_ROOT: https://dl.clangup.dev
   BOOTSTRAP_EXACT: libcxx/23.1.7-1
@@ -36,9 +35,6 @@ jobs:
       packages: read
     steps:
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
-      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6
-        with:
-          go-version-file: go.mod
       - uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3
         with:
           registry: ghcr.io
@@ -47,9 +43,7 @@ jobs:
       - name: Resolve source and Clang seed
         run: |
           mkdir -p inputs/seed
-          go run ./cmd/channel-plan "$CHANNEL_ROOT/release.yaml" inputs/plan.json
-          curl -fsSL --retry 3 "$(jq -er '.source.url' inputs/plan.json)" -o inputs/gcc.tar.xz
-          printf '%s  %s\n' "$(jq -er '.source.sha256' inputs/plan.json)" inputs/gcc.tar.xz | sha256sum -c -
+          python3 channels/build/release.py gcc --download inputs/gcc.tar.xz
 
           curl -fsSL --retry 3 "$DOWNLOAD_ROOT/releases/$BOOTSTRAP_EXACT/release.json" -o inputs/seed-release.json
           seed=$(jq -ec --arg target "$TARGET" '.artifacts[] | select(.target == $target) | .artifact' inputs/seed-release.json)
@@ -76,9 +70,9 @@ jobs:
             -e CLANGUP_BUILD_ENVIRONMENT_IDENTITY -e CLANGUP_BOOTSTRAP_IDENTITY \
             -e CLANGUP_BOOTSTRAP_PREFIX=/workspace/inputs/seed \
             clangup-gcc-builder:local python3 /workspace/channels/build/run.py \
-              --plan /workspace/inputs/plan.json --source /workspace/inputs/gcc.tar.xz \
-              --target "$TARGET" --channel-root "/workspace/$CHANNEL_ROOT" \
-              --config-dir "/workspace/$CHANNEL_ROOT/build" --work /build/work --output /out \
+              --channel gcc --source /workspace/inputs/gcc.tar.xz \
+              --target "$TARGET" \
+              --work /build/work --output /out \
               --jobs "$(nproc)" --source-date-epoch "$(git log -1 --format=%ct)"
       - name: Verify relocated toolchain and standalone executable
         run: |
@@ -86,7 +80,7 @@ jobs:
           tar --use-compress-program=unzstd -xf out/target/toolchain.tar.zst -C work/relocated
           docker run --rm --network none --user "$(id -u):$(id -g)" \
             -v "$PWD/work/relocated:/toolchain:ro" -v "$PWD/work:/build" \
-            -v "$PWD/$CHANNEL_ROOT/build:/verify:ro" \
+            -v "$PWD/channels/gcc:/verify:ro" \
             clangup-gcc-builder:local bash /verify/verify-linux.sh /toolchain /build/standalone
           docker run --rm --network none -v "$PWD/work/standalone:/app:ro" "$VERIFY_IMAGE" /app
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
@@ -104,16 +98,11 @@ jobs:
       contents: read
     steps:
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
-      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6
-        with:
-          go-version-file: go.mod
       - run: brew install make gmp mpfr libmpc zstd gnu-tar
       - name: Resolve source
         run: |
           mkdir -p inputs out/target
-          go run ./cmd/channel-plan "$CHANNEL_ROOT/release.yaml" inputs/plan.json
-          curl -fsSL --retry 3 "$(jq -er '.source.url' inputs/plan.json)" -o inputs/gcc.tar.xz
-          printf '%s  %s\n' "$(jq -er '.source.sha256' inputs/plan.json)" inputs/gcc.tar.xz | shasum -a 256 -c -
+          python3 channels/build/release.py gcc --download inputs/gcc.tar.xz
       - name: Bootstrap GCC
         run: |
           clang=$(xcrun --find clang)
@@ -121,15 +110,15 @@ jobs:
           export CLANGUP_BOOTSTRAP_IDENTITY="$("$clang" --version | head -n1)"
           export CLANGUP_BUILD_ENVIRONMENT_IDENTITY="$(xcodebuild -version | tr '\n' ' ')"
           export CLANGUP_BUILD_COMMIT="$GITHUB_SHA"
-          python3 channels/build/run.py --plan inputs/plan.json --source inputs/gcc.tar.xz \
-            --target arm64-apple-darwin --channel-root "$CHANNEL_ROOT" \
-            --config-dir "$CHANNEL_ROOT/build" --work work/build --output out/target \
+          python3 channels/build/run.py --channel gcc --source inputs/gcc.tar.xz \
+            --target arm64-apple-darwin \
+            --work work/build --output out/target \
             --jobs "$(sysctl -n hw.ncpu)" --source-date-epoch "$(git log -1 --format=%ct)"
       - name: Verify relocated toolchain
         run: |
           mkdir -p work/relocated
           gtar --use-compress-program=unzstd -xf out/target/toolchain.tar.zst -C work/relocated
-          bash "$CHANNEL_ROOT/build/verify-macos.sh" "$PWD/work/relocated" "$PWD/work/standalone"
+          bash "channels/gcc/verify-macos.sh" "$PWD/work/relocated" "$PWD/work/standalone"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: gcc-target-arm64-apple-darwin
@@ -150,8 +139,8 @@ jobs:
         with:
           pattern: gcc-target-*
           path: out/targets
-      - name: Assemble release
-        run: python3 channels/build/assemble.py --targets out/targets --output out/release
+      - name: Verify and assemble release
+        run: python3 channels/build/assemble.py --channel gcc --targets out/targets --output out/release
       - name: Publish release
         env:
           UPLOAD_ENDPOINT: ${{ vars.CLANGUP_UPLOAD_ENDPOINT }}

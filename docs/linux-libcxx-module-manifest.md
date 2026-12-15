@@ -29,7 +29,7 @@ The manifest lookup depends on which query the build uses.
 
 ## How the local patch selects a manifest
 
-For Linux targets using libc++, [the clangup patch](../channels/libcxx/23.1.7/patches/0001-clang-linux-libcxx-manifest.patch) checks the `-B` directories in command-line order. It selects the first directory that contains both a manifest and an eligible library. Either `libc++.a` or `libc++.so` qualifies by default. With `-static`, `-static-pie`, or `-static-libstdc++`, this check requires `libc++.a`.
+For Linux targets using libc++, [the clangup patch](../channels/patches/0001-clang-linux-libcxx-manifest.patch) checks the `-B` directories in command-line order. It selects the first directory that contains both a manifest and an eligible library. Either `libc++.a` or `libc++.so` qualifies by default. With `-static`, `-static-pie`, or `-static-libstdc++`, this check requires `libc++.a`.
 
 If no directory qualifies, Clang falls back to the upstream lookup. The `-nostdlib` option still yields `<NOT PRESENT>`. The patch leaves the link command unchanged and does not inspect extra search paths passed directly to the linker. If you use `-L` to select another libc++ installation, make sure the headers and manifest come from that installation too.
 
@@ -75,19 +75,20 @@ bash channels/build/verify-cmake-modules.sh "$prefix"
 
 ## Maintain the patch across LLVM upgrades
 
-Each channel version has its own build inputs. Linux targets reference `patches/linux.yaml` through the target's `patch_series` field in `release.yaml`. Keep the patch contents and SHA-256 digests in sync across both channels. macOS targets build from unpatched sources.
+Both Clang channels use the Linux patch list in
+[releases.json](../channels/releases.json). The build hashes the shared
+patch file and records its digest in the CI build record for each Linux
+target. macOS builds use unpatched LLVM sources.
 
-When upgrading LLVM, run the two-directory example with an unpatched compiler first. If the queries still disagree, check that the patch applies to the new sources. Update the digest in `patches/linux.yaml` if the patch changes, then generate the channel plan to validate it. Set `llvm_src` to the root of the matching LLVM release source tree and adjust `channel` for the version under review.
+When upgrading LLVM, run the two-directory example with an unpatched
+compiler first. If the queries still disagree, point `llvm_src` at the
+matching LLVM source tree and check the patch from the clangup repository
+root.
 
 ```bash
-channel=channels/libcxx/23.1.7
-patch="$PWD/$channel/patches/0001-clang-linux-libcxx-manifest.patch"
+patch="$PWD/channels/patches/0001-clang-linux-libcxx-manifest.patch"
 git -C "$llvm_src" apply --check "$patch"
-sha256sum "$patch"
-plan=$(mktemp)
-go run ./cmd/channel-plan "$channel/release.yaml" "$plan"
-cat "$plan"
-rm -- "$plan"
+python3 channels/build/release.py libcxx --target x86_64-unknown-linux-gnu
 ```
 
-Once an unpatched release passes the directory-order, static-linking, and installed-toolchain checks, remove the patch and its registration for that version. Verify `-print-file-name` independently before changing `-B`, since CMake uses that separate lookup.
+Once an unpatched release passes the directory-order, static-linking, and installed-toolchain checks, remove the patch and its entry in the Linux patch list. Verify `-print-file-name` independently before changing `-B`, since CMake uses that separate lookup.

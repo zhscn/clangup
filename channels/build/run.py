@@ -1,59 +1,40 @@
 #!/usr/bin/env python3
-"""Build one target from a resolved channel release plan."""
+"""Build one target from the channel settings in this checkout."""
 
 from __future__ import annotations
 
 import argparse
 import datetime as dt
 import hashlib
-import json
 import os
-from pathlib import Path
 import platform
 import re
 import shutil
 import stat
 import subprocess
+from pathlib import Path
 from typing import Any
 
+from release import (
+    CHANNELS,
+    ROOT,
+    TARGETS,
+    fail,
+    inputs_digest,
+    load_json,
+    make_manifest,
+    resolve,
+    script_dir,
+    sha256_file,
+    write_json,
+)
 
-def fail(message: str) -> None:
-    raise SystemExit(f"clangup channel build: {message}")
+STAGES = ("instrumented", "train", "merge", "final", "bolt-profile", "bolt")
 
 
 def run(arguments: list[str], *, env: dict[str, str] | None = None) -> None:
     print("+", " ".join(arguments), flush=True)
     subprocess.run(arguments, check=True, env=env)
-
-
-def load_json(path: Path) -> dict[str, Any]:
-    def reject_duplicates(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
-        result: dict[str, Any] = {}
-        for key, value in pairs:
-            if key in result:
-                fail(f"{path}: duplicate JSON key {key!r}")
-            result[key] = value
-        return result
-
-    with path.open("r", encoding="utf-8") as file:
-        value = json.load(file, object_pairs_hook=reject_duplicates)
-    if not isinstance(value, dict):
-        fail(f"{path}: expected a JSON object")
-    return value
-
-
-def canonical_json(value: Any) -> bytes:
-    return json.dumps(
-        value, sort_keys=True, separators=(",", ":"), ensure_ascii=False
-    ).encode()
-
-
-def sha256_file(path: Path) -> str:
-    digest = hashlib.sha256()
-    with path.open("rb") as file:
-        for chunk in iter(lambda: file.read(1024 * 1024), b""):
-            digest.update(chunk)
-    return digest.hexdigest()
 
 
 def sha256_directory(path: Path) -> str:
@@ -73,18 +54,6 @@ def sha256_directory(path: Path) -> str:
     return digest.hexdigest()
 
 
-def source_identity(source: dict[str, Any]) -> str:
-    digest = hashlib.sha256()
-    digest.update(source["sha256"].encode())
-    digest.update(b"\0")
-    digest.update(source["patchset_sha256"].encode())
-    return digest.hexdigest()
-
-
-def write_json(path: Path, value: Any) -> None:
-    path.write_bytes(canonical_json(value) + b"\n")
-
-
 def reset_directory(path: Path) -> None:
     path.mkdir(parents=True, exist_ok=True)
     for child in path.iterdir():
@@ -94,38 +63,7 @@ def reset_directory(path: Path) -> None:
             child.unlink()
 
 
-def select_target(lock: dict[str, Any], triple: str) -> dict[str, Any]:
-    if lock.get("schema") != "clangup.channel-plan/v1":
-        fail("unsupported channel plan schema")
-    release = lock.get("release", {})
-    if not release.get("channel"):
-        fail("channel plan has no release identity")
-    matches = [
-        target for target in lock.get("targets", []) if target.get("triple") == triple
-    ]
-    if len(matches) != 1:
-        fail(f"target triple {triple!r} occurs {len(matches)} times in locked spec")
-    return matches[0]
-
-
-def safe_channel_file(channel_root: Path, relative: str) -> Path:
-    candidate = Path(relative)
-    if candidate.is_absolute() or ".." in candidate.parts or "" in candidate.parts:
-        fail(f"unsafe channel path {relative!r}")
-    current = channel_root
-    for part in candidate.parts:
-        current = current / part
-        if current.is_symlink():
-            fail(f"channel path contains a symlink: {relative}")
-    if not current.is_file():
-        fail(f"channel file is missing: {relative}")
-    return current
-
-
-def prepare_source(
-    lock: dict[str, Any], archive: Path, channel_root: Path, work: Path
-) -> tuple[Path, str]:
-    source = lock["source"]
+def prepare_source(source: dict, archive: Path, work: Path) -> Path:
     actual = sha256_file(archive)
     if actual != source["sha256"]:
         fail(f"source sha256 mismatch: expected {source['sha256']}, got {actual}")
@@ -144,24 +82,18 @@ def prepare_source(
         run(["git", "-C", str(tree), "init", "-q"])
         run(["git", "-C", str(tree), "add", "-A"])
         for patch in patches:
-            path = safe_channel_file(channel_root, patch["path"])
-            digest = sha256_file(path)
-            if digest != patch["sha256"]:
-                fail(f"patch sha256 mismatch for {patch['path']}")
-            strip = str(patch["strip"])
-            run(["git", "-C", str(tree), "apply", "--check", f"-p{strip}", str(path)])
-            run(["git", "-C", str(tree), "apply", "--index", f"-p{strip}", str(path)])
-
-    return tree, source_identity(source)
+            path = ROOT / "patches" / patch["name"]
+            if sha256_file(path) != patch["sha256"]:
+                fail(f"patch changed during preparation: {path}")
+            run(["git", "-C", str(tree), "apply", "--index", "-p1", str(path)])
+    return tree
 
 
 def prepare_work(
-    lock: dict[str, Any],
+    spec: dict,
     archive: Path,
-    channel_root: Path,
     config_dir: Path,
     work: Path,
-    plan: Path,
     resume: bool,
     jobs: int,
     link_jobs: int,
@@ -169,10 +101,11 @@ def prepare_work(
     prefix_archive: Path | None,
     instrumented_prefix_archive: Path | None,
     bolt_profile_archives: list[Path],
-) -> tuple[Path, Path, str]:
+) -> tuple[Path, Path]:
     identity = {
         "schema": "clangup.build-input/v1",
-        "plan_sha256": sha256_file(plan),
+        "inputs_sha256": inputs_digest(spec),
+        "llvm_settings_sha256": sha256_file(ROOT / "build/llvm.cmake"),
         "source_archive_sha256": sha256_file(archive),
         "config_sha256": sha256_directory(config_dir),
         "runner_sha256": sha256_file(Path(__file__).resolve()),
@@ -206,13 +139,13 @@ def prepare_work(
             fail(f"resumable source tree is incomplete: {source_root}")
         prefix = work / "prefix"
         prefix.mkdir(exist_ok=True)
-        return children[0], prefix, source_identity(lock["source"])
+        return children[0], prefix
 
     shutil.rmtree(work, ignore_errors=True)
     work.mkdir(parents=True)
     prefix = work / "prefix"
     prefix.mkdir()
-    source, digest = prepare_source(lock, archive, channel_root, work)
+    source = prepare_source(spec["source"], archive, work)
     if profiles:
         for profile in profiles:
             if not profile.is_file() or not profile.stat().st_size:
@@ -223,11 +156,13 @@ def prepare_work(
         if len(profiles) == 1:
             shutil.copyfile(profiles[0], merged_profile)
         else:
-            profdata = Path(
-                os.environ.get(
-                    "CLANGUP_BOOTSTRAP_PREFIX", "/opt/clangup-bootstrap"
+            profdata = (
+                Path(
+                    os.environ.get("CLANGUP_BOOTSTRAP_PREFIX", "/opt/clangup-bootstrap")
                 )
-            ) / "bin" / "llvm-profdata"
+                / "bin"
+                / "llvm-profdata"
+            )
             if not profdata.is_file():
                 fail(f"PGO profile merge tool is missing: {profdata}")
             run(
@@ -257,10 +192,14 @@ def prepare_work(
         }
         for entry in entries:
             path = Path(entry)
-            if path.is_absolute() or ".." in path.parts or not (
-                entry == "prefix"
-                or entry.startswith("prefix/")
-                or entry in allowed_files
+            if (
+                path.is_absolute()
+                or ".." in path.parts
+                or not (
+                    entry == "prefix"
+                    or entry.startswith("prefix/")
+                    or entry in allowed_files
+                )
             ):
                 fail(f"final-prefix archive contains an unsafe entry: {entry!r}")
         run(
@@ -278,7 +217,9 @@ def prepare_work(
             fail("final-prefix archive does not contain a populated prefix")
     if instrumented_prefix_archive:
         if not instrumented_prefix_archive.is_file():
-            fail(f"instrumented-prefix archive is missing: {instrumented_prefix_archive}")
+            fail(
+                f"instrumented-prefix archive is missing: {instrumented_prefix_archive}"
+            )
         entries = subprocess.check_output(
             [
                 "tar",
@@ -290,14 +231,15 @@ def prepare_work(
         ).splitlines()
         for entry in entries:
             path = Path(entry)
-            if path.is_absolute() or ".." in path.parts or not (
-                entry == "instrumented-prefix"
-                or entry.startswith("instrumented-prefix/")
-            ):
-                fail(
-                    "instrumented-prefix archive contains an unsafe entry: "
-                    f"{entry!r}"
+            if (
+                path.is_absolute()
+                or ".." in path.parts
+                or not (
+                    entry == "instrumented-prefix"
+                    or entry.startswith("instrumented-prefix/")
                 )
+            ):
+                fail(f"instrumented-prefix archive contains an unsafe entry: {entry!r}")
         run(
             [
                 "tar",
@@ -326,8 +268,10 @@ def prepare_work(
         ).splitlines()
         for entry in entries:
             path = Path(entry)
-            if path.is_absolute() or ".." in path.parts or not (
-                entry == "bolt-profiles" or entry.startswith("bolt-profiles/")
+            if (
+                path.is_absolute()
+                or ".." in path.parts
+                or not (entry == "bolt-profiles" or entry.startswith("bolt-profiles/"))
             ):
                 fail(f"BOLT profile archive contains an unsafe entry: {entry!r}")
         run(
@@ -342,14 +286,14 @@ def prepare_work(
             ]
         )
     write_json(identity_path, identity)
-    return source, prefix, digest
+    return source, prefix
 
 
 def build_toolchain(
     source: Path,
     work: Path,
     prefix: Path,
-    target: dict[str, Any],
+    spec: dict,
     jobs: int,
     link_jobs: int,
     config_dir: Path,
@@ -357,8 +301,8 @@ def build_toolchain(
     stop_after: str,
     train_types: list[str],
 ) -> tuple[Path, list[str]]:
-    name = "build-linux.sh" if target["os"] == "linux" else "build-macos.sh"
-    script = config_dir / name
+    target = spec["runtime_requirements"]
+    script = config_dir / f"build-{target['os']}.sh"
     if not script.is_file():
         fail(f"channel build script is missing: {script}")
     env = os.environ.copy()
@@ -369,16 +313,12 @@ def build_toolchain(
             "CLANGUP_PREFIX": str(prefix),
             "CLANGUP_TARGET_TRIPLE": target["triple"],
             "CLANGUP_ARCH": target["arch"],
-            "CLANGUP_PROJECTS": ";".join(target["distribution"]["projects"]),
-            "CLANGUP_RUNTIMES": ";".join(target["distribution"]["runtimes"]),
             "CLANGUP_JOBS": str(jobs),
             "CLANGUP_LINK_JOBS": str(link_jobs),
             "CLANGUP_CPU_ISA": target.get("cpu_isa", ""),
-            "CLANGUP_OPTIMIZATION_PGO": "1"
-            if target.get("optimization", {}).get("pgo")
-            else "0",
+            "CLANGUP_OPTIMIZATION_PGO": "1" if spec["optimization"].get("pgo") else "0",
             "CLANGUP_OPTIMIZATION_BOLT": "1"
-            if target.get("optimization", {}).get("bolt")
+            if spec["optimization"].get("bolt")
             else "0",
             "CLANGUP_START_AT": start_at,
             "CLANGUP_STOP_AFTER": stop_after,
@@ -394,8 +334,8 @@ def build_toolchain(
     return work / "build", arguments_path.read_text(encoding="utf-8").splitlines()
 
 
-def load_optimization_record(work: Path, target: dict[str, Any]) -> dict[str, Any]:
-    expected = target.get("optimization", {"pgo": False, "bolt": False})
+def load_optimization_record(work: Path, spec: dict) -> dict[str, Any]:
+    expected = spec["optimization"]
     path = work / "optimization.json"
     if not path.is_file():
         if expected.get("pgo") or expected.get("bolt"):
@@ -407,7 +347,7 @@ def load_optimization_record(work: Path, target: dict[str, Any]) -> dict[str, An
     for name in ("pgo", "bolt"):
         actual = record.get(name, {}).get("enabled")
         if actual != bool(expected.get(name)):
-            fail(f"optimization record differs from channel plan for {name}")
+            fail(f"optimization record differs from channel settings for {name}")
     return record
 
 
@@ -418,7 +358,9 @@ def tool_from_prefix_or_build(prefix: Path, build: Path, name: str) -> Path:
     fail(f"required tool is missing from payload and build tree: {name}")
 
 
-def validate_bolt_outputs(prefix: Path, build: Path, record: dict[str, Any]) -> list[Path]:
+def validate_bolt_outputs(
+    prefix: Path, build: Path, record: dict[str, Any]
+) -> list[Path]:
     bolt = record.get("bolt", {})
     if not bolt.get("enabled"):
         return []
@@ -585,7 +527,7 @@ def strip_and_sign(prefix: Path, build: Path, target_os: str) -> None:
         run(["codesign", "--force", "--sign", "-", str(path)])
 
 
-def write_integration_files(prefix: Path, target: dict[str, Any]) -> None:
+def write_integration_files(prefix: Path, os_name: str) -> None:
     enable = """#!/usr/bin/env bash
 _clangup_prefix="$(CDPATH= cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 export PATH="${_clangup_prefix}/bin${PATH:+:${PATH}}"
@@ -593,7 +535,7 @@ export CC="${_clangup_prefix}/bin/clang"
 export CXX="${_clangup_prefix}/bin/clang++"
 unset _clangup_prefix
 """
-    if target["os"] == "linux":
+    if os_name == "linux":
         enable = enable.replace(
             "unset _clangup_prefix",
             'export AR="${_clangup_prefix}/bin/llvm-ar"\n'
@@ -611,7 +553,7 @@ unset _clangup_prefix
         'set(CMAKE_CXX_COMPILER "${CMAKE_CURRENT_LIST_DIR}/bin/clang++")',
         'set(CMAKE_ASM_COMPILER "${CMAKE_CURRENT_LIST_DIR}/bin/clang")',
     ]
-    if target["os"] == "linux":
+    if os_name == "linux":
         lines.extend(
             [
                 'set(CMAKE_AR "${CMAKE_CURRENT_LIST_DIR}/bin/llvm-ar")',
@@ -670,7 +612,7 @@ def smoke(prefix: Path, target: dict[str, Any], work: Path, channel: str) -> Non
     (work / "driver.txt").write_text(driver_dump, encoding="utf-8")
     if result.returncode != 0:
         fail("clang++ -### failed")
-    if target["os"] == "linux" and target["driver"]["cxx_stdlib"] == "system":
+    if target["os"] == "linux" and channel == "default":
         if '"-lc++"' in driver_dump or " -lc++ " in driver_dump:
             fail("default driver unexpectedly selects libc++")
         if "-lstdc++" not in driver_dump:
@@ -700,9 +642,10 @@ def smoke(prefix: Path, target: dict[str, Any], work: Path, channel: str) -> Non
             "llvm-readobj",
             "llvm-strip",
             "llvm-symbolizer",
+            "llvm-bolt",
+            "merge-fdata",
+            "perf2bolt",
         ]
-        if "bolt" in target["distribution"]["projects"]:
-            required_tools.extend(("llvm-bolt", "merge-fdata", "perf2bolt"))
         for name in required_tools:
             executable = prefix / "bin" / name
             if not executable.exists():
@@ -768,7 +711,7 @@ def smoke(prefix: Path, target: dict[str, Any], work: Path, channel: str) -> Non
         )
         libcxx_executable = work / "libcxx-cxx20-smoke"
         command = [str(clangxx), "-std=c++20"]
-        if target["driver"]["cxx_stdlib"] == "system":
+        if channel == "default":
             command.extend(
                 (
                     "-stdlib=libc++",
@@ -778,7 +721,7 @@ def smoke(prefix: Path, target: dict[str, Any], work: Path, channel: str) -> Non
                 )
             )
         command.extend((str(libcxx_source), "-o", str(libcxx_executable)))
-        if target["driver"]["cxx_stdlib"] == "system":
+        if channel == "default":
             command.insert(-2, "-Wl,--no-as-needed,-l:libgcc_s.so.1,--as-needed")
         run(command)
         output = subprocess.check_output(["ldd", str(libcxx_executable)], text=True)
@@ -835,76 +778,11 @@ def package(
     return artifact
 
 
-def make_manifest(
-    lock: dict[str, Any], target: dict[str, Any], artifact: Path, build: dict[str, Any]
-) -> dict[str, Any]:
-    source = lock["source"]
-    release = lock["release"]
-    runtime_requirements: dict[str, Any] = {
-        "os": target["os"],
-        "arch": target["arch"],
-        "triple": target["triple"],
-    }
-    if "libc" in target:
-        runtime_requirements["libc"] = target["libc"]
-    if target.get("min_macos_version"):
-        runtime_requirements["min_macos_version"] = target["min_macos_version"]
-    if target.get("cpu_isa"):
-        runtime_requirements["cpu_isa"] = target["cpu_isa"]
-    patches = [
-        {
-            "name": Path(patch["path"]).name,
-            "sha256": patch["sha256"],
-            "strip": patch["strip"],
-        }
-        for patch in source["patches"]
-    ]
-    driver = target["driver"]
-    return {
-        "schema": "clangup.artifact/v1",
-        "release": release,
-        "artifact": {
-            "name": artifact.name,
-            "size": artifact.stat().st_size,
-            "sha256": sha256_file(artifact),
-            "compression": "tar.zst",
-            "payload_root": "prefix",
-            "relocatable": True,
-        },
-        "source": {
-            "archive": {
-                **({} if release["channel"] in ("gcc", "gcc-pgo") else {"llvm_version": release["version"]}),
-                "origin_url": source["url"],
-                "sha256": source["sha256"],
-            },
-            "patches": patches,
-            "patchset_sha256": source["patchset_sha256"],
-        },
-        "runtime_requirements": runtime_requirements,
-        "driver_requirements": {"external_components": target["driver_requirements"]},
-        "driver": {
-            "libc": driver["libc"],
-            "cxx_stdlib": {
-                "name": driver["cxx_stdlib"],
-                "linkage": driver["cxx_stdlib_linkage"],
-            },
-            "linker": driver["linker"],
-            "rtlib": driver["rtlib"],
-            "unwindlib": driver["unwindlib"],
-        },
-        "optimization": target.get("optimization", {"pgo": False, "bolt": False}),
-        "build": build,
-        "reproducibility": {"status": "not-claimed", "attestations": []},
-    }
-
-
 def parse_arguments() -> argparse.Namespace:
     parser = argparse.ArgumentParser()
-    parser.add_argument("--plan", required=True, type=Path)
-    parser.add_argument("--target", required=True)
+    parser.add_argument("--channel", required=True, choices=CHANNELS)
+    parser.add_argument("--target", required=True, choices=TARGETS)
     parser.add_argument("--source", required=True, type=Path)
-    parser.add_argument("--channel-root", required=True, type=Path)
-    parser.add_argument("--config-dir", required=True, type=Path)
     parser.add_argument("--work", required=True, type=Path)
     parser.add_argument("--output", required=True, type=Path)
     parser.add_argument("--jobs", type=int, default=max(1, os.cpu_count() or 1))
@@ -912,9 +790,8 @@ def parse_arguments() -> argparse.Namespace:
     parser.add_argument("--source-date-epoch", type=int, default=0)
     parser.add_argument("--zstd-level", type=int, default=19)
     parser.add_argument("--zstd-threads", type=int, default=4)
-    stages = ("instrumented", "train", "merge", "final", "bolt-profile", "bolt")
-    parser.add_argument("--start-at", choices=stages, default="instrumented")
-    parser.add_argument("--stop-after", choices=stages, default="bolt")
+    parser.add_argument("--start-at", choices=STAGES, default="instrumented")
+    parser.add_argument("--stop-after", choices=STAGES, default="bolt")
     parser.add_argument(
         "--profile",
         type=Path,
@@ -953,18 +830,16 @@ def parse_arguments() -> argparse.Namespace:
     return parser.parse_args()
 
 
-def build_gcc(
-    args: argparse.Namespace, lock: dict[str, Any], target: dict[str, Any]
-) -> None:
+def build_gcc(args: argparse.Namespace, spec: dict) -> None:
+    target = spec["runtime_requirements"]
     work = args.work.resolve()
     stage = args.gcc_stage
     seed = Path(os.environ.get("CLANGUP_BOOTSTRAP_PREFIX", "/opt/clangup-bootstrap"))
-    script = safe_channel_file(args.channel_root.resolve(), f"build/build-{target['os']}.sh")
+    script = script_dir(args.channel) / f"build-{target['os']}.sh"
     stamp = work / "gcc-stage.json"
-    identity = source_identity(lock["source"])
     inputs = {
         "work": str(work),
-        "plan_sha256": sha256_file(args.plan),
+        "inputs_sha256": inputs_digest(spec),
         "target": target["triple"],
         "seed": str(seed.resolve()),
         "seed_identity": os.environ.get("CLANGUP_BOOTSTRAP_IDENTITY", ""),
@@ -980,9 +855,7 @@ def build_gcc(
     else:
         if work.exists() and any(work.iterdir()):
             fail("GCC builds require an empty --work directory")
-        source, identity = prepare_source(
-            lock, args.source.resolve(), args.channel_root.resolve(), work
-        )
+        source = prepare_source(spec["source"], args.source.resolve(), work)
     prefix = work / "prefix"
     run(
         [
@@ -1001,17 +874,15 @@ def build_gcc(
     if stage in ("profile", "train"):
         write_json(stamp, {**inputs, "stage": stage})
         return
-    package_gcc(args, lock, target, prefix, identity)
-
-
-def package_gcc(
-    args: argparse.Namespace, lock: dict[str, Any], target: dict[str, Any],
-    prefix: Path, identity: str,
-) -> None:
-    work = args.work.resolve()
-    output = args.output.resolve()
-    verify = safe_channel_file(args.channel_root.resolve(), f"build/verify-{target['os']}.sh")
+    verify = script.parent / f"verify-{target['os']}.sh"
     run(["bash", str(verify), str(prefix), str(work / "cxx20-smoke")])
+    package_target(args, spec, prefix, "gcc" if stage else "clang")
+
+
+def package_target(
+    args: argparse.Namespace, spec: dict, prefix: Path, bootstrap: str, **details
+) -> None:
+    output = args.output.resolve()
     validate_payload(prefix)
     reset_directory(output)
     artifact = package(
@@ -1022,56 +893,46 @@ def package_gcc(
         args.zstd_threads,
         args.zstd_level,
     )
-    manifest = make_manifest(
-        lock,
-        target,
+    write_target_output(
+        output,
+        spec,
         artifact,
         {
             "commit": os.environ.get("CLANGUP_BUILD_COMMIT", "unknown"),
-            "environment": {
-                "identity": os.environ.get(
-                    "CLANGUP_BUILD_ENVIRONMENT_IDENTITY", "unknown"
-                )
-            },
+            "environment": os.environ.get(
+                "CLANGUP_BUILD_ENVIRONMENT_IDENTITY", "unknown"
+            ),
             "bootstrap": {
-                "kind": "gcc" if args.gcc_stage else "clang",
+                "kind": bootstrap,
                 "identity": os.environ.get("CLANGUP_BOOTSTRAP_IDENTITY", "unknown"),
             },
-            "plan_sha256": sha256_file(args.plan),
-            "source_identity_sha256": identity,
             "source_date_epoch": args.source_date_epoch,
+            **details,
         },
     )
-    write_target_output(output, lock["release"], target, artifact, manifest)
+    print(f"built {artifact}")
 
 
-def write_target_output(
-    output: Path,
-    release: dict[str, Any],
-    target: dict[str, Any],
-    artifact: Path,
-    manifest: dict[str, Any],
-) -> None:
+def write_target_output(output: Path, spec: dict, artifact: Path, build: dict) -> None:
+    manifest = make_manifest(spec, artifact)
     write_json(output / "manifest.json", manifest)
     write_json(
-        output / "target.json",
+        output / "build-info.json",
         {
-            "schema": "clangup.channel-target/v1",
-            "release": release,
-            "target": target["triple"],
-            "artifact": artifact.name,
-            "manifest": "manifest.json",
+            **build,
+            "inputs_sha256": inputs_digest(spec),
+            "artifact_sha256": manifest["artifact"]["sha256"],
+            "source": spec["source"],
+            "optimization": spec["optimization"],
         },
     )
-    print(f"built {artifact} (sha256:{manifest['artifact']['sha256']})")
 
 
 def main() -> None:
     args = parse_arguments()
     if args.jobs < 1 or args.link_jobs < 1 or args.zstd_threads < 1:
         fail("job and thread counts must be positive")
-    stages = ("instrumented", "train", "merge", "final", "bolt-profile", "bolt")
-    if stages.index(args.start_at) > stages.index(args.stop_after):
+    if STAGES.index(args.start_at) > STAGES.index(args.stop_after):
         fail("--start-at must not follow --stop-after")
     if len(set(args.train_types)) != len(args.train_types):
         fail("--train-types contains a duplicate build type")
@@ -1091,8 +952,9 @@ def main() -> None:
         fail("--bolt-profile-archive is only valid when starting at bolt")
     if args.start_at == "bolt" and not args.bolt_profile_archive:
         fail("starting at bolt requires --bolt-profile-archive")
-    lock = load_json(args.plan)
-    target = select_target(lock, args.target)
+    channel = args.channel
+    spec = resolve(channel, args.target)
+    target = spec["runtime_requirements"]
     expected_os = (
         "linux"
         if platform.system() == "Linux"
@@ -1103,26 +965,19 @@ def main() -> None:
     if target["os"] != expected_os:
         fail(f"target OS {target['os']} does not match host {platform.system()}")
 
-    if "source" in target:
-        lock = {**lock, "source": target["source"]}
-
-    channel = lock["release"]["channel"]
     if args.gcc_stage and channel != "gcc-pgo":
-        fail("--gcc-stage requires a gcc-pgo plan")
-    if channel in ("gcc", "gcc-pgo"):
+        fail("--gcc-stage requires the gcc-pgo channel")
+    if CHANNELS[channel] == "gcc":
         if channel == "gcc-pgo" and not args.gcc_stage:
             fail("gcc-pgo requires --gcc-stage")
         if args.start_at != "instrumented" or args.stop_after != "bolt" or args.resume:
             fail("GCC stages are selected with --gcc-stage")
-        build_gcc(args, lock, target)
+        build_gcc(args, spec)
         return
 
-    plan = args.plan.resolve()
     archive = args.source.resolve()
-    channel_root = args.channel_root.resolve()
-    config_dir = args.config_dir.resolve()
+    config_dir = script_dir(channel)
     work = args.work.resolve()
-    output = args.output.resolve()
     profiles = [profile.resolve() for profile in args.profile or []]
     prefix_archive = args.prefix_archive.resolve() if args.prefix_archive else None
     instrumented_prefix_archive = (
@@ -1133,13 +988,11 @@ def main() -> None:
     bolt_profile_archives = [
         archive.resolve() for archive in args.bolt_profile_archive or []
     ]
-    source, prefix, source_identity_digest = prepare_work(
-        lock,
+    source, prefix = prepare_work(
+        spec,
         archive,
-        channel_root,
         config_dir,
         work,
-        plan,
         args.resume,
         args.jobs,
         args.link_jobs,
@@ -1148,13 +1001,12 @@ def main() -> None:
         instrumented_prefix_archive,
         bolt_profile_archives,
     )
-    reset_directory(output)
     started = dt.datetime.now(dt.timezone.utc)
     build, cmake_arguments = build_toolchain(
         source,
         work,
         prefix,
-        target,
+        spec,
         args.jobs,
         args.link_jobs,
         config_dir,
@@ -1164,47 +1016,26 @@ def main() -> None:
     )
     if args.stop_after != "bolt":
         return
-    optimization_record = load_optimization_record(work, target)
+    optimization_record = load_optimization_record(work, spec)
     bolt_outputs = validate_bolt_outputs(prefix, build, optimization_record)
     rewrite_python_shebangs(prefix)
     strip_and_sign(prefix, build, target["os"])
     drop_bolt_relocations(prefix, bolt_outputs, build)
     validate_bolt_outputs(prefix, build, optimization_record)
-    write_integration_files(prefix, target)
-    validate_payload(prefix)
-    smoke(prefix, target, work, lock["release"]["channel"])
-
-    release = lock["release"]
-    artifact_name = "toolchain.tar.zst"
-    artifact = package(
+    write_integration_files(prefix, target["os"])
+    smoke(prefix, target, work, channel)
+    package_target(
+        args,
+        spec,
         prefix,
-        output,
-        artifact_name,
-        args.source_date_epoch,
-        args.zstd_threads,
-        args.zstd_level,
+        os.environ.get("CLANGUP_BOOTSTRAP_KIND", "seed-image"),
+        host={"system": platform.system(), "machine": platform.machine()},
+        cmake_arguments=cmake_arguments,
+        resources={"jobs": args.jobs, "link_jobs": args.link_jobs},
+        profiles=optimization_record,
+        started_at=started.isoformat(),
+        finished_at=dt.datetime.now(dt.timezone.utc).isoformat(),
     )
-    build_identity = {
-        "commit": os.environ.get("CLANGUP_BUILD_COMMIT", "unknown"),
-        "environment": {
-            "identity": os.environ.get("CLANGUP_BUILD_ENVIRONMENT_IDENTITY", "unknown")
-        },
-        "bootstrap": {
-            "kind": os.environ.get("CLANGUP_BOOTSTRAP_KIND", "seed-image"),
-            "identity": os.environ.get("CLANGUP_BOOTSTRAP_IDENTITY", "unknown"),
-        },
-        "plan_sha256": sha256_file(args.plan),
-        "source_identity_sha256": source_identity_digest,
-        "source_date_epoch": args.source_date_epoch,
-        "host": {"system": platform.system(), "machine": platform.machine()},
-        "cmake_arguments": cmake_arguments,
-        "resources": {"jobs": args.jobs, "link_jobs": args.link_jobs},
-        "optimization": optimization_record,
-        "started_at": started.isoformat(),
-        "finished_at": dt.datetime.now(dt.timezone.utc).isoformat(),
-    }
-    manifest = make_manifest(lock, target, artifact, build_identity)
-    write_target_output(output, release, target, artifact, manifest)
 
 
 if __name__ == "__main__":

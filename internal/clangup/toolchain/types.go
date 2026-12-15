@@ -66,13 +66,18 @@ type Manifest struct {
 	DriverRequirements struct {
 		ExternalComponents []string `json:"external_components"`
 	} `json:"driver_requirements"`
-	Driver       map[string]any `json:"driver"`
-	Optimization map[string]any `json:"optimization,omitempty"`
-	Build        map[string]any `json:"build,omitempty"`
-	Source       struct {
-		Archive struct {
-			SHA256 string `json:"sha256"`
-		} `json:"archive"`
-		PatchsetSHA256 string `json:"patchset_sha256"`
-	} `json:"source"`
+	Driver Driver `json:"driver"`
+}
+
+type Driver struct {
+	Libc      string    `json:"libc"`
+	CXXStdlib CXXStdlib `json:"cxx_stdlib"`
+	Linker    string    `json:"linker"`
+	RTLib     string    `json:"rtlib"`
+	UnwindLib string    `json:"unwindlib"`
+}
+
+type CXXStdlib struct {
+	Name    string `json:"name"`
+	Linkage string `json:"linkage"`
 }

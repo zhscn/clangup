@@ -194,7 +194,7 @@ func runDoctorSmoke(check *doctorCheck, record *toolchain.InstallRecord) {
 		}
 		check.ok("%s", variant.name)
 	}
-	if driverValue(record.Driver, "cxx_stdlib", "name") == "libc++" {
+	if record.Driver.CXXStdlib.Name == "libc++" {
 		modern := filepath.Join(directory, "modern.cc")
 		program := "#include <format>\n#include <string>\nint main(){return std::format(\"{}\",42)!=\"42\";}\n"
 		if err := os.WriteFile(modern, []byte(program), 0o644); err != nil {
@@ -212,22 +212,9 @@ func runDoctorSmoke(check *doctorCheck, record *toolchain.InstallRecord) {
 	}
 }
 
-func driverValue(driver map[string]any, keys ...string) string {
-	var value any = driver
-	for _, key := range keys {
-		object, ok := value.(map[string]any)
-		if !ok {
-			return ""
-		}
-		value = object[key]
-	}
-	result, _ := value.(string)
-	return result
-}
-
-func checkDriverContract(check *doctorCheck, driver map[string]any, trace string) {
+func checkDriverContract(check *doctorCheck, driver toolchain.Driver, trace string) {
 	linkArgs := strings.Fields(strings.ReplaceAll(trace, `"`, ""))
-	cxx := driverValue(driver, "cxx_stdlib", "name")
+	cxx := driver.CXXStdlib.Name
 	switch cxx {
 	case "libc++":
 		if !slices.Contains(linkArgs, "-lc++") {
@@ -240,15 +227,15 @@ func checkDriverContract(check *doctorCheck, driver map[string]any, trace string
 			return
 		}
 	}
-	if driverValue(driver, "linker") == "lld" && !strings.Contains(trace, "ld.lld") {
+	if driver.Linker == "lld" && !strings.Contains(trace, "ld.lld") {
 		check.fail("default driver does not select lld")
 		return
 	}
-	if driverValue(driver, "rtlib") == "compiler-rt" && !strings.Contains(trace, "libclang_rt.builtins") {
+	if driver.RTLib == "compiler-rt" && !strings.Contains(trace, "libclang_rt.builtins") {
 		check.fail("default driver does not select compiler-rt")
 		return
 	}
-	if driverValue(driver, "unwindlib") == "libgcc" && !slices.Contains(linkArgs, "-lgcc_s") && !slices.Contains(linkArgs, "-lgcc_s.1.1") {
+	if driver.UnwindLib == "libgcc" && !slices.Contains(linkArgs, "-lgcc_s") && !slices.Contains(linkArgs, "-lgcc_s.1.1") {
 		check.fail("default driver does not select libgcc_s")
 		return
 	}

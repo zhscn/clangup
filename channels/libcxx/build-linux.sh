@@ -8,8 +8,6 @@ script_dir="$(CDPATH= cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 : "${CLANGUP_PREFIX:?}"
 : "${CLANGUP_TARGET_TRIPLE:?}"
 : "${CLANGUP_ARCH:?}"
-: "${CLANGUP_PROJECTS:?}"
-: "${CLANGUP_RUNTIMES:?}"
 : "${CLANGUP_JOBS:?}"
 : "${CLANGUP_LINK_JOBS:?}"
 : "${CLANGUP_CPU_ISA:?}"
@@ -121,7 +119,7 @@ stage_instrumented() {
     cmake -G Ninja
     -S "${CLANGUP_SOURCE}/llvm"
     -B "${instrumented_build}"
-    -C "${script_dir}/common.cmake"
+    -C "${script_dir}/../build/llvm.cmake"
     -C "${script_dir}/linux.cmake"
     -C "${script_dir}/instrumented.cmake"
   )
@@ -188,7 +186,7 @@ stage_final() {
     cmake -G Ninja
     -S "${CLANGUP_SOURCE}/llvm"
     -B "${CLANGUP_BUILD}"
-    -C "${script_dir}/common.cmake"
+    -C "${script_dir}/../build/llvm.cmake"
     -C "${script_dir}/linux.cmake"
     -C "${script_dir}/final.cmake"
   )
