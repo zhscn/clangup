@@ -1,10 +1,17 @@
 # libcxx-pgo build
 
 Run **libcxx-pgo channel** on `main` to build and publish the three targets.
-The workflow resolves `release.yaml` once. Each target uses the same commit
-and channel plan and progresses through its own jobs. The publish job checks
-that the release identity and target list match the plan before uploading
-the release.
+Leave `reuse_run_id` empty for a full build. If both Linux packages completed
+and macOS needs another build, enter the original run ID while its artifacts
+are available. This skips Linux compilation and BOLT sampling. All macOS
+stages run again with Xcode 27.2 so the same compiler produces and consumes
+the profiles.
+
+The workflow accepts packages from a completed **libcxx-pgo channel** run
+dispatched on `main`. It checks the channel plan, Linux build inputs, source
+and patch identities, and package hashes before starting the macOS build.
+The imported manifests retain the original build commit. The publish job
+checks the release identity and target list against the plan before upload.
 
 ## Profile-guided optimization
 

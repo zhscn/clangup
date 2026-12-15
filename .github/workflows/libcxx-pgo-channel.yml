@@ -2,6 +2,11 @@ name: libcxx-pgo channel
 
 on:
   workflow_dispatch:
+    inputs:
+      reuse_run_id:
+        description: "Use Linux packages from this main run and rebuild macOS only (blank builds all targets)"
+        type: string
+        required: false
 
 concurrency:
   group: libcxx-pgo-channel
@@ -13,9 +18,11 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:
+      actions: read
       contents: read
     outputs:
       channel_root: ${{ steps.plan.outputs.channel_root }}
+      matrix: ${{ steps.plan.outputs.matrix }}
     steps:
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
       - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6
@@ -25,10 +32,32 @@ jobs:
         id: plan
         env:
           CHANNEL_ROOT: channels/libcxx-pgo/23.1.7
+          REUSE_RUN_ID: ${{ inputs.reuse_run_id }}
         run: |
           mkdir -p out/plan
           go run ./cmd/channel-plan "$CHANNEL_ROOT/release.yaml" out/plan/channel-plan.json
           echo "channel_root=$CHANNEL_ROOT" >> "$GITHUB_OUTPUT"
+          matrix=$(jq -c --arg reuse "$REUSE_RUN_ID" '
+            {include: [.targets[] | select($reuse == "" or .os == "macos") |
+              {target: .triple, runner: (if .os == "macos" then "xcode-27"
+                elif .arch == "aarch64" then "ubuntu-24.04-arm" else "ubuntu-24.04" end)}]}
+          ' out/plan/channel-plan.json)
+          echo "matrix=$matrix" >> "$GITHUB_OUTPUT"
+      - name: Verify and import Linux packages
+        if: inputs.reuse_run_id != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REUSE_RUN_ID: ${{ inputs.reuse_run_id }}
+          CHANNEL_ROOT: ${{ steps.plan.outputs.channel_root }}
+        run: bash .github/scripts/libcxx-pgo-reuse.sh
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: inputs.reuse_run_id != ''
+        with:
+          name: libcxx-pgo-target-linux
+          path: out/linux/
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 14
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: libcxx-pgo-plan
@@ -43,14 +72,7 @@ jobs:
       packages: read
     strategy:
       fail-fast: false
-      matrix:
-        include:
-          - target: x86_64-unknown-linux-gnu
-            runner: ubuntu-24.04
-          - target: aarch64-unknown-linux-gnu
-            runner: ubuntu-24.04-arm
-          - target: arm64-apple-darwin
-            runner: macos-15
+      matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
     uses: ./.github/workflows/libcxx-pgo-target.yml
     with:
       channel_root: ${{ needs.plan.outputs.channel_root }}

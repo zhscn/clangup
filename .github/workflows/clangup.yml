@@ -97,6 +97,7 @@ jobs:
             channels/gcc/16.2.0/build/bootstrap.sh \
             .github/scripts/gcc-pgo-stage.sh \
             .github/scripts/prepare-libcxx-pgo-build.sh \
+            .github/scripts/libcxx-pgo-reuse.sh \
             .github/scripts/libcxx-pgo-stage.sh; do
             bash -n "$script"
           done
