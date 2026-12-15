@@ -425,6 +425,7 @@ func renderCmkYAML(plan initPlan) string {
 	b.WriteString("#   my_crate:\n")
 	b.WriteString("#     manifest: crates/my_crate/Cargo.toml\n")
 	b.WriteString("#     cxxbridge: true\n")
+	b.WriteString("#     headers: [my_crate/api.h]\n")
 	b.WriteString("#     lto: linker-plugin\n\n")
 
 	b.WriteString("# install:\n")

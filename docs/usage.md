@@ -338,7 +338,7 @@ cmk clean --all             # remove the entire store and archive download cache
 
 ## 6. In-tree Rust crates (`rust:`)
 
-For C++ projects that include in-tree Rust `staticlib` crates (such as a `clap` CLI, `tonic` gRPC runtime, or FFI bridge), declare them under `rust:` in `cmk.yaml` instead of driving Cargo from CMake via Corrosion:
+Declare in-tree Rust `staticlib` crates under `rust` in `cmk.yaml`. In this example the crate's build script generates a C++ bridge and one public header.
 
 ```yaml
 version: 1
@@ -350,12 +350,15 @@ rust:
   rust_cli:
     manifest: rust_cli/Cargo.toml
     cxxbridge: true
+    headers: [rust_cli/api.h]
     lto: linker-plugin   # optional: off | thin | fat | linker-plugin (Release profiles only)
 ```
 
 `cmk config` generates the CMake package (requires CMake 3.20+) and records the C/C++ toolchain environment for Cargo. When any CMake target links the package, both `cmk build` and plain `cmake --build <build-dir> --config <configuration>` invoke Cargo on demand for the selected configuration and forward the reported staticlib and native link libraries. Cargo honors `.cargo/config.toml` from the manifest directory and its parents unless `rust.<name>.target` overrides the target. `cmk build` automatically reconfigures when `rust:` settings or the toolchain change; re-run `cmk config` manually only when driving `cmake --build` directly.
 
-In `CMakeLists.txt`, use `find_package` and link the exported target.
+In `CMakeLists.txt`, link the exported target to the library that includes
+the generated header. Use `PUBLIC` when consumers of `cpp_core` also need the
+header, for example when a public header includes it. Otherwise use `PRIVATE`.
 
 ```cmake
 find_package(rust_cli REQUIRED)
@@ -367,10 +370,16 @@ add_executable(app main.cpp)
 target_link_libraries(app PRIVATE cpp_core)
 ```
 
-For a crate that generates only headers, such as one using cbindgen, omit
-`cxxbridge`. Have `build.rs` write its headers to `CMK_RUST_INCLUDE_DIR` when
-cmk sets it. Linking the generated CMake target adds that directory to the
-consumer's include path and runs Cargo before the consumer compiles.
+Have `build.rs` write `rust_cli/api.h` under `CMK_RUST_INCLUDE_DIR`. The exported
+target runs Cargo before compilation and supplies the include directory for
+the selected configuration. Source files can use `#include <rust_cli/api.h>`
+directly. With `cxxbridge: true`, write `bridge.cc` to `CXXBRIDGE_OUT_DIR`.
+cmk compiles that source automatically. For a crate using cbindgen, omit
+`cxxbridge` and declare its headers the same way.
+
+**List every generated header the consumer needs in `headers`**, including
+files included by other generated headers. Paths are relative to
+`CMK_RUST_INCLUDE_DIR`. Omit `headers` for archive-only crates.
 
 The example uses ordinary target linking because its static dependencies go in
 one direction. Calls back into C++ through a function pointer still fit this
@@ -385,6 +394,53 @@ target_link_libraries(app PRIVATE "$<LINK_GROUP:RESCAN,rust_cli::rust_cli,cpp_co
 ```
 
 For Cargo workspaces with multiple executables, declare one `rust:` entry per `staticlib` facade package and point each entry at the workspace manifest. Each entry and CMake configuration has its own Cargo target directory so different features, bridge outputs, and profile settings can be built independently.
+
+### Using a Rust crate from a C++ module
+
+Include the generated header in the **global module fragment**, between
+`module;` and the named module declaration. CMake compiles `bridge.cc` as an
+ordinary C++ translation unit, so its definitions belong to the global module.
+Including the header after `module cli;` can attach ordinary C++ declarations
+to `cli`. On platforms using the Itanium C++ ABI, Clang can then encode the
+module name in a call to `ffi::run()`, leaving the linker unable to match it
+to the definition in `bridge.cc`. See [Clang's module ABI documentation](https://clang.llvm.org/docs/StandardCPlusPlusModules.html#abi-impacts).
+
+Declarations inside an explicit `extern "C"` or `extern "C++"` block
+[belong to the global module](https://eel.is/c++draft/module.unit#7) even
+after `module cli;`. A generated header can also declare C++ wrappers outside
+those blocks, so keep the entire include in the global module fragment.
+
+Suppose `rust_cli/api.h` declares `ffi::run()` and only the implementation
+needs it. Keep the module interface independent of the generated header.
+
+```cpp
+// cli.cppm
+export module cli;
+export int run_cli();
+```
+
+```cpp
+// cli.cc
+module;
+#include <rust_cli/api.h>
+
+module cli;
+
+int run_cli() {
+    return ffi::run();
+}
+```
+
+In a CMake 4.5 project, link the crate privately so callers can use
+`import cli;` without needing the bridge's include directory.
+
+```cmake
+find_package(rust_cli REQUIRED)
+add_library(cli STATIC cli.cc)
+target_compile_features(cli PUBLIC cxx_std_23)
+target_sources(cli PUBLIC FILE_SET CXX_MODULES FILES cli.cppm)
+target_link_libraries(cli PRIVATE rust_cli::rust_cli)
+```
 
 ---
 

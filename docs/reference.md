@@ -92,6 +92,7 @@ rust:
     package: rust_cli
     cmake-name: rust_cli
     cxxbridge: true
+    headers: [rust_cli/api.h]
     features: ["derive"]
     env:
       CARGO_NET_OFFLINE: "false"
@@ -206,6 +207,7 @@ In-tree Rust `staticlib` crates managed directly by `cmk`. Crate keys match `^[A
 | `features` | `string[]` | Cargo features passed to `--features`. |
 | `no-default-features` | `bool` | Pass `--no-default-features` to Cargo (default `false`). |
 | `target` | `string` | Explicit Rust target passed to `--target`. When omitted, Cargo chooses the target using its normal configuration. |
+| `headers` | `string[]` | Files to export relative to `CMK_RUST_INCLUDE_DIR`. Use distinct paths with `/` separators and no globs or `..` components. Defaults to `[]` (no headers). |
 | `cxxbridge` | `bool` | Compile the `bridge.cc` that the crate build script writes to `CXXBRIDGE_OUT_DIR` (default `false`). |
 | `cxxbridge-includes` | `string[]` | Optional include directories (project-relative or absolute) passed privately when compiling `bridge.cc` (only needed if `#[cxx::bridge]` contains `extern "C++"` includes). |
 | `lto` | `string` | LTO mode for release-profile builds (`Release`, `RelWithDebInfo`, `MinSizeRel`): `off` (default), `thin`, `fat`, or `linker-plugin` (cross-language ThinLTO via `-Clinker-plugin-lto` + `CFLAGS`/`CXXFLAGS` `-flto=thin` for `lld`). Ignored in `Debug`/custom configs. |
@@ -227,17 +229,26 @@ libraries, configure runtime search paths in CMake.
 `Release`, `RelWithDebInfo` (with Rust debug info), and `MinSizeRel` use the
 release profile; other configurations use the dev profile.
 
-Each exported target adds a generated header directory to its consumers'
-include paths. During the Cargo build, `CMK_RUST_INCLUDE_DIR` points to that
-directory for the selected crate and configuration. A build script can write
-headers there and register `cargo:rerun-if-env-changed=CMK_RUST_INCLUDE_DIR`
-alongside its input dependencies. CMake runs Cargo before compiling consumers
-and recompiles them when the generated headers change.
+The crate's `build.rs` writes generated headers under `CMK_RUST_INCLUDE_DIR`
+and registers `cargo:rerun-if-env-changed=CMK_RUST_INCLUDE_DIR` alongside its
+input dependencies. List every generated header consumers need in `headers`,
+including transitive includes. A missing file fails the build.
+
+The Cargo target declares the exported copies as CMake `BYPRODUCTS` under
+`<build-dir>/rust/crate-<name>/config-<configuration>/include`. Linking
+`<cmake-name>::<cmake-name>` supplies this directory and orders header
+generation before compilation. Use the same relative paths in `#include`
+directives as in `headers`. For named modules, see
+[Using a Rust crate from a C++ module](usage.md#using-a-rust-crate-from-a-c-module).
+
+cmk updates a copy only when its contents change. Ninja can then rebuild
+the sources that include a changed header in the same build. Cleaning the
+CMake outputs leaves the Cargo originals available for restaging.
 
 With `cxxbridge: true`, `CMK_RUST_INCLUDE_DIR` points to the `include/`
 subdirectory of `CXXBRIDGE_OUT_DIR`. CMake also compiles the generated
 `bridge.cc` with the project's C++ toolchain. The package exposes
-`<cmake-name>_CXXBRIDGE_INCLUDE_DIR` and `<cmake-name>_CXXBRIDGE_SOURCE` with
+`<cmake-name>_CXXBRIDGE_INCLUDE_DIR` (the staged include directory) and `<cmake-name>_CXXBRIDGE_SOURCE` with
 `$<CONFIG>` generator expressions for use in target properties.
 
 #### `install`, `env`, `target-env`, `format`, `lint`

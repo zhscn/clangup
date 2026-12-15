@@ -57,12 +57,14 @@ rust:
   example:
     manifest: crate/Cargo.toml
     cxxbridge: true
+    headers: [nested/value.h, "nested/extra file.h"]
     env:
       BRIDGE_TEST: "x;y]]"
   plain:
     manifest: crate/Cargo.toml
     package: example
     lib-name: facade
+    headers: [plain/value.h]
 `)
 	write("crate/.cargo/config.toml", "[build]\ntarget = \""+host+"\"\n")
 	buildNative := func(value string) {
@@ -74,7 +76,7 @@ rust:
 	write("CMakeLists.txt", `cmake_minimum_required(VERSION 3.20)
 project(rust_targets LANGUAGES CXX)
 find_package(example REQUIRED)
-add_executable(app app.cpp)
+add_executable(app app.cpp other.cpp)
 target_link_libraries(app PRIVATE example::example)
 find_package(plain REQUIRED)
 add_executable(plain_app plain.cpp)
@@ -82,9 +84,15 @@ target_link_libraries(plain_app PRIVATE plain::plain)
 add_executable(unrelated unrelated.cpp)
 `)
 	write("app.cpp", `#include "nested/value.h"
+#if __has_include("cmk_unlisted.h")
+#error undeclared Cargo header is visible to a consumer
+#endif
 #include <cstdio>
 extern "C" int bridge_value();
 int main() { std::printf("%d\n", bridge_value() + header_value); }
+`)
+	write("other.cpp", `#include "nested/extra file.h"
+int other() { return extra; }
 `)
 	write("unrelated.cpp", "int main() {}\n")
 	write("plain.cpp", `#include "plain/value.h"
@@ -117,6 +125,7 @@ fn main() {
     println!("cargo:rerun-if-env-changed=CXXBRIDGE_OUT_DIR");
     println!("cargo:rerun-if-env-changed=CMK_RUST_INCLUDE_DIR");
     let include = PathBuf::from(env::var_os("CMK_RUST_INCLUDE_DIR").unwrap());
+    fs::write(include.join("cmk_unlisted.h"), "").unwrap();
     let Some(out) = env::var_os("CXXBRIDGE_OUT_DIR") else {
         println!("cargo:rerun-if-changed=plain-value.txt");
         fs::create_dir_all(include.join("plain")).unwrap();
@@ -128,6 +137,7 @@ fn main() {
     let out = PathBuf::from(out);
     assert_eq!(include, out.join("include"));
     fs::create_dir_all(include.join("nested")).unwrap();
+    fs::write(include.join("nested/extra file.h"), "constexpr int extra = 3;\n").unwrap();
     let value = fs::read_to_string("value.txt").unwrap();
     fs::write(include.join("nested/value.h"), format!("constexpr int header_value = {value};\n")).unwrap();
     fs::write(out.join("bridge.cc"), r#"extern "C" int rust_value();
@@ -187,10 +197,14 @@ extern "C" int bridge_value() { return rust_value(); }
 		t.Fatalf("no-op build rebuilt C++ targets:\n%s", out)
 	}
 	write("crate/src/lib.rs", strings.Replace(rustSource, "cmk_native_value() }", "cmk_native_value() + 1 }", 1))
-	build("Debug", "app")
+	if out := build("Debug", "app"); strings.Contains(out, "Building CXX") {
+		t.Fatalf("Rust implementation change recompiled C++:\n%s", out)
+	}
 	checkApp("Debug", "app", "12")
 	write("crate/value.txt", "20")
-	build("Debug", "app")
+	if out := build("Debug", "app"); strings.Contains(out, "other.cpp.o") || strings.Contains(out, "bridge.cc.o") {
+		t.Fatalf("header change recompiled unrelated sources:\n%s", out)
+	}
 	checkApp("Debug", "app", "22")
 	buildNative("5")
 	build("Debug", "app")
@@ -207,4 +221,24 @@ extern "C" int bridge_value() { return rust_value(); }
 
 	build("Debug", "app", "--clean-first")
 	checkApp("Debug", "app", "26")
+
+	// A reconfigure can withdraw a header while Cargo still has it cached.
+	p.Cfg.Rust["example"].Headers = []string{"nested/value.h"}
+	p.Cfg.Rust["plain"].Headers = []string{"missing.h"}
+	if err := tree.configure(nil); err != nil {
+		t.Fatal(err)
+	}
+	for _, config := range []string{"Debug", "Release", "RelWithDebInfo"} {
+		dir := filepath.Join(rustDir, "config-"+config)
+		if fileExists(filepath.Join(dir, "include", "nested", "extra file.h")) {
+			t.Fatalf("%s still exposes a withdrawn header", config)
+		}
+		if !fileExists(filepath.Join(dir, "cargo-target", "cxxbridge", "include", "nested", "extra file.h")) {
+			t.Fatalf("%s lost the Cargo copy", config)
+		}
+	}
+	out, err := exec.Command("cmake", "--build", tree.dir, "--config", "Debug", "--target", "plain_app").CombinedOutput()
+	if err == nil || !strings.Contains(string(out), "missing.h") {
+		t.Fatalf("expected an error naming the missing export, got %v:\n%s", err, out)
+	}
 }

@@ -1372,19 +1372,19 @@ func cmdLint(explicitPaths []string, options lintOptions, out, errOut io.Writer)
 	return nil
 }
 
-// prepareLintRustDeps refreshes generated bridge headers for clang-tidy, which
+// prepareLintRustDeps refreshes generated Rust headers for clang-tidy, which
 // reads compilation commands without asking CMake to build their targets.
 func (t *buildTree) prepareLintRustDeps(jobs int, verbose bool) error {
 	if t.foreign {
 		return nil
 	}
-	bridges := map[string]bool{}
+	rustTargets := map[string]bool{}
 	for name, crate := range t.p.Cfg.Rust {
-		if crate.CxxBridge {
-			bridges[rustCargoTargetName(rustCMakeName(name, crate))] = true
+		if crate.CxxBridge || len(crate.Headers) != 0 {
+			rustTargets[rustCargoTargetName(rustCMakeName(name, crate))] = true
 		}
 	}
-	if len(bridges) == 0 {
+	if len(rustTargets) == 0 {
 		return nil
 	}
 	targets, err := t.collectTargets()
@@ -1393,7 +1393,7 @@ func (t *buildTree) prepareLintRustDeps(jobs int, verbose bool) error {
 	}
 	var generators []string
 	for _, target := range targets {
-		if target.Type == "UTILITY" && bridges[target.Name] {
+		if target.Type == "UTILITY" && rustTargets[target.Name] {
 			generators = append(generators, target.Name)
 		}
 	}

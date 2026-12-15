@@ -2,8 +2,10 @@ package cmk
 
 import (
 	"fmt"
+	"io/fs"
 	"maps"
 	"os/exec"
+	"path"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -20,6 +22,7 @@ type RustCrateCfg struct {
 	Features          []string          `yaml:"features,omitempty"`
 	NoDefaultFeatures bool              `yaml:"no-default-features,omitempty"`
 	Target            string            `yaml:"target,omitempty"`
+	Headers           []string          `yaml:"headers,omitempty"`
 	CxxBridge         bool              `yaml:"cxxbridge,omitempty"`
 	CxxBridgeIncludes []string          `yaml:"cxxbridge-includes,omitempty"`
 	LTO               string            `yaml:"lto,omitempty"`
@@ -40,10 +43,36 @@ func validateRust(cfg *Config) error {
 		if c.CMakeName != "" && !cmakeCacheNameRe.MatchString(c.CMakeName) {
 			return fmt.Errorf("rust.%s.cmake-name: invalid CMake package name %q", name, c.CMakeName)
 		}
+		if err := validateRustHeaders(c.Headers); err != nil {
+			return fmt.Errorf("rust.%s.headers: %w", name, err)
+		}
 		switch c.LTO {
 		case "", "off", "thin", "fat", "linker-plugin":
 		default:
 			return fmt.Errorf("rust.%s.lto: unsupported mode %q (expected off, thin, fat, or linker-plugin)", name, c.LTO)
+		}
+	}
+	return nil
+}
+
+func validateRustHeaders(headers []string) error {
+	files := make(map[string]bool, len(headers))
+	for _, header := range headers {
+		// Each name must work as a literal path in a CMake BYPRODUCTS list.
+		if !fs.ValidPath(header) || header == "." || strings.TrimSpace(header) != header ||
+			strings.ContainsAny(header, "\\:;\"$<>*?[]#\x00\r\n\t") {
+			return fmt.Errorf("expected a relative file path using '/' without globs, got %q", header)
+		}
+		if files[header] {
+			return fmt.Errorf("duplicate path %q", header)
+		}
+		files[header] = true
+	}
+	for _, header := range headers {
+		for dir := path.Dir(header); dir != "."; dir = path.Dir(dir) {
+			if files[dir] {
+				return fmt.Errorf("%q is both a file and a directory", dir)
+			}
 		}
 	}
 	return nil
@@ -91,7 +120,7 @@ func rustStampEntries(p *Project) []string {
 	if len(p.Cfg.Rust) == 0 {
 		return nil
 	}
-	out := []string{"rust:cmake-build-rules=6"}
+	out := []string{"rust:cmake-build-rules=7"}
 	for _, name := range sortedRustNames(p.Cfg.Rust) {
 		c := p.Cfg.Rust[name]
 		out = append(out,
@@ -100,6 +129,7 @@ func rustStampEntries(p *Project) []string {
 			fmt.Sprintf("rust:%s:lib=%s", name, c.LibName),
 			fmt.Sprintf("rust:%s:cmake=%s", name, rustCMakeName(name, c)),
 			fmt.Sprintf("rust:%s:target=%s", name, c.Target),
+			fmt.Sprintf("rust:%s:headers=%q", name, c.Headers),
 			fmt.Sprintf("rust:%s:cxxbridge=%v", name, c.CxxBridge),
 			fmt.Sprintf("rust:%s:cxxbridge-includes=%s", name, strings.Join(c.CxxBridgeIncludes, ",")),
 			fmt.Sprintf("rust:%s:lto=%s", name, c.LTO),

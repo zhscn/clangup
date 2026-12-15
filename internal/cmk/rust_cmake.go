@@ -87,7 +87,12 @@ func writeRustCMakeConfig(projectRoot, buildDir, name string, c *RustCrateCfg, c
 	if c.CxxBridge {
 		script.WriteString(rustStageBridge)
 	}
-	script.WriteString(rustTrackHeaders)
+	// Cargo can reuse build.rs outputs after a CMake clean. Only the copies
+	// outside cargo-target belong to the generated CMake build rule.
+	for _, header := range c.Headers {
+		fmt.Fprintf(&script, `configure_file("$ENV{CMK_RUST_INCLUDE_DIR}/%[1]s" "${out}/include/%[1]s" COPYONLY)
+`, header)
+	}
 	scriptPath := filepath.Join(cfgDir, "build-rust.cmake")
 	if err := writeIfChanged(scriptPath, []byte(script.String())); err != nil {
 		return err
@@ -110,7 +115,9 @@ if(NOT TARGET %[1]s)
   set(_cmk_rust_release "$<CONFIG:Release,RelWithDebInfo,MinSizeRel>")
   set(_cmk_rust_out "${_cmk_rust_root}/config-$<CONFIG>")
   set(_cmk_rust_rsp "${_cmk_rust_out}/native-libs.rsp")
-  set(_cmk_rust_include "${_cmk_rust_out}/%[5]s")
+  set(_cmk_rust_include "${_cmk_rust_out}/include")
+  set(_cmk_rust_headers %[5]s)
+  list(TRANSFORM _cmk_rust_headers PREPEND "${_cmk_rust_include}/" OUTPUT_VARIABLE _cmk_rust_byproducts)
   if(MSVC)
     set(_cmk_rust_lib rust.lib)
   else()
@@ -119,9 +126,9 @@ if(NOT TARGET %[1]s)
   add_custom_target(%[3]s
     COMMAND "${CMAKE_COMMAND}" "-Dout=${_cmk_rust_out}" "-Darchive=${_cmk_rust_lib}"
       "-Dmsvc=${MSVC}" "-Drelease=${_cmk_rust_release}" "-Ddebug_info=$<CONFIG:RelWithDebInfo>" -P %[4]s
-    BYPRODUCTS "${_cmk_rust_out}/${_cmk_rust_lib}" "${_cmk_rust_rsp}" "${_cmk_rust_out}/rust-headers.h"
+    BYPRODUCTS "${_cmk_rust_out}/${_cmk_rust_lib}" "${_cmk_rust_rsp}" ${_cmk_rust_byproducts}
 `, publicTarget, cmakeLiteral(filepath.ToSlash(filepath.Join(rustRootDir(buildDir), "crate-"+name))),
-		cargoTarget, cmakeLiteral(filepath.ToSlash(scriptPath)), includeDir)
+		cargoTarget, cmakeLiteral(filepath.ToSlash(scriptPath)), cmakeLiteral(strings.Join(c.Headers, ";")))
 	if c.CxxBridge {
 		fmt.Fprintln(&config, `      "${_cmk_rust_out}/bridge.cc"`)
 	}
@@ -130,12 +137,19 @@ if(NOT TARGET %[1]s)
   add_dependencies(%[1]s %[2]s)
   set_property(TARGET %[1]s PROPERTY IMPORTED_LOCATION
     "${_cmk_rust_root}/config-/${_cmk_rust_lib}")
-  # CMake checks imported include directories before Cargo runs.
-  if(NOT CMAKE_CONFIGURATION_TYPES AND "${CMAKE_BUILD_TYPE}" STREQUAL "")
-    file(MAKE_DIRECTORY "${_cmk_rust_root}/config-/%[3]s")
-  endif()
-  foreach(_cmk_rust_config IN LISTS CMAKE_CONFIGURATION_TYPES CMAKE_BUILD_TYPE)
-    file(MAKE_DIRECTORY "${_cmk_rust_root}/config-${_cmk_rust_config}/%[3]s")
+  # Drop withdrawn exports before Ninja evaluates its previous header dependencies.
+  foreach(_cmk_rust_config IN ITEMS "" ${CMAKE_CONFIGURATION_TYPES} ${CMAKE_BUILD_TYPE})
+    set(_cmk_rust_dir "${_cmk_rust_root}/config-${_cmk_rust_config}/include")
+    file(MAKE_DIRECTORY "${_cmk_rust_dir}")
+    file(GLOB_RECURSE _cmk_rust_staged RELATIVE "${_cmk_rust_dir}" "${_cmk_rust_dir}/*")
+    foreach(_cmk_rust_path IN LISTS _cmk_rust_staged)
+      if(NOT _cmk_rust_path IN_LIST _cmk_rust_headers)
+        file(REMOVE "${_cmk_rust_dir}/${_cmk_rust_path}")
+      endif()
+    endforeach()
+    if("${_cmk_rust_config}" STREQUAL "")
+      continue()
+    endif()
     string(TOUPPER "${_cmk_rust_config}" _cmk_rust_upper)
     set_property(TARGET %[1]s PROPERTY "IMPORTED_LOCATION_${_cmk_rust_upper}"
       "${_cmk_rust_root}/config-${_cmk_rust_config}/${_cmk_rust_lib}")
@@ -150,14 +164,7 @@ if(NOT TARGET %[1]s)
     target_link_libraries(%[1]s INTERFACE "-Wl,@\"${_cmk_rust_rsp}\"")
   endif()
   set_property(TARGET %[1]s APPEND PROPERTY INTERFACE_LINK_DEPENDS "${_cmk_rust_rsp}")
-  if(MSVC)
-    set(_cmk_rust_force_include /FI)
-  else()
-    set(_cmk_rust_force_include -include)
-  endif()
-  target_compile_options(%[1]s INTERFACE
-    "$<$<COMPILE_LANGUAGE:C,CXX>:${_cmk_rust_force_include}${_cmk_rust_out}/rust-headers.h>")
-`, archiveTarget, cargoTarget, includeDir)
+`, archiveTarget, cargoTarget)
 	if c.CxxBridge {
 		bridgeTarget := "_cmk_" + cmakeName + "_cxxbridge"
 		fmt.Fprintf(&config, `  set(%[1]s_CXXBRIDGE_INCLUDE_DIR "${_cmk_rust_include}")
@@ -175,7 +182,7 @@ if(NOT TARGET %[1]s)
 			}
 			fmt.Fprintf(&config, "  target_include_directories(%s PRIVATE %s)\n", bridgeTarget, cmakeLiteral(filepath.ToSlash(filepath.Clean(inc))))
 		}
-	} else {
+	} else if len(c.Headers) > 0 {
 		fmt.Fprintf(&config, "  target_include_directories(%s INTERFACE \"${_cmk_rust_include}\")\n", archiveTarget)
 	}
 	fmt.Fprintf(&config, "endif()\nset(%s_FOUND TRUE)\n", cmakeName)
@@ -199,20 +206,5 @@ const rustLinkerPluginEnv = `  set(ENV{CARGO_PROFILE_RELEASE_LTO} off)
   endforeach()
 `
 
-// Keep generated files in Cargo's cache when CMake cleans its staged outputs.
 const rustStageBridge = `configure_file("$ENV{CXXBRIDGE_OUT_DIR}/bridge.cc" "${out}/bridge.cc" COPYONLY)
-`
-
-// Give Ninja a known output to recheck when Cargo updates any generated header.
-const rustTrackHeaders = `set(include_dir "$ENV{CMK_RUST_INCLUDE_DIR}")
-file(GLOB_RECURSE headers LIST_DIRECTORIES false FOLLOW_SYMLINKS RELATIVE "${include_dir}" "${include_dir}/*")
-set(signature "")
-foreach(header IN LISTS headers)
-  file(SHA256 "${include_dir}/${header}" hash)
-  string(APPEND signature "${header}:${hash}\n")
-endforeach()
-string(SHA256 hash "${signature}")
-file(WRITE "${out}/rust-headers.tmp" "// Generated Rust headers: ${hash}\n")
-configure_file("${out}/rust-headers.tmp" "${out}/rust-headers.h" COPYONLY)
-file(REMOVE "${out}/rust-headers.tmp")
 `

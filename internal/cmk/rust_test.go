@@ -3,6 +3,7 @@ package cmk
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -15,6 +16,7 @@ rust:
     manifest: rust_cli/Cargo.toml
     cmake-name: rust_cli
     cxxbridge: true
+    headers: [rust_cli/api.h, rust_cli/types.h]
     features: ["derive"]
 `
 	if err := os.WriteFile(filepath.Join(root, configFileName), []byte(yaml), 0o644); err != nil {
@@ -33,6 +35,9 @@ rust:
 	}
 	if got := rustCMakeName("rust-cli", crate); got != "rust_cli" {
 		t.Fatalf("rustCMakeName = %q, want rust_cli", got)
+	}
+	if !slices.Equal(crate.Headers, []string{"rust_cli/api.h", "rust_cli/types.h"}) {
+		t.Fatalf("unexpected header exports: %q", crate.Headers)
 	}
 
 	buildDir := filepath.Join(root, "build")
@@ -64,6 +69,30 @@ rust:
 	} {
 		if !strings.Contains(text, needle) {
 			t.Errorf("generated config missing %q:\n%s", needle, text)
+		}
+	}
+	// CMake also applies interface compile options to the standard library BMI.
+	if strings.Contains(text, "-include") || strings.Contains(text, "/FI") || strings.Contains(text, "rust-headers.h") {
+		t.Errorf("Rust exports should not force-include headers into module builds:\n%s", text)
+	}
+	p := &Project{Cfg: cfg}
+	before := rustStampEntries(p)
+	crate.Headers = crate.Headers[:1]
+	if slices.Equal(before, rustStampEntries(p)) {
+		t.Error("changing exported headers should invalidate the configure stamp")
+	}
+}
+
+func TestValidateRustHeaders(t *testing.T) {
+	for _, headers := range [][]string{
+		{""}, {"."}, {"../api.h"}, {"a/../b.h"}, {"a//b.h"}, {"dir/"}, {"/api.h"},
+		{"C:/api.h"}, {`a\b.h`}, {"*.h"}, {"a;b.h"}, {"$<CONFIG>/api.h"}, {"a.h", "a.h"}, {"api/x.h", "api"},
+	} {
+		cfg := &Config{Rust: map[string]*RustCrateCfg{
+			"util": {Manifest: "Cargo.toml", Headers: headers},
+		}}
+		if err := validateRust(cfg); err == nil || !strings.Contains(err.Error(), "rust.util.headers") {
+			t.Errorf("headers %q: expected a header validation error, got %v", headers, err)
 		}
 	}
 }

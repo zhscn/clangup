@@ -389,10 +389,16 @@
           "type": "string",
           "description": "Explicit Rust target passed to --target. When omitted, use Cargo's target configuration."
         },
+        "headers": {
+          "type": "array",
+          "items": { "type": "string", "minLength": 1 },
+          "uniqueItems": true,
+          "description": "Generated files to export to C and C++, relative to CMK_RUST_INCLUDE_DIR. Use explicit paths with forward slashes. Defaults to no headers."
+        },
         "cxxbridge": {
           "type": "boolean",
           "default": false,
-          "description": "Export CXXBRIDGE_OUT_DIR to build.rs, automatically compile bridge.cc into the exported CMake target, and expose generated headers."
+          "description": "Export CXXBRIDGE_OUT_DIR to build.rs and compile bridge.cc into the exported CMake target."
         },
         "cxxbridge-includes": {
           "type": "array",
