@@ -1,38 +1,53 @@
-# clangup seed image
+# Linux bootstrap image
 
-The seed image provides Clang 22.1.8 for bootstrapping LLVM toolchain builds.
-It contains:
+The [seed image](Dockerfile) supplies the compilers and runtimes needed to
+build all three Linux channels from an empty release bucket. It extends
+`clangup-builder` with native GCC, a GCC-built Clang and the development
+packages for GCC. The x86-64 image also contains perf for BOLT sampling.
 
-- Clang, LLD and LLVM archive tools;
-- the native GCC toolchain used by Clang's default driver;
-- static libc++, libc++abi and compiler-rt builtins;
-- the build tools inherited from `clangup-builder`.
+| Image platform | Base | GCC bootstrap compiler |
+| --- | --- | --- |
+| linux/amd64 | EL7 | devtoolset-11 |
+| linux/arm64 | EL8 | system GCC |
 
-Clang and the default driver use the native GCC runtime. Programs may select
-the packaged static libc++ with `-stdlib=libc++`.
+Both platforms expose the GCC installation at `/opt/clangup-gcc`. The
+Clang prefix at `/opt/clangup-seed` includes LLD, the LLVM archive tools,
+`llvm-profdata`, static libc++ and libc++abi, compiler-rt builtins and the
+profiling runtime. The image build tests both compilers and runs a C++
+program through instrumentation, profile merging and ThinLTO recompilation.
 
-The image build verifies the default driver, C++20 libc++, compiler-rt builtins,
-LTO and LLVM archive tools.
+## Updating the seed
 
-## Build
+The compiler in the image has its own [version and checksum](version.env).
+A release build uses that compiler to instrument LLVM and reads the resulting
+profiles with the matching `llvm-profdata`. Keep the seed and the Clang
+channels on the same LLVM major version. They can use different patch releases.
+
+1. For a new LLVM version, set `LLVM_VERSION` and `LLVM_SHA256` in
+   `version.env` and reset `SEED_RELEASE` to 1. For an image rebuild with
+   the same LLVM archive, increment `SEED_RELEASE`.
+2. Run **clangup-seed image** on the revision containing those settings.
+   Select the published `clangup-builder` revision to use as the base.
+   Both platforms must finish before the workflow publishes the image index.
+3. Run the channel workflows from the same revision or a later one with
+   the same seed selection. The release workflow reads the image index once
+   and passes each Linux target its platform digest. All stages of that
+   target use the same digest, which also appears in `build-info.json`.
+
+Publishing a new seed leaves existing release archives intact. Increment
+the relevant channel release numbers when rebuilding those archives.
+
+## Local build
+
+Run this from the repository root on an x86-64 host with a local
+`clangup-builder:1` image. On ARM64 use `BASE_PROFILE=el8` and the ARM64
+builder image.
 
 ```sh
-docker build \
-  --network host \
+source docker/clangup-seed/version.env
+docker build --network host \
   --build-arg BASE_IMAGE=clangup-builder:1 \
   --build-arg BASE_PROFILE=el7 \
   -f docker/clangup-seed/Dockerfile \
-  -t clangup-seed:22.1.8-1 .
+  -t "clangup-seed:$LLVM_VERSION-$SEED_RELEASE" .
 ```
-
-```sh
-docker build \
-  --network host \
-  --platform linux/arm64 \
-  --build-arg BASE_IMAGE=clangup-builder:1 \
-  --build-arg BASE_PROFILE=el8 \
-  -f docker/clangup-seed/Dockerfile \
-  -t clangup-seed:22.1.8-1 .
-```
-
-Published tags are `22.1.8-1` and `latest`.

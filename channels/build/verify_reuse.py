@@ -1,4 +1,4 @@
-"""Verify Linux packages imported from an earlier libcxx workflow run."""
+"""Verify Linux packages imported from an earlier Clang workflow run."""
 
 import sys
 from pathlib import Path
@@ -6,12 +6,12 @@ from pathlib import Path
 from release import TARGETS, resolve, verify_package
 
 
-def verify(root: Path, commit: str) -> None:
+def verify(channel: str, root: Path, commit: str) -> None:
     for triple, (os_name, _) in TARGETS.items():
         if os_name == "linux":
-            verify_package(root / triple, resolve("libcxx", triple), commit)
+            verify_package(root / triple, resolve(channel, triple), commit)
             print(f"Verified {triple} from {commit}")
 
 
 if __name__ == "__main__":
-    verify(Path(sys.argv[1]), sys.argv[2])
+    verify(sys.argv[1], Path(sys.argv[2]), sys.argv[3])

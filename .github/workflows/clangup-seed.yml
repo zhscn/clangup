@@ -13,11 +13,6 @@ on:
       - docker/clangup-seed/**
   workflow_dispatch:
     inputs:
-      release:
-        description: Packaging release appended to the LLVM version
-        type: string
-        required: true
-        default: "1"
       builder_version:
         description: Immutable clangup-builder revision used as the base
         type: string
@@ -32,7 +27,6 @@ env:
   REGISTRY: ghcr.io
   BUILDER_REPO: ${{ github.repository_owner }}/clangup-builder
   IMAGE_REPO: ${{ github.repository_owner }}/clangup-seed
-  LLVM_VERSION: 22.1.8
 
 jobs:
   check:
@@ -47,6 +41,13 @@ jobs:
 
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3
+
+      - name: Check seed version
+        run: |
+          source docker/clangup-seed/version.env
+          [[ $LLVM_VERSION =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          [[ $LLVM_SHA256 =~ ^[a-f0-9]{64}$ ]]
+          [[ $SEED_RELEASE =~ ^[1-9][0-9]*$ ]]
 
       - name: Check Dockerfile
         run: |
@@ -78,13 +79,8 @@ jobs:
     steps:
       - name: Validate revisions
         env:
-          RELEASE: ${{ inputs.release }}
           BUILDER_VERSION: ${{ inputs.builder_version }}
         run: |
-          if [[ ! "$RELEASE" =~ ^[1-9][0-9]*$ ]]; then
-            echo "release must be a positive integer: $RELEASE" >&2
-            exit 1
-          fi
           if [[ ! "$BUILDER_VERSION" =~ ^[1-9][0-9]*$ ]]; then
             echo "builder version must be a positive integer: $BUILDER_VERSION" >&2
             exit 1
@@ -125,9 +121,9 @@ jobs:
       - name: Refuse to overwrite an existing tag
         env:
           IMAGE_NAME: ${{ steps.image.outputs.name }}
-          RELEASE: ${{ inputs.release }}
         run: |
-          ref="${IMAGE_NAME}:${LLVM_VERSION}-${RELEASE}"
+          source docker/clangup-seed/version.env
+          ref="${IMAGE_NAME}:${LLVM_VERSION}-${SEED_RELEASE}"
           if docker buildx imagetools inspect "$ref" >/dev/null 2>&1; then
             echo "image tag already exists: $ref" >&2
             exit 1
@@ -174,6 +170,8 @@ jobs:
       contents: read
       packages: write
     steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3
 
@@ -192,11 +190,10 @@ jobs:
           merge-multiple: true
 
       - name: Create image index
-        env:
-          RELEASE: ${{ inputs.release }}
         run: |
+          source docker/clangup-seed/version.env
           image="${REGISTRY}/${IMAGE_REPO,,}"
-          ref="${image}:${LLVM_VERSION}-${RELEASE}"
+          ref="${image}:${LLVM_VERSION}-${SEED_RELEASE}"
           latest="${image}:latest"
           # Recheck after the platform builds to close the publish race.
           if docker buildx imagetools inspect "$ref" >/dev/null 2>&1; then

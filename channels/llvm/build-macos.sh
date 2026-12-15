@@ -9,15 +9,14 @@ script_dir="$(CDPATH= cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 : "${CLANGUP_TARGET_TRIPLE:?}"
 : "${CLANGUP_JOBS:?}"
 : "${CLANGUP_MIN_MACOS_VERSION:?}"
-: "${CLANGUP_OPTIMIZATION_PGO:?}"
 : "${CLANGUP_OPTIMIZATION_BOLT:?}"
 
 if [[ "$(uname -s)" != Darwin || "$(uname -m)" != arm64 ]]; then
   echo "arm64-apple-darwin requires Apple Silicon macOS" >&2
   exit 1
 fi
-if [[ "${CLANGUP_OPTIMIZATION_PGO}" != 1 || "${CLANGUP_OPTIMIZATION_BOLT}" != 0 ]]; then
-  echo "the macOS libcxx target requires PGO without BOLT" >&2
+if [[ "${CLANGUP_OPTIMIZATION_BOLT}" != 0 ]]; then
+  echo "the macOS Clang target requires PGO without BOLT" >&2
   exit 1
 fi
 

@@ -4,15 +4,9 @@ set -euo pipefail
 source=$(realpath "$1")
 build=$2
 prefix=$3
-seed=$4
+seed=$(realpath "$4")
 jobs=$5
-stage=${6:-bootstrap}
-cc=clang
-cxx=clang++
-if [[ $stage != bootstrap ]]; then
-    cc=gcc
-    cxx=g++
-fi
+stage=${6:?missing GCC stage}
 
 if [[ $(uname -sm) != 'Darwin arm64' ]]; then
     echo 'GCC macOS builds require Apple Silicon' >&2
@@ -25,6 +19,7 @@ cd "$build"
 
 export SDKROOT=$(xcrun --sdk macosx --show-sdk-path)
 export MACOSX_DEPLOYMENT_TARGET=14.0
+export CC="$seed/bin/gcc-15" CXX="$seed/bin/g++-15"
 if [[ ! -f Makefile ]]; then
     # Use the static math archives so the compiler can move to a host without Homebrew.
     mkdir -p host-math
@@ -36,8 +31,7 @@ if [[ ! -f Makefile ]]; then
     ln -s "$mpfr/lib/libmpfr.a" "$math_libs/"
     ln -s "$mpc/lib/libmpc.a" "$math_libs/"
 
-    CC="$seed/bin/$cc" CXX="$seed/bin/$cxx" \
-        "$source/configure" --prefix="$prefix" --with-sysroot="$SDKROOT" \
+    "$source/configure" --prefix="$prefix" --with-sysroot="$SDKROOT" \
         --build="aarch64-apple-darwin$(uname -r)" \
         --enable-languages=c,c++ --enable-bootstrap --enable-checking=release \
         --enable-darwin-at-rpath --disable-multilib --disable-nls \

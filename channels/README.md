@@ -1,11 +1,12 @@
 # Building and publishing toolchains
 
-Each compiler family shares one upstream archive across its channels. A
-release number belongs to a single channel, so a change to the optimized
-build can ship independently of the baseline build.
+The [Clang channels](llvm/) share one LLVM archive. Their Linux drivers
+choose different standard libraries and linkers, so each channel has its
+own release number. [GCC](gcc/) uses a separate source archive and builds
+its own libgcc and libstdc++.
 
 Edit [releases.json](releases.json) to select the upstream version, archive
-SHA-256, release numbers and ordered patch lists. Both channels in a family
+SHA-256, release numbers and ordered patch lists. Both Clang channels
 move to a new upstream version together. Start their release numbers at 1
 for the new version. For a rebuild of the same version, increment the
 number of each affected channel.
@@ -21,20 +22,36 @@ python3 channels/build/release.py default
 python3 channels/build/release.py libcxx --target x86_64-unknown-linux-gnu
 ```
 
-## Bootstrap order
+## Building from an empty bucket
 
-On an empty release bucket, run the channel workflows on `main` in the
-following order. Check the bootstrap versions in the workflows before
-starting each dependent build. A bootstrap compiler can come from an
-earlier release.
+All three channels build independently. Linux jobs use the versioned
+[bootstrap image](../docker/clangup-seed/). On Apple Silicon the Clang
+builds use Xcode and the GCC build starts with Homebrew GCC.
 
-1. [default](default/) builds Clang from the seed image on Linux and
-   initializes the release index.
-2. [libcxx](libcxx/) uses the published default compiler on Linux.
-3. [gcc](gcc/) uses the published libcxx compiler on Linux. Ninja can
-   also build once libcxx is available.
-4. [gcc-pgo](gcc/#profile-guided-build) uses a published GCC release for
-   the selected target.
+Publish the bootstrap image before running a Linux build with a new seed.
+Run **default channel** on `main` first when the bucket is empty because
+the uploader needs a default release to initialize the index. After that,
+the **libcxx channel** and **gcc channel** workflows can publish in either
+order. The Ninja release workflow uses the published `libcxx` channel by
+default.
+
+## Release workflow
+
+Each channel has its own dispatch workflow and permission to publish under
+its own name. The shared [channel workflow](../.github/workflows/channel.yml)
+selects the runners and resolves the Linux seed image once per full build.
+When reusing verified Linux packages, only the macOS target runs.
+
+A slow training job on one platform can hold up faster platforms if all
+targets share a single stage boundary. Each target therefore runs its own
+[Clang](../.github/workflows/llvm-target.yml) or
+[GCC](../.github/workflows/gcc-target.yml) jobs in dependency order.
+For example, a GCC target starts training as soon as its profile job
+finishes. Other targets can finish even if one fails.
+
+The publish job requires a successful build of the selected compiler family.
+It downloads only `<channel>-target-*` artifacts and verifies the complete
+target set before uploading anything.
 
 ## Package files
 

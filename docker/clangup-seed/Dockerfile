@@ -4,8 +4,6 @@ ARG BASE_IMAGE=clangup-builder:1
 # Fixed seed release
 # -----------------------------------------------------------------------------
 
-ARG LLVM_VERSION=22.1.8
-ARG LLVM_SHA256=922f1817a0df7b1489272d18134ee0087a8b068828f87ac63b9861b1a9965888
 ARG SEED_PREFIX=/opt/clangup-seed
 
 # -----------------------------------------------------------------------------
@@ -24,7 +22,7 @@ RUN set -eux; \
     case "${BASE_PROFILE}" in \
       el7) \
         "${package_manager}" "${package_manager_opts[@]}" install -y \
-          devtoolset-11-binutils devtoolset-11-gcc devtoolset-11-gcc-c++; \
+          devtoolset-11-binutils devtoolset-11-gcc devtoolset-11-gcc-c++ perf; \
         source /opt/rh/devtoolset-11/enable; \
         ;; \
       el8) \
@@ -36,6 +34,7 @@ RUN set -eux; \
         exit 2; \
         ;; \
     esac; \
+    "${package_manager}" "${package_manager_opts[@]}" install -y gmp-devel mpfr-devel libmpc-devel flex; \
     "${package_manager}" clean all; \
     rm -rf /var/cache/yum /var/cache/dnf
 
@@ -46,8 +45,6 @@ RUN set -eux; \
 FROM seed-base AS seed-builder
 
 ARG BASE_PROFILE=el7
-ARG LLVM_VERSION
-ARG LLVM_SHA256
 ARG SEED_PREFIX
 ARG NINJA_JOBS=4
 ARG LLVM_PARALLEL_LINK_JOBS=1
@@ -57,8 +54,10 @@ ENV CLANGUP_BUILDER_PREFIX=/opt/clangup-builder
 SHELL ["/bin/bash", "-o", "pipefail", "-c"]
 
 WORKDIR /tmp/clangup-seed-src
+COPY docker/clangup-seed/version.env ./version.env
 
 RUN set -eux; \
+    source ./version.env; \
     source "${CLANGUP_BUILDER_PREFIX}/env"; \
     case "${BASE_PROFILE}" in \
       el7) source /opt/rh/devtoolset-11/enable; gcc_toolchain=/opt/rh/devtoolset-11/root/usr ;; \
@@ -83,9 +82,9 @@ RUN set -eux; \
       -DLLVM_ENABLE_RUNTIMES="compiler-rt;libcxx;libcxxabi" \
       -DLLVM_TARGETS_TO_BUILD="${llvm_targets}" \
       -DLLVM_DEFAULT_TARGET_TRIPLE="${seed_triple}" \
-      -DLLVM_ENABLE_PER_TARGET_RUNTIME_DIR=ON \
+      -DLLVM_ENABLE_PER_TARGET_RUNTIME_DIR=OFF \
       -DLLVM_INSTALL_TOOLCHAIN_ONLY=ON \
-      -DLLVM_DISTRIBUTION_COMPONENTS="clang;clang-resource-headers;lld;llvm-ar;llvm-nm;llvm-ranlib" \
+      -DLLVM_DISTRIBUTION_COMPONENTS="clang;clang-resource-headers;lld;llvm-ar;llvm-nm;llvm-ranlib;llvm-profdata" \
       -DCLANG_CONFIG_FILE_SYSTEM_DIR="${SEED_PREFIX}/etc/clang" \
       -DLLVM_ENABLE_ASSERTIONS=OFF \
       -DLLVM_ENABLE_LIBEDIT=OFF \
@@ -99,12 +98,13 @@ RUN set -eux; \
       -DLLVM_PARALLEL_LINK_JOBS="${LLVM_PARALLEL_LINK_JOBS}" \
       -DCLANG_ENABLE_OBJC_REWRITER=OFF \
       -DCLANG_ENABLE_STATIC_ANALYZER=OFF \
-      -DRUNTIMES_CMAKE_ARGS="-DCOMPILER_RT_BUILD_CRT=OFF;-DCOMPILER_RT_BUILD_SANITIZERS=OFF;-DCOMPILER_RT_BUILD_LIBFUZZER=OFF;-DCOMPILER_RT_BUILD_PROFILE=OFF;-DCOMPILER_RT_BUILD_MEMPROF=OFF;-DCOMPILER_RT_BUILD_ORC=OFF;-DCOMPILER_RT_INCLUDE_TESTS=OFF;-DLIBCXX_ENABLE_SHARED=OFF;-DLIBCXX_ENABLE_STATIC=ON;-DLIBCXX_ENABLE_STATIC_ABI_LIBRARY=ON;-DLIBCXX_INCLUDE_BENCHMARKS=OFF;-DLIBCXX_INCLUDE_TESTS=OFF;-DLIBCXXABI_ENABLE_SHARED=OFF;-DLIBCXXABI_ENABLE_STATIC=ON;-DLIBCXXABI_INCLUDE_TESTS=OFF;-DLIBCXXABI_USE_LLVM_UNWINDER=OFF"; \
+      -DRUNTIMES_CMAKE_ARGS="-DCOMPILER_RT_BUILD_CRT=OFF;-DCOMPILER_RT_BUILD_SANITIZERS=OFF;-DCOMPILER_RT_BUILD_LIBFUZZER=OFF;-DCOMPILER_RT_BUILD_PROFILE=ON;-DCOMPILER_RT_BUILD_MEMPROF=OFF;-DCOMPILER_RT_BUILD_ORC=OFF;-DCOMPILER_RT_INCLUDE_TESTS=OFF;-DLIBCXX_ENABLE_SHARED=OFF;-DLIBCXX_ENABLE_STATIC=ON;-DLIBCXX_ENABLE_STATIC_ABI_LIBRARY=ON;-DLIBCXX_INCLUDE_BENCHMARKS=OFF;-DLIBCXX_INCLUDE_TESTS=OFF;-DLIBCXXABI_ENABLE_SHARED=OFF;-DLIBCXXABI_ENABLE_STATIC=ON;-DLIBCXXABI_INCLUDE_TESTS=OFF;-DLIBCXXABI_USE_LLVM_UNWINDER=OFF"; \
     ninja -C build -j "${NINJA_JOBS}" distribution runtimes; \
     ninja -C build install-distribution install-builtins install-runtimes; \
     mkdir -p "${SEED_PREFIX}/etc/clang"; \
-    printf '%s\n' "--gcc-toolchain=${gcc_toolchain}" > "${SEED_PREFIX}/etc/clang/clang.cfg"; \
-    printf '%s\n' "--gcc-toolchain=${gcc_toolchain}" > "${SEED_PREFIX}/etc/clang/clang++.cfg"; \
+    for driver in clang clang++; do \
+      printf '%s\n' "--gcc-toolchain=${gcc_toolchain}" "-L${SEED_PREFIX}/lib" > "${SEED_PREFIX}/etc/clang/$driver.cfg"; \
+    done; \
     rm -rf /tmp/clangup-seed-src
 
 # -----------------------------------------------------------------------------
@@ -117,14 +117,11 @@ ARG SEED_PREFIX
 ARG BASE_PROFILE=el7
 
 ENV CLANGUP_BUILDER_PREFIX=/opt/clangup-builder
-ENV CLANGUP_SEED_PREFIX=${SEED_PREFIX}
+ENV CLANGUP_BOOTSTRAP_PREFIX=${SEED_PREFIX}
 ENV PATH=${SEED_PREFIX}/bin:/opt/clangup-builder/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 ENV LD_LIBRARY_PATH=${SEED_PREFIX}/lib64:${SEED_PREFIX}/lib:/opt/clangup-builder/lib64:/opt/clangup-builder/lib:/opt/rh/devtoolset-11/root/usr/lib64
 ENV CC=${SEED_PREFIX}/bin/clang
 ENV CXX=${SEED_PREFIX}/bin/clang++
-ENV AR=${SEED_PREFIX}/bin/llvm-ar
-ENV NM=${SEED_PREFIX}/bin/llvm-nm
-ENV RANLIB=${SEED_PREFIX}/bin/llvm-ranlib
 
 SHELL ["/bin/bash", "-o", "pipefail", "-c"]
 
@@ -138,6 +135,14 @@ RUN set -eux; \
       el8) gcc_toolchain=/usr ;; \
       *) echo "unsupported BASE_PROFILE=${BASE_PROFILE}" >&2; exit 2 ;; \
     esac; \
+    ln -s "${gcc_toolchain}" /opt/clangup-gcc; \
+    printf '%s\n' '#include <vector>' 'int main() { return std::vector<int>().size(); }' | \
+      /opt/clangup-gcc/bin/g++ -std=c++14 -x c++ - -o /tmp/host-cxx; \
+    /tmp/host-cxx; \
+    test -f "${SEED_PREFIX}/lib/libc++.a"; \
+    test -f "${SEED_PREFIX}/lib/libc++abi.a"; \
+    test -f "${SEED_PREFIX}/include/c++/v1/vector"; \
+    test -f "$(clang --print-runtime-dir)/libclang_rt.profile-$(uname -m).a"; \
     clang++ -### -x c++ /dev/null 2> /tmp/seed-default-driver.txt; \
     grep -Fq "${gcc_toolchain}/" /tmp/seed-default-driver.txt; \
     printf '%s\n' \
@@ -181,6 +186,13 @@ RUN set -eux; \
       '}' > /tmp/seed-libcxx-cxx20-smoke.cc; \
     clang++ -std=c++20 -pthread -stdlib=libc++ -fuse-ld=lld \
       /tmp/seed-libcxx-cxx20-smoke.cc -o /tmp/seed-libcxx-cxx20-smoke; \
+    clang++ -std=c++20 -pthread -stdlib=libc++ -fuse-ld=lld -fprofile-generate \
+      /tmp/seed-libcxx-cxx20-smoke.cc -o /tmp/seed-instrumented; \
+    LLVM_PROFILE_FILE=/tmp/seed.profraw /tmp/seed-instrumented; \
+    llvm-profdata merge -o /tmp/seed.profdata /tmp/seed.profraw; \
+    clang++ -std=c++20 -pthread -stdlib=libc++ -fuse-ld=lld -flto=thin \
+      -fprofile-use=/tmp/seed.profdata /tmp/seed-libcxx-cxx20-smoke.cc -o /tmp/seed-feedback; \
+    /tmp/seed-feedback; \
     if ldd /tmp/seed-libcxx-cxx20-smoke | grep -E 'libstdc[+][+]|libc[+][+][.]so|libc[+][+]abi[.]so'; then \
       echo "seed libc++ C++20 smoke test has a shared C++ runtime dependency" >&2; \
       exit 1; \
@@ -213,7 +225,7 @@ RUN set -eux; \
     clang -fuse-ld=lld /tmp/seed-archive-main.c /tmp/libseed-smoke.a \
       -o /tmp/seed-archive-smoke; \
     /tmp/seed-archive-smoke; \
-    rm -f \
+    rm -f /tmp/host-cxx /tmp/seed-instrumented /tmp/seed-feedback /tmp/seed.profraw /tmp/seed.profdata \
       /tmp/seed-default-driver.txt \
       /tmp/seed-cxx-smoke.cc \
       /tmp/seed-libstdcxx-smoke /tmp/seed-libstdcxx-smoke.ldd \

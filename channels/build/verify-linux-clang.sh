@@ -150,7 +150,7 @@ for tool in \
   test -x "${prefix}/bin/${tool}"
 done
 
-if [[ "$channel" == libcxx && "$(uname -m)" == x86_64 ]]; then
+if [[ "$(uname -m)" == x86_64 ]]; then
   for input in \
     "$(readlink -f "${prefix}/bin/clang")" \
     "$(readlink -f "${prefix}/lib/libclang-cpp.so")" \

@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-root="${RUNNER_TEMP:?}/clangup-libcxx-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+root="${RUNNER_TEMP:?}/clangup-$CHANNEL-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
 mkdir -p "$root/home" out/stage
 export CLANGUP_BUILD_COMMIT=$GITHUB_SHA
 
 args=(
-  --channel libcxx --target "$TARGET"
+  --channel "$CHANNEL" --target "$TARGET"
   --source .cache/sources/llvm-project.tar.xz
   --source-date-epoch "$(git log -1 --format=%ct)"
 )
@@ -41,7 +41,7 @@ case "$STAGE" in
       --bolt-profile-archive out/bolt-Release/bolt-profiles.tar.zst)
     ;;
   *)
-    echo "Unsupported libcxx stage: $STAGE" >&2
+    echo "Unsupported LLVM stage: $STAGE" >&2
     exit 2
     ;;
 esac
@@ -62,11 +62,10 @@ else
   fi
   docker run "${options[@]}" --workdir /workspace \
     --mount type=bind,src="$PWD",dst=/workspace,readonly \
-    --mount type=bind,src="$PWD/.cache/bootstrap",dst=/opt/clangup-bootstrap,readonly \
     --mount type=bind,src="$root",dst=/build \
     --mount type=bind,src="$PWD/out/stage",dst=/out \
     -e CLANGUP_BUILD_COMMIT -e CLANGUP_BUILD_ENVIRONMENT_IDENTITY \
-    -e CLANGUP_BOOTSTRAP_KIND=channel-artifact -e CLANGUP_BOOTSTRAP_IDENTITY -e HOME=/build/home \
+    -e CLANGUP_BOOTSTRAP_KIND=seed-image -e CLANGUP_BOOTSTRAP_IDENTITY -e HOME=/build/home \
     "$CLANGUP_CONTAINER_IMAGE" python3 channels/build/run.py "${args[@]}" \
       --work /build/work --output /out --jobs "$(nproc)" --link-jobs 2
 fi
@@ -96,8 +95,12 @@ case "$STAGE" in
         --mount type=bind,src="$PWD/verify/prefix",dst=/opt/clangup,readonly \
         --mount type=bind,src="$PWD",dst=/workspace,readonly \
         "quay.io/centos/centos:$baseline" bash /workspace/channels/build/verify-clang-el.sh \
-          "el$baseline" /opt/clangup libcxx
-      bash .github/scripts/verify-cmake-modules.sh "$CLANGUP_CONTAINER_IMAGE"
+          "el$baseline" /opt/clangup "$CHANNEL"
+      module_flags=()
+      if [[ $CHANNEL == default ]]; then
+        module_flags+=(-DCMAKE_CXX_FLAGS=-stdlib=libc++)
+      fi
+      bash .github/scripts/verify-cmake-modules.sh "$CLANGUP_CONTAINER_IMAGE" "${module_flags[@]}"
     elif [[ $RUNNER_OS == macOS ]]; then
       bash channels/build/verify-cmake-modules.sh "$root/work/prefix" \
         -DCMAKE_OSX_SYSROOT="$(xcrun --sdk macosx --show-sdk-path)"

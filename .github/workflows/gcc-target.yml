@@ -1,0 +1,63 @@
+name: GCC target
+
+on:
+  workflow_call:
+    inputs:
+      target:
+        type: string
+        required: true
+      runner:
+        type: string
+        required: true
+      seed_image:
+        type: string
+        required: true
+      seed_identity:
+        type: string
+        required: true
+      verify_image:
+        type: string
+        required: true
+
+permissions:
+  contents: read
+  packages: read
+
+env:
+  TARGET: ${{ inputs.target }}
+  CLANGUP_CONTAINER_IMAGE: ${{ inputs.seed_image }}
+  CLANGUP_BUILD_ENVIRONMENT_IDENTITY: ${{ inputs.seed_image }}
+  CLANGUP_BOOTSTRAP_IDENTITY: ${{ inputs.seed_identity }}
+  VERIFY_IMAGE: ${{ inputs.verify_image }}
+
+jobs:
+  profile:
+    runs-on: ${{ inputs.runner }}
+    timeout-minutes: 360
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+      - uses: ./.github/actions/gcc-stage
+        with:
+          stage: profile
+
+  train:
+    needs: profile
+    runs-on: ${{ inputs.runner }}
+    timeout-minutes: 360
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+      - uses: ./.github/actions/gcc-stage
+        with:
+          stage: train
+          previous: profile
+
+  feedback:
+    needs: train
+    runs-on: ${{ inputs.runner }}
+    timeout-minutes: 360
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+      - uses: ./.github/actions/gcc-stage
+        with:
+          stage: feedback
+          previous: train

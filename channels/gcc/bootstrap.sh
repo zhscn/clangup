@@ -6,9 +6,6 @@ jobs=$2
 stage=$3
 
 case "$stage" in
-    bootstrap)
-        "$make" -j"$jobs" bootstrap
-        ;;
     profile)
         printf '%s\n' stagefeedback > stage_final
         "$make" -j"$jobs" stageprofile-bubble

@@ -14,13 +14,13 @@ class ManifestTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             args = argparse.Namespace(
-                channel="gcc-pgo",
+                channel="gcc",
                 gcc_stage="profile",
                 work=root / "work",
                 source=root / "gcc.tar.xz",
                 jobs=2,
             )
-            spec = release.resolve("gcc-pgo", "x86_64-unknown-linux-gnu")
+            spec = release.resolve("gcc", "x86_64-unknown-linux-gnu")
             tree = args.work / "source" / "gcc"
             profile_data = args.work / "build" / "profile.gcda"
 
@@ -35,6 +35,7 @@ class ManifestTest(unittest.TestCase):
             ):
                 RUN.build_gcc(args, spec)
                 self.assertEqual(run.call_args.args[0][-1], "profile")
+                args.source = None
                 args.gcc_stage = "feedback"
                 with self.assertRaisesRegex(SystemExit, "matching train checkpoint"):
                     RUN.build_gcc(args, spec)

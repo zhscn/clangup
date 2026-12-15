@@ -7,6 +7,15 @@ import release
 
 
 class ReleaseTest(unittest.TestCase):
+    def test_channels_share_build_scripts_by_compiler_family(self):
+        self.assertEqual(set(release.CHANNELS), {"default", "libcxx", "gcc"})
+        self.assertEqual(release.script_dir("default"), release.script_dir("libcxx"))
+        for channel in release.CHANNELS:
+            for system in ("linux", "macos"):
+                self.assertTrue(
+                    (release.script_dir(channel) / f"build-{system}.sh").is_file()
+                )
+
     def test_linux_driver_and_host_requirements(self):
         for channel in release.CHANNELS:
             for triple, (os_name, arch) in release.TARGETS.items():
@@ -15,14 +24,14 @@ class ReleaseTest(unittest.TestCase):
                 with self.subTest(channel=channel, triple=triple):
                     spec = release.resolve(channel, triple)
                     x86 = arch == "x86_64"
-                    gcc = channel.startswith("gcc")
+                    gcc = channel == "gcc"
                     libcxx = channel == "libcxx"
                     self.assertEqual(spec["release"]["channel"], channel)
                     self.assertEqual(
                         spec["optimization"],
                         {
-                            "pgo": channel in ("libcxx", "gcc-pgo"),
-                            "bolt": libcxx and x86,
+                            "pgo": True,
+                            "bolt": not gcc and x86,
                         },
                     )
                     host = spec["runtime_requirements"]
@@ -48,7 +57,7 @@ class ReleaseTest(unittest.TestCase):
     def test_macos_sdk_and_patches(self):
         for channel in release.CHANNELS:
             spec = release.resolve(channel, "arm64-apple-darwin")
-            gcc = channel.startswith("gcc")
+            gcc = channel == "gcc"
             self.assertEqual(
                 spec["runtime_requirements"]["min_macos_version"],
                 "14.0" if gcc else "11.0",
@@ -57,7 +66,7 @@ class ReleaseTest(unittest.TestCase):
                 spec["driver"]["cxx_stdlib"]["name"], "libstdc++" if gcc else "system"
             )
             self.assertEqual(bool(spec["source"]["patches"]), gcc)
-            self.assertFalse(spec["optimization"]["bolt"])
+            self.assertEqual(spec["optimization"], {"pgo": True, "bolt": False})
 
     def test_rejects_invalid_release_inputs(self):
         for key, value in [

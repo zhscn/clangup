@@ -157,9 +157,7 @@ def prepare_work(
             shutil.copyfile(profiles[0], merged_profile)
         else:
             profdata = (
-                Path(
-                    os.environ.get("CLANGUP_BOOTSTRAP_PREFIX", "/opt/clangup-bootstrap")
-                )
+                Path(os.environ.get("CLANGUP_BOOTSTRAP_PREFIX", "/opt/clangup-seed"))
                 / "bin"
                 / "llvm-profdata"
             )
@@ -308,6 +306,8 @@ def build_toolchain(
     env = os.environ.copy()
     env.update(
         {
+            "CLANGUP_CHANNEL": spec["release"]["channel"],
+            "CLANGUP_LLVM_VERSION": spec["release"]["version"],
             "CLANGUP_SOURCE": str(source),
             "CLANGUP_BUILD": str(work / "build"),
             "CLANGUP_PREFIX": str(prefix),
@@ -316,7 +316,6 @@ def build_toolchain(
             "CLANGUP_JOBS": str(jobs),
             "CLANGUP_LINK_JOBS": str(link_jobs),
             "CLANGUP_CPU_ISA": target.get("cpu_isa", ""),
-            "CLANGUP_OPTIMIZATION_PGO": "1" if spec["optimization"].get("pgo") else "0",
             "CLANGUP_OPTIMIZATION_BOLT": "1"
             if spec["optimization"].get("bolt")
             else "0",
@@ -338,9 +337,7 @@ def load_optimization_record(work: Path, spec: dict) -> dict[str, Any]:
     expected = spec["optimization"]
     path = work / "optimization.json"
     if not path.is_file():
-        if expected.get("pgo") or expected.get("bolt"):
-            fail("optimized build did not write optimization.json")
-        return {"pgo": {"enabled": False}, "bolt": {"enabled": False}}
+        fail("optimized build did not write optimization.json")
     record = load_json(path)
     if record.get("schema") != "clangup.optimization-build/v1":
         fail("optimization.json has an unsupported schema")
@@ -782,7 +779,9 @@ def parse_arguments() -> argparse.Namespace:
     parser = argparse.ArgumentParser()
     parser.add_argument("--channel", required=True, choices=CHANNELS)
     parser.add_argument("--target", required=True, choices=TARGETS)
-    parser.add_argument("--source", required=True, type=Path)
+    parser.add_argument(
+        "--source", type=Path, help="upstream archive for a fresh build"
+    )
     parser.add_argument("--work", required=True, type=Path)
     parser.add_argument("--output", required=True, type=Path)
     parser.add_argument("--jobs", type=int, default=max(1, os.cpu_count() or 1))
@@ -827,14 +826,17 @@ def parse_arguments() -> argparse.Namespace:
         action="store_true",
         help="reuse a work directory when its locked inputs are unchanged",
     )
-    return parser.parse_args()
+    args = parser.parse_args()
+    if args.source is None and args.gcc_stage not in ("train", "feedback"):
+        parser.error("--source is required to start a build")
+    return args
 
 
 def build_gcc(args: argparse.Namespace, spec: dict) -> None:
     target = spec["runtime_requirements"]
     work = args.work.resolve()
     stage = args.gcc_stage
-    seed = Path(os.environ.get("CLANGUP_BOOTSTRAP_PREFIX", "/opt/clangup-bootstrap"))
+    seed = Path(os.environ.get("CLANGUP_GCC_PREFIX", "/opt/clangup-gcc"))
     script = script_dir(args.channel) / f"build-{target['os']}.sh"
     stamp = work / "gcc-stage.json"
     inputs = {
@@ -866,7 +868,7 @@ def build_gcc(args: argparse.Namespace, spec: dict) -> None:
             str(prefix),
             str(seed),
             str(args.jobs),
-            stage or "bootstrap",
+            stage,
         ]
     )
     if stage == "train" and not any((work / "build").rglob("*.gcda")):
@@ -876,7 +878,7 @@ def build_gcc(args: argparse.Namespace, spec: dict) -> None:
         return
     verify = script.parent / f"verify-{target['os']}.sh"
     run(["bash", str(verify), str(prefix), str(work / "cxx20-smoke")])
-    package_target(args, spec, prefix, "gcc" if stage else "clang")
+    package_target(args, spec, prefix, "gcc")
 
 
 def package_target(
@@ -965,11 +967,11 @@ def main() -> None:
     if target["os"] != expected_os:
         fail(f"target OS {target['os']} does not match host {platform.system()}")
 
-    if args.gcc_stage and channel != "gcc-pgo":
-        fail("--gcc-stage requires the gcc-pgo channel")
+    if args.gcc_stage and channel != "gcc":
+        fail("--gcc-stage requires the gcc channel")
     if CHANNELS[channel] == "gcc":
-        if channel == "gcc-pgo" and not args.gcc_stage:
-            fail("gcc-pgo requires --gcc-stage")
+        if not args.gcc_stage:
+            fail("gcc requires --gcc-stage")
         if args.start_at != "instrumented" or args.stop_after != "bolt" or args.resume:
             fail("GCC stages are selected with --gcc-stage")
         build_gcc(args, spec)

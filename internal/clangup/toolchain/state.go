@@ -35,7 +35,7 @@ func (record InstallRecord) ID() string {
 }
 
 func CompilerPaths(channel string) (cc, cxx string) {
-	if channel == "gcc" || channel == "gcc-pgo" {
+	if channel == "gcc" {
 		return "bin/gcc", "bin/g++"
 	}
 	return "bin/clang", "bin/clang++"

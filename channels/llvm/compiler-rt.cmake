@@ -1,4 +1,5 @@
-# Final compiler-rt configuration for libcxx.
+# Build compiler-rt with the newly installed Clang.
+include("${CMAKE_CURRENT_LIST_DIR}/build-flags.cmake")
 
 set(_build "$ENV{CLANGUP_BUILD}")
 set(_prefix "$ENV{CLANGUP_PREFIX}")

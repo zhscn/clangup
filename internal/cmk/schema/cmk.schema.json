@@ -212,8 +212,8 @@
     "toolchainSelector": {
       "type": "string",
       "minLength": 1,
-      "description": "clangup channel (e.g. default, libcxx, gcc, gcc-pgo) or exact release (e.g. libcxx@23.1.7-1).",
-      "examples": ["default", "libcxx", "gcc", "gcc-pgo"]
+      "description": "clangup channel (e.g. default, libcxx, gcc) or exact release (e.g. libcxx@23.1.7-1).",
+      "examples": ["default", "libcxx", "gcc"]
     },
     "cmakeVariables": {
       "type": "object",

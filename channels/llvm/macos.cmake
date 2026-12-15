@@ -1,4 +1,4 @@
-# Apple Silicon bootstrap, tool and runtime configuration for libcxx.
+# Apple Silicon bootstrap, tool and runtime configuration for both Clang channels.
 
 set(CMAKE_C_COMPILER "$ENV{CLANGUP_APPLE_CLANG}" CACHE FILEPATH "" FORCE)
 set(CMAKE_CXX_COMPILER "$ENV{CLANGUP_APPLE_CLANGXX}" CACHE FILEPATH "" FORCE)

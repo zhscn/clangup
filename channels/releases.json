@@ -8,7 +8,7 @@
   "gcc": {
     "version": "16.2.0",
     "sha256": "e6738e29597f733270731aa90600f37ffdc045079dfc27ec7e8192cc81085c3e",
-    "releases": {"gcc": 1, "gcc-pgo": 1},
+    "releases": {"gcc": 1},
     "patches": {"macos": ["gcc-16.2.0-darwin.patch"]}
   }
 }

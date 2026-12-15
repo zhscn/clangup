@@ -1,4 +1,4 @@
-name: libcxx stage
+name: LLVM stage
 description: Build one stage using the target's input artifacts.
 inputs:
   stage:
@@ -29,27 +29,23 @@ runs:
         echo "DEVELOPER_DIR=$DEVELOPER_DIR" >> "$GITHUB_ENV"
         brew install cmake ninja zstd gnu-tar
     - if: runner.os == 'Linux'
-      uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3
-    - if: runner.os == 'Linux'
       uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3
       with:
         registry: ghcr.io
         username: ${{ github.actor }}
         password: ${{ github.token }}
-    - name: Prepare source and build environment
+    - name: Download LLVM source
       shell: bash
-      env:
-        BOLT_SAMPLING: ${{ inputs.stage == 'bolt-profile' && '1' || '0' }}
-      run: bash .github/scripts/prepare-libcxx-build.sh
+      run: python3 channels/build/release.py "$CHANNEL" --download .cache/sources/llvm-project.tar.xz
     - name: Run ${{ inputs.stage }}
       shell: bash
       env:
         STAGE: ${{ inputs.stage }}
         BUILD_TYPE: ${{ inputs.build_type }}
-      run: bash .github/scripts/libcxx-stage.sh
+      run: bash .github/scripts/llvm-stage.sh
     - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
       with:
-        name: libcxx-${{ inputs.artifact }}-${{ env.TARGET }}
+        name: ${{ env.CHANNEL }}-${{ inputs.artifact }}-${{ env.TARGET }}
         path: out/stage/
         compression-level: 0
         if-no-files-found: error

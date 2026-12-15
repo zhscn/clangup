@@ -11,7 +11,7 @@ from pathlib import Path
 from typing import Any
 
 ROOT = Path(__file__).resolve().parents[1]
-CHANNELS = {"default": "llvm", "libcxx": "llvm", "gcc": "gcc", "gcc-pgo": "gcc"}
+CHANNELS = {"default": "llvm", "libcxx": "llvm", "gcc": "gcc"}
 TARGETS = {
     "aarch64-unknown-linux-gnu": ("linux", "aarch64"),
     "arm64-apple-darwin": ("macos", "aarch64"),
@@ -58,7 +58,7 @@ def write_json(path: Path, value: Any) -> None:
 
 
 def script_dir(channel: str) -> Path:
-    return ROOT / ("gcc" if CHANNELS[channel] == "gcc" else channel)
+    return ROOT / CHANNELS[channel]
 
 
 def driver(channel: str, linux: bool) -> dict:
@@ -175,8 +175,8 @@ def resolve(channel: str, triple: str) -> dict:
         "driver_requirements": {"external_components": sorted(tools)},
         "driver": driver(channel, linux),
         "optimization": {
-            "pgo": channel in ("libcxx", "gcc-pgo"),
-            "bolt": channel == "libcxx" and linux and arch == "x86_64",
+            "pgo": True,
+            "bolt": not gcc and linux and arch == "x86_64",
         },
     }
 

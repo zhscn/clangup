@@ -8,14 +8,15 @@ This guide walks through day-to-day workflows with `clangup` and `cmk`, from ins
 
 ### Choosing a channel
 
-`clangup` distributes prebuilt LLVM/Clang toolchains organized by **channel**. A selector can name a floating channel (such as `libcxx`) or an exact release (`libcxx@23.1.7-1`).
+`clangup` distributes prebuilt Clang and GCC toolchains organized by **channel**. A selector can name a floating channel (such as `libcxx`) or an exact release (`libcxx@23.1.7-1`).
 
-| Clang channel | Linux (`x86_64` / `aarch64`) | macOS (`aarch64`) |
+| Channel | Linux (`x86_64` / `aarch64`) | macOS (`aarch64`) |
 | --- | --- | --- |
 | `default` | System libstdc++, system linker, libgcc | Apple SDK libc++, system linker |
 | `libcxx` | Bundled static libc++, LLD, compiler-rt, libgcc_s | Apple SDK libc++, system linker |
+| `gcc` | GCC with libstdc++ and libgcc | GCC with libstdc++ and libgcc |
 
-The `libcxx` compiler uses profile-guided optimization on both platforms. Linux builds also use ThinLTO and, on x86-64, BOLT. Running it on x86-64 Linux requires an x86-64-v3 CPU. On older x86-64 hosts, use `default` and pass `-stdlib=libc++` to compile and link with the bundled static libc++.
+All three channels use profile-guided optimization. Both Clang channels also use ThinLTO on Linux and BOLT on x86-64 Linux. The `libcxx` channel requires an x86-64-v3 CPU on x86-64 Linux. On older x86-64 hosts, use `default` and pass `-stdlib=libc++` to compile and link with the bundled static libc++.
 
 ### Everyday toolchain commands
 
@@ -84,7 +85,7 @@ cmk init
 ```
 
 `cmk init` inspects the host and repository automatically:
-- **Toolchains** — Suggests installed toolchains from `default`, `libcxx`, `gcc` and `gcc-pgo`, preferring the active default. Pass `--toolchain` to select a custom channel.
+- **Toolchains** — Suggests installed toolchains from `default`, `libcxx` and `gcc`, preferring the active default. Pass `--toolchain` to select a custom channel.
 - **Compiler launcher** — Detects `ccache` or `sccache` on `PATH`.
 - **Vendor directories** — Detects `third_party/`, `vendor/`, and `external/` and excludes them from `cmk fmt` and `cmk lint`.
 - **`.gitignore`** — Checks whether `build/`, `compile_commands.json`, `CMakeUserPresets.json`, and `cmk.dev.yaml` are ignored.

@@ -11,20 +11,27 @@ script_dir="$(CDPATH= cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 : "${CLANGUP_JOBS:?}"
 : "${CLANGUP_LINK_JOBS:?}"
 : "${CLANGUP_CPU_ISA:?}"
-: "${CLANGUP_OPTIMIZATION_PGO:?}"
 : "${CLANGUP_OPTIMIZATION_BOLT:?}"
+
+case "${CLANGUP_CHANNEL:?}" in
+  default|libcxx) ;;
+  *) echo "Unknown Clang channel: $CLANGUP_CHANNEL" >&2; exit 1 ;;
+esac
 
 start_at="${CLANGUP_START_AT:-instrumented}"
 stop_after="${CLANGUP_STOP_AFTER:-bolt}"
 
-if [[ "${CLANGUP_OPTIMIZATION_PGO}" != 1 ]]; then
-  echo "libcxx requires PGO for every target" >&2
-  exit 1
-fi
-
-export CLANGUP_BOOTSTRAP_PREFIX="${CLANGUP_BOOTSTRAP_PREFIX:-/opt/clangup-bootstrap}"
+export CLANGUP_BOOTSTRAP_PREFIX="${CLANGUP_BOOTSTRAP_PREFIX:-/opt/clangup-seed}"
 export CLANGUP_BUILDER_PREFIX="${CLANGUP_BUILDER_PREFIX:-/opt/clangup-builder}"
 export CLANGUP_BUILD_CONFIG_DIR="${script_dir}"
+
+if [[ "$start_at" == instrumented ]]; then
+  seed_version=$("${CLANGUP_BOOTSTRAP_PREFIX}/bin/clang" -dumpversion)
+  if [[ ${seed_version%%.*} != "${CLANGUP_LLVM_VERSION%%.*}" ]]; then
+    echo "LLVM $CLANGUP_LLVM_VERSION needs a matching Clang seed, found $seed_version" >&2
+    exit 1
+  fi
+fi
 
 case "${CLANGUP_ARCH}" in
   x86_64)
@@ -132,8 +139,10 @@ stage_instrumented() {
     "${CLANGUP_INSTRUMENTED_PREFIX}/lib/clang"
   cp -a "${CLANGUP_BOOTSTRAP_PREFIX}/include/c++/." \
     "${CLANGUP_INSTRUMENTED_PREFIX}/include/c++/"
-  cp -a "${CLANGUP_BOOTSTRAP_PREFIX}/lib/clang/." \
-    "${CLANGUP_INSTRUMENTED_PREFIX}/lib/clang/"
+  # Preserve the new compiler's headers and add the matching seed runtimes.
+  local resource runtime_dir
+  resource=$("${CLANGUP_INSTRUMENTED_PREFIX}/bin/clang" --print-resource-dir)
+  cp -a "${CLANGUP_BOOTSTRAP_PREFIX}/lib/clang/${resource##*/}/lib" "$resource/"
   cp -a "${CLANGUP_BOOTSTRAP_PREFIX}/lib/libc++.a" \
     "${CLANGUP_BOOTSTRAP_PREFIX}/lib/libc++abi.a" \
     "${CLANGUP_INSTRUMENTED_PREFIX}/lib/"

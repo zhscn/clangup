@@ -14,15 +14,24 @@ class PackageTest(unittest.TestCase):
         self.addCleanup(temp.cleanup)
         self.targets = Path(temp.name) / "targets"
         self.output = Path(temp.name) / "release"
+        self.linux = self.targets / "x86_64-unknown-linux-gnu"
+        self.build_packages("libcxx")
+
+    def build_packages(self, channel):
         for triple in TARGETS:
             directory = self.targets / triple
-            directory.mkdir(parents=True)
+            directory.mkdir(parents=True, exist_ok=True)
             artifact = directory / "toolchain.tar.zst"
             artifact.write_bytes(triple.encode())
             write_target_output(
-                directory, resolve("libcxx", triple), artifact, {"commit": "abc"}
+                directory, resolve(channel, triple), artifact, {"commit": "abc"}
             )
-        self.linux = self.targets / "x86_64-unknown-linux-gnu"
+
+    def test_reuse_is_scoped_to_the_requested_channel(self):
+        with self.assertRaisesRegex(SystemExit, "different build inputs"):
+            verify("default", self.targets, "abc")
+        self.build_packages("default")
+        verify("default", self.targets, "abc")
 
     def test_only_client_metadata_is_published(self):
         assemble("libcxx", self.targets, self.output)
@@ -45,13 +54,13 @@ class PackageTest(unittest.TestCase):
 
     def test_reuse_requires_linux_but_publication_requires_all_targets(self):
         (self.targets / "arm64-apple-darwin/manifest.json").unlink()
-        verify(self.targets, "abc")
+        verify("libcxx", self.targets, "abc")
         with self.assertRaisesRegex(SystemExit, "target set"):
             assemble("libcxx", self.targets, self.output)
 
     def test_rejects_wrong_commit(self):
         with self.assertRaisesRegex(SystemExit, "commit"):
-            verify(self.targets, "def")
+            verify("libcxx", self.targets, "def")
 
     def test_rejects_changed_source(self):
         path = self.linux / "build-info.json"
@@ -59,12 +68,12 @@ class PackageTest(unittest.TestCase):
         info["source"]["patches"].clear()
         write_json(path, info)
         with self.assertRaisesRegex(SystemExit, "different build inputs"):
-            verify(self.targets, "abc")
+            verify("libcxx", self.targets, "abc")
 
     def test_rejects_changed_artifact(self):
         (self.linux / "toolchain.tar.zst").write_bytes(b"other")
         with self.assertRaisesRegex(SystemExit, "manifest"):
-            verify(self.targets, "abc")
+            verify("libcxx", self.targets, "abc")
 
     def test_rejects_mixed_channels(self):
         with self.assertRaisesRegex(SystemExit, "different build inputs"):

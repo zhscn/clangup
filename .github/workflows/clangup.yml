@@ -4,15 +4,12 @@ on:
   pull_request:
     paths:
       - .github/workflows/clangup.yml
-      - .github/workflows/default-channel.yml
-      - .github/workflows/gcc-channel.yml
-      - .github/workflows/gcc-pgo-*.yml
-      - .github/scripts/verify-cmake-modules.sh
-      - .github/scripts/gcc-pgo-stage.sh
-      - .github/workflows/libcxx-*.yml
-      - .github/actions/libcxx-stage/**
-      - .github/scripts/libcxx-*.sh
-      - .github/scripts/prepare-libcxx-build.sh
+      - .github/workflows/*-channel.yml
+      - .github/workflows/channel.yml
+      - .github/workflows/*-target.yml
+      - .github/actions/*-stage/**
+      - .github/scripts/*.sh
+      - docker/clangup-seed/version.env
       - .github/workflows/clangup-release.yml
       - cmd/**
       - internal/**
@@ -24,15 +21,12 @@ on:
       - main
     paths:
       - .github/workflows/clangup.yml
-      - .github/workflows/default-channel.yml
-      - .github/workflows/gcc-channel.yml
-      - .github/workflows/gcc-pgo-*.yml
-      - .github/scripts/verify-cmake-modules.sh
-      - .github/scripts/gcc-pgo-stage.sh
-      - .github/workflows/libcxx-*.yml
-      - .github/actions/libcxx-stage/**
-      - .github/scripts/libcxx-*.sh
-      - .github/scripts/prepare-libcxx-build.sh
+      - .github/workflows/*-channel.yml
+      - .github/workflows/channel.yml
+      - .github/workflows/*-target.yml
+      - .github/actions/*-stage/**
+      - .github/scripts/*.sh
+      - docker/clangup-seed/version.env
       - .github/workflows/clangup-release.yml
       - cmd/**
       - internal/**
@@ -72,24 +66,8 @@ jobs:
         run: |
           python3 -m py_compile channels/build/*.py
           python3 -m unittest discover -s channels/build -p 'test_*.py'
-          python3 -m unittest discover -s channels/default -p 'test_*.py'
-          python3 -m unittest discover -s channels/libcxx -p 'test_*.py'
-          for script in \
-            .github/scripts/verify-cmake-modules.sh \
-            channels/build/verify-*.sh \
-            channels/default/build-linux.sh \
-            channels/default/build-macos.sh \
-            channels/libcxx/build-linux.sh \
-            channels/libcxx/build-macos.sh \
-            channels/gcc/build-linux.sh \
-            channels/gcc/verify-linux.sh \
-            channels/gcc/build-macos.sh \
-            channels/gcc/verify-macos.sh \
-            channels/gcc/bootstrap.sh \
-            .github/scripts/gcc-pgo-stage.sh \
-            .github/scripts/prepare-libcxx-build.sh \
-            .github/scripts/libcxx-reuse.sh \
-            .github/scripts/libcxx-stage.sh; do
+          python3 -m unittest discover -s channels/llvm -p 'test_*.py'
+          for script in .github/scripts/*.sh channels/{build,llvm,gcc}/*.sh; do
             bash -n "$script"
           done
 

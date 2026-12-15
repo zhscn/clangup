@@ -153,7 +153,7 @@ func normalizeChoice(value string) string {
 	}
 }
 
-var scaffoldChannels = []string{"default", "libcxx", "gcc", "gcc-pgo"}
+var scaffoldChannels = []string{"default", "libcxx", "gcc"}
 
 // An installed channel can outlive its releases in the public index.
 // Suggest maintained channels for new projects and accept any explicit selector.
@@ -363,14 +363,8 @@ func renderCmkYAML(plan initPlan) string {
 	b.WriteString("# Toolchain selectors are resolved in exact-platform, OS, default order.\n")
 	b.WriteString("# Channels: " + strings.Join(scaffoldChannels, ", ") + " (or <channel>@<ver>-<rel>).\n")
 	if plan.Toolchain != "" {
-		channel, _, _ := strings.Cut(plan.Toolchain, "@")
 		b.WriteString("toolchain:\n")
-		if channel == "gcc-pgo" {
-			b.WriteString("  linux: " + yamlInlineString(plan.Toolchain) + "\n")
-			b.WriteString("  # macos: gcc\n")
-		} else {
-			b.WriteString("  default: " + yamlInlineString(plan.Toolchain) + "\n")
-		}
+		b.WriteString("  default: " + yamlInlineString(plan.Toolchain) + "\n")
 	} else {
 		b.WriteString("# toolchain:\n")
 		b.WriteString("#   default: default\n")

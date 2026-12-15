@@ -1,15 +1,32 @@
-# libcxx build
+# Building the Clang channels
 
-Run **libcxx channel** on `main` to build and publish the three targets.
+The `default` and `libcxx` workflows use the same build stages. On Linux,
+the compiler itself links static libc++. The driver settings control how
+the installed compiler builds user programs.
+
+| Channel | Linux driver defaults | x86-64 host requirement |
+| --- | --- | --- |
+| `default` | System libstdc++, linker and GCC runtime | x86-64 |
+| `libcxx` | Static libc++, LLD, compiler-rt and libgcc unwinding | x86-64-v3 |
+
+Both Linux packages include libc++ module sources. Projects using `default`
+can select them with `-stdlib=libc++`. The [driver patch](../../docs/linux-libcxx-module-manifest.md)
+keeps the module manifest paired with the selected library. Both AArch64
+Linux builds target Armv8-A. On Apple Silicon both channels use the SDK's
+libc++ and linker.
+
+## Running a release
+
+Run **default channel** or **libcxx channel** on `main` to publish three targets.
 Leave `reuse_run_id` empty for a full build. If both Linux packages completed
 and macOS needs another build, enter the original run ID while its artifacts
 are available. This skips Linux compilation and BOLT sampling. All macOS
 stages run again with Xcode 27.2 so the same compiler produces and consumes
 the profiles.
 
-The workflow accepts packages from a completed **libcxx channel** run
+The workflow accepts packages from a completed run of the same channel
 dispatched on `main`. Before rebuilding macOS, the workflow compares the
-Linux build scripts, checks the source and patch hashes against the
+Linux build scripts and seed version, checks the source and patch hashes against the
 [current release inputs](../README.md), and verifies each archive and
 manifest. The CI build records retain the original commit for each
 imported package.
@@ -21,8 +38,11 @@ jobs use it to compile Clang and LLD on Linux or Clang on macOS. Each job
 merges its raw profiles into a single `clang.profdata`. The final build
 combines both profiles and uses them to optimize the distribution.
 
-Linux builds use the published `default` toolchain and the clangup
-builder image. Both Linux targets use ThinLTO. macOS builds use Apple Clang
+Linux builds use Clang and `llvm-profdata` from the
+[seed image](../../docker/clangup-seed/). The system libstdc++ on EL7
+cannot compile the training workload. Both channels explicitly select
+the bundled libc++ and LLD for training and compiler-rt. The final Linux
+builds use ThinLTO. macOS builds use Apple Clang
 and the SDK tools supplied by Xcode. The macOS and Linux AArch64 jobs produce
 their target packages during the final build.
 
