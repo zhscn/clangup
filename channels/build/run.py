@@ -516,9 +516,10 @@ def validate_linux_runtime_layout(prefix: Path) -> Path:
     for name in ("libc++.a", "libc++abi.a", "libc++.modules.json"):
         if not (target_libdir / name).is_file():
             fail(f"installed static C++ runtime is missing: {target_libdir / name}")
-    std_module = prefix / "share" / "libc++" / "v1" / "std.cppm"
-    if not std_module.is_file():
-        fail(f"installed libc++ module source is missing: {std_module}")
+    for name in ("std.cppm", "std.compat.cppm"):
+        source = prefix / "share" / "libc++" / "v1" / name
+        if not source.is_file():
+            fail(f"installed libc++ module source is missing: {source}")
     config_site = prefix / "include" / "c++" / "v1" / "__config_site"
     if not config_site.is_file():
         fail(f"installed libc++ configuration is missing: {config_site}")
@@ -618,18 +619,15 @@ unset _clangup_prefix
                 'set(CMAKE_NM "${CMAKE_CURRENT_LIST_DIR}/bin/llvm-nm")',
             ]
         )
-    module_defaults = {"CMAKE_CXX_COMPILER_CLANG_SCAN_DEPS": "bin/clang-scan-deps"}
-    if target.get("driver", {}).get("cxx_stdlib") == "libc++":
-        module_defaults["CMAKE_CXX_STDLIB_MODULES_JSON"] = "lib/libc++.modules.json"
-    for variable, relative_path in module_defaults.items():
-        if (prefix / relative_path).is_file():
-            lines.extend(
-                [
-                    f"if(NOT DEFINED {variable})",
-                    f'  set({variable} "${{CMAKE_CURRENT_LIST_DIR}}/{relative_path}")',
-                    "endif()",
-                ]
-            )
+    # CMake asks the driver for the manifest of the selected standard library.
+    if (prefix / "bin" / "clang-scan-deps").is_file():
+        lines.extend(
+            [
+                "if(NOT DEFINED CMAKE_CXX_COMPILER_CLANG_SCAN_DEPS)",
+                '  set(CMAKE_CXX_COMPILER_CLANG_SCAN_DEPS "${CMAKE_CURRENT_LIST_DIR}/bin/clang-scan-deps")',
+                "endif()",
+            ]
+        )
     (prefix / "toolchain.cmake").write_text("\n".join(lines) + "\n", encoding="utf-8")
 
 

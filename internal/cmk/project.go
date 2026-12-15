@@ -494,7 +494,7 @@ func (p *Project) buildEnv(layers ...map[string]string) ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
-	return p.commandEnv(append([]map[string]string{tc.envMap()}, layers...)...), nil
+	return p.commandEnv(append([]map[string]string{p.toolchainEnv(tc, os.Getenv("PATH"))}, layers...)...), nil
 }
 
 // ccacheEnv configures ccache for cross-worktree reuse when the CMake

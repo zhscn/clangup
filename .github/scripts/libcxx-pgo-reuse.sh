@@ -17,7 +17,8 @@ commit=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$REUSE_RUN_ID" |
 
 git fetch --no-tags --depth=1 origin "$commit"
 git diff --exit-code "$commit" HEAD -- "$CHANNEL_ROOT" ':(exclude)**/*.md' \
-  channels/build/run.py .github/scripts/{prepare-libcxx-pgo-build,libcxx-pgo-stage}.sh \
+  channels/build/run.py channels/build/verify-cmake-modules.sh \
+  .github/scripts/{prepare-libcxx-pgo-build,libcxx-pgo-stage,verify-cmake-modules}.sh \
   .github/workflows/libcxx-pgo-target.yml docker/clangup-pgo-builder
 
 gh run download "$REUSE_RUN_ID" --name libcxx-pgo-plan --dir out/previous-plan

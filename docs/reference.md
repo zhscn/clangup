@@ -278,7 +278,30 @@ During `cmk config`, `cmk` injects the resolved toolchain as follows:
 1. **No user `CMAKE_TOOLCHAIN_FILE`** — Passes `-DCMAKE_TOOLCHAIN_FILE=<clangup-prefix>/toolchain.cmake` (or `-DCMAKE_C_COMPILER=... -DCMAKE_CXX_COMPILER=...` for system compilers).
 2. **User `vcpkg` toolchain file** — Preserves the user's `-DCMAKE_TOOLCHAIN_FILE=.../vcpkg.cmake` and injects `-DVCPKG_CHAINLOAD_TOOLCHAIN_FILE=<clangup-prefix>/toolchain.cmake`.
 3. **Other custom `CMAKE_TOOLCHAIN_FILE`** — Preserves the user's toolchain file and injects `-DCMAKE_C_COMPILER` and `-DCMAKE_CXX_COMPILER`.
-4. **C++20/23 modules** — When present in the `clangup` toolchain (and not already defined by the user), injects `-DCMAKE_CXX_COMPILER_CLANG_SCAN_DEPS=<prefix>/bin/clang-scan-deps` and (for `libc++` toolchains) `-DCMAKE_CXX_STDLIB_MODULES_JSON=<prefix>/lib/libc++.modules.json`.
+4. **C++ modules** — cmk sets `CMAKE_CXX_COMPILER_CLANG_SCAN_DEPS` to the toolchain's scanner when available, unless the project supplies its own value.
+
+CMake 4.5 detects the standard library when it enables C++. It asks the
+compiler for the matching module manifest. Select one standard library per
+build tree. A target-specific `-stdlib=` option arrives too late to change
+that selection. Use [`CMAKE_CXX_STDLIB_MODULES_JSON`](https://cmake.org/cmake/help/v4.5/variable/CMAKE_CXX_STDLIB_MODULES_JSON.html)
+for an explicit override if the compiler cannot locate the file. If an older
+toolchain file sets the variable conditionally, set it to an empty string in
+`cmake.variables` to enable automatic discovery. Run `cmk config --fresh`
+after changing a toolchain file in place.
+
+### Toolchain environment
+
+Configuration, builds, Cargo, recipes, generated presets and developer shells
+share `CC`, `CXX`, and `CMK_TOOLCHAIN_FILE` when the toolchain provides one.
+On Linux, cmk also supplies the toolchain's `AR`, `NM` and `RANLIB` when
+available. macOS uses the system archive tools.
+
+Managed CMake and Ninja directories precede the compiler's `bin` directory on
+`PATH`. Presets expand `$penv{PATH}` when CMake runs. Developer shells also
+add dependency executables after the toolchain. An explicit project `env.PATH`
+replaces the inherited part of the path. Recipes use their own filtered
+environment and can pass `-DCMAKE_TOOLCHAIN_FILE="$CMK_TOOLCHAIN_FILE"` to a
+nested configure.
 
 ### pkg-config search path
 
@@ -293,10 +316,10 @@ CMake can cache a library location after a successful lookup. When cmk supplies 
 
 ### File API queries & automatic reconfiguration
 
-`cmk` plants stateless CMake File API v1 queries (`codemodel-v2`, `cache-v2`, `cmakeFiles-v1`, `toolchains-v1`) in `<build-dir>/.cmake/api/v1/query/` and configures managed trees with `-DCMAKE_SUPPRESS_REGENERATION=ON` so `ninja` never re-runs `cmake` with an stripped environment behind `cmk`'s back.
+`cmk` plants stateless CMake File API v1 queries (`codemodel-v2`, `cache-v2`, `cmakeFiles-v1`, `toolchains-v1`) in `<build-dir>/.cmake/api/v1/query/` and configures managed trees with `-DCMAKE_SUPPRESS_REGENERATION=ON` so `ninja` never re-runs `cmake` with a stripped environment behind `cmk`'s back.
 
-Before building, testing, running, installing, compiling TUs, or linting, `cmk` checks whether the managed tree is stale:
-1. Missing `CMakeCache.txt`, missing File API replies, or missing/mismatched `<build-dir>/.cmk/injection.json` hash (covering generator, toolchain, launcher, dependency exports, multi-config flags, `variables`, `args`, `env`, and ad-hoc `cmk config -- ...` flags).
+Before building, testing, running, installing, compiling TUs, preparing dependencies, or linting, `cmk` checks whether the managed tree is stale:
+1. Missing `CMakeCache.txt`, missing File API replies, or missing/mismatched `<build-dir>/.cmk/injection.json` hash (covering generator, toolchain identity including the artifact digest, launcher, dependency exports, multi-config flags, `variables`, `args`, `env`, and ad-hoc `cmk config -- ...` flags).
 2. Any non-generated input recorded in `cmakeFiles-v1` is missing or newer than the File API index timestamp.
 3. Any `file(GLOB ... CONFIGURE_DEPENDS)` expression recorded in `cmakeFiles-v1` matches a different file list than at configure time.
 
@@ -334,7 +357,7 @@ cmk runs `bash <script>` in `$CMK_WORK` with a filtered environment. It preserve
 | `CMAKE_PREFIX_PATH` | Colon-separated prefixes of all transitive `needs`. |
 | `PKG_CONFIG_PATH` | Colon-separated `lib/pkgconfig`, `lib64/pkgconfig`, and `share/pkgconfig` directories of transitive `needs`. |
 | `CC`, `CXX` | Resolved C and C++ compiler paths (`clangup` `bin/` is also prepended to `PATH`). |
-| `AR`, `RANLIB`, `NM` | Set to bundled `llvm-ar`, `llvm-ranlib`, `llvm-nm` on Linux `clangup` toolchains (macOS retains Apple system archive tools). |
+| `AR`, `RANLIB`, `NM` | Set to the bundled archive tools on Linux `clangup` toolchains (macOS retains Apple system archive tools). |
 
 ### Custom CMake exports (`.cmk-exports`)
 
@@ -355,13 +378,13 @@ cmk collects exports in dependency name order before appending project, preset, 
 | `cmk/deps/*` | **Commit** | Project-owned dependency build scripts and patches. |
 | `cmk.dev.yaml` | **Ignore** | Machine-local `cmk dev` dependency path overrides. Rejected by `--locked`. |
 | `CMakeUserPresets.json` | **Ignore** | Machine-local CMake presets generated by `cmk config` (contains host-absolute toolchain and store paths). |
-| `compile_commands.json` | **Ignore** | Root compilation database mirrored from the active build tree (with synthetic C++ module stdlib BMI commands stripped). |
+| `compile_commands.json` | **Ignore** | Root compilation database for the selected configuration, including module sources that only have precompile commands. |
 
 ---
 
 ## 5. CLI reference
 
-### Shared variant flags (`cmk build`, `run`, `test`, `install`, `build-tu`)
+### Shared variant flags (`cmk build`, `run`, `test`, `install`, `build-tu`, `prepare`)
 
 | Flag | Description |
 | --- | --- |
@@ -382,6 +405,7 @@ cmk collects exports in dependency name order before appending project, preset, 
 - **`cmk run [target] [-t|--target <t>] [--no-build] [-- <program-args...>]`** (`r`) — Build and run an executable target.
 - **`cmk test [regex...] [-t|--target <t>]... [-L|--label <lbl>]... [--no-build] [-- <ctest-args...>]`** (`t`) — Build tests and run `ctest`.
 - **`cmk install [--prefix <dir>] [--component <name>] [--strip] [--no-build]`** — Build and install via `cmake --install`.
+- **[`cmk prepare [source...]`](usage.md#preparing-module-dependencies-for-tools)** — Prepare generated Rust headers, Ninja module maps and required BMIs. Omit the source list to cover the selected configuration. Existing unmanaged trees must export `compile_commands.json`.
 - **`cmk build-tu [source-or-target...]`** (`tu`) — Build Ninja object targets resolved from source paths, exact object target names, or unambiguous substrings.
 - **`cmk fmt [path...] [-a|--all | -s|--staged | -u|--unstaged | --commit <rev> | --branch[=<base>]] [-j|--jobs <n>] [-d|--dry-run | --check] [--diff] [--json] [-v|--verbose]`** (`f`) — Run `clang-format` on selected files or directories (directories are walked recursively, skipping hidden directories, CMake/Ninja build trees, and `format.ignore`). Exits `0` when clean/formatted, `1` when check/diff finds unformatted files, and `2` on configuration or tool errors.
 - **`cmk lint [path...] [-b|-p|-c] [-i|--interactive | -a|--all | -s|--staged | -u|--unstaged | --commit <rev> | --branch[=<base>]] [-j|--jobs <n>] [--fix] [-W|--warnings-as-errors] [--json] [-v|--verbose]`** (`l`) — Run `clang-tidy`, deduplicating identical diagnostics across translation units (such as shared headers). With `--fix` and multiple files/jobs, exports fixes in parallel and applies them via `clang-apply-replacements` (falling back to serial `--fix` when unavailable). Exits `0` when clean (or warnings only without `-W`), `1` on lint errors/warnings-as-errors, and `2` on configuration or tool errors.
@@ -393,7 +417,7 @@ cmk collects exports in dependency name order before appending project, preset, 
 - **`cmk env`** — Print `export` statements for the project environment.
 - **`cmk shell [-- <cmd...>]`** — Run `$SHELL` or `<cmd...>` inside the project environment.
 - **`cmk schema [-o|--output <file>]`** — Print or write the JSON Schema for `cmk.yaml`.
-- **`cmk doctor`** — Inspect project, toolchain, build tools, launcher, dependencies, and build directories (read-only).
+- **`cmk doctor`** — Inspect project, toolchain, build tools, launcher, dependencies and build directories. For configured trees, report the manifest CMake detected and check its module source paths without running a build.
 - **`cmk completion <bash|zsh|fish|powershell>`** — Generate shell completion script.
 - **`cmk version`** (`-V, --version`) — Print the `cmk` version.
 

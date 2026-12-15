@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"io/fs"
 	"maps"
+	"os"
 	"os/exec"
 	"path"
 	"path/filepath"
@@ -173,7 +174,7 @@ func prepareRustPackages(p *Project, tc *Toolchain, buildDir string) error {
 	if err != nil {
 		return err
 	}
-	baseEnv := p.commandEnv(tc.envMap())
+	baseEnv := p.commandEnv(p.toolchainEnv(tc, os.Getenv("PATH")))
 	host := detectRustHostTriple(p.Root, baseEnv)
 	for _, name := range sortedRustNames(p.Cfg.Rust) {
 		c := p.Cfg.Rust[name]
@@ -194,7 +195,7 @@ func prepareRustPackages(p *Project, tc *Toolchain, buildDir string) error {
 				env["CXX_"+key] = tc.CXX
 			}
 		}
-		if err := writeRustCMakeConfig(p.Root, buildDir, name, c, cargo, p.commandEnvOverrides(tc.envMap(), env)); err != nil {
+		if err := writeRustCMakeConfig(p.Root, buildDir, name, c, cargo, p.commandEnvOverrides(p.toolchainEnv(tc, os.Getenv("PATH")), env)); err != nil {
 			return err
 		}
 	}

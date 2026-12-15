@@ -125,6 +125,7 @@ jobs:
           mkdir -p verify/prefix
           tar --use-compress-program=unzstd -xf out/${{ matrix.triple }}/toolchain.tar.zst -C verify/prefix
           docker run --rm --network host --mount type=bind,src="$PWD/verify/prefix",dst=/opt/clangup,readonly --mount type=bind,src="$PWD",dst=/workspace,readonly "${{ matrix.verify_image }}" bash "/workspace/$CHANNEL_ROOT/build/verify-linux.sh" /opt/clangup "${{ matrix.profile }}"
+          bash .github/scripts/verify-cmake-modules.sh "${{ steps.bootstrap.outputs.ref }}" -DCMAKE_CXX_FLAGS=-stdlib=libc++
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: default-target-${{ matrix.triple }}

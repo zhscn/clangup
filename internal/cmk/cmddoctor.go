@@ -1,6 +1,7 @@
 package cmk
 
 import (
+	"encoding/json"
 	"fmt"
 	"os"
 	"os/exec"
@@ -99,6 +100,7 @@ func cmdDoctor() error {
 					c.ok("%s — configuration current", d)
 				}
 			}
+			doctorModuleTree(c, abs)
 		}
 	}
 
@@ -210,12 +212,92 @@ func doctorToolchain(c *doctorChecker, p *Project) {
 		stdlib = "system"
 	}
 	c.note("default C++ stdlib: %s", stdlib)
-	switch {
-	case tc.ScanDeps != "" && tc.StdlibModulesJSON != "":
-		c.ok("C++ modules ready (clang-scan-deps + libc++.modules.json)")
-	case tc.ScanDeps != "":
-		c.note("C++ module scanner present (clang-scan-deps)")
+	if tc.ScanDeps != "" {
+		c.ok("module scanner %s", tc.ScanDeps)
+	} else if strings.HasSuffix(tc.CXX, "clang++") {
+		c.warn("clang-scan-deps missing from the selected toolchain")
 	}
+	if path := tc.Tools["clangd"]; path != "" {
+		c.note("clangd %s", path)
+	}
+	if tc.StdlibModulesJSON != "" {
+		c.note("bundled libc++ manifest %s", tc.StdlibModulesJSON)
+	}
+}
+
+// CMake records the detected manifest in its compiler description even when
+// the cache contains no override. Read the generated values without executing
+// project code or assuming that the project uses the driver's default library.
+func doctorModuleTree(c *doctorChecker, dir string) {
+	cache, err := readCMakeCache(filepath.Join(dir, "CMakeCache.txt"))
+	if err != nil {
+		return
+	}
+	version := cache["CMAKE_CACHE_MAJOR_VERSION"] + "." + cache["CMAKE_CACHE_MINOR_VERSION"] + "." + cache["CMAKE_CACHE_PATCH_VERSION"]
+	data, err := os.ReadFile(filepath.Join(dir, "CMakeFiles", version, "CMakeCXXCompiler.cmake"))
+	if err != nil {
+		return
+	}
+	if why := compilerSetting(data, "CMAKE_CXX_COMPILER_IMPORT_STD_ERROR_MESSAGE"); why != "" {
+		c.note("  import std unavailable: %s", why)
+		return
+	}
+	path := compilerSetting(data, "CMAKE_CXX_STDLIB_MODULES_JSON")
+	if path == "" {
+		return
+	}
+	names, err := moduleSources(path)
+	if err != nil {
+		c.warn("  %v", err)
+	} else {
+		c.note("  %s modules from %s", strings.Join(names, ", "), path)
+	}
+}
+
+func compilerSetting(data []byte, key string) string {
+	for line := range strings.Lines(string(data)) {
+		if value, ok := strings.CutPrefix(line, "set("+key+" "); ok {
+			quoted := strings.TrimSpace(strings.TrimSuffix(strings.TrimSpace(value), ")"))
+			if len(quoted) >= 2 && quoted[0] == '"' && quoted[len(quoted)-1] == '"' {
+				return quoted[1 : len(quoted)-1]
+			}
+		}
+	}
+	return ""
+}
+
+func moduleSources(manifest string) ([]string, error) {
+	data, err := os.ReadFile(manifest)
+	if err != nil {
+		return nil, err
+	}
+	var metadata struct {
+		Modules []struct {
+			Name   string `json:"logical-name"`
+			Source string `json:"source-path"`
+		} `json:"modules"`
+	}
+	if err := json.Unmarshal(data, &metadata); err != nil {
+		return nil, fmt.Errorf("%s: %w", manifest, err)
+	}
+	var names []string
+	for _, module := range metadata.Modules {
+		if module.Name == "" || module.Source == "" {
+			return nil, fmt.Errorf("%s: incomplete module entry", manifest)
+		}
+		path := module.Source
+		if !filepath.IsAbs(path) {
+			path = filepath.Join(filepath.Dir(manifest), path)
+		}
+		if !fileExists(path) {
+			return nil, fmt.Errorf("%s: missing module source %s", manifest, path)
+		}
+		names = append(names, module.Name)
+	}
+	if len(names) == 0 {
+		return nil, fmt.Errorf("%s: no standard library modules", manifest)
+	}
+	return names, nil
 }
 
 func doctorConfigurations(c *doctorChecker, p *Project) {

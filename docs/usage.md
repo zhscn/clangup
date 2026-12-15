@@ -209,7 +209,11 @@ Setting `cmake.launcher: ccache` in `cmk.yaml` injects `CMAKE_<LANG>_COMPILER_LA
 
 ## 4. C++20 and C++23 modules (`import std;`)
 
-When a project selects a `clangup` toolchain (`libcxx` or `libcxx-pgo`), `cmk` automatically passes the toolchain's `clang-scan-deps` and `libc++.modules.json` paths (`CMAKE_CXX_COMPILER_CLANG_SCAN_DEPS` and `CMAKE_CXX_STDLIB_MODULES_JSON`) to CMake.
+cmk selects the `clang-scan-deps` shipped with the compiler. CMake detects
+the active C++ standard library and asks the compiler for its module manifest.
+On Linux, choose `libcxx-pgo` or `libcxx` for the bundled libc++ and `default`
+for the system libstdc++. On macOS the SDK determines which standard library
+modules are available.
 
 With CMake 4.5 or newer, Ninja or Ninja Multi-Config, and a compatible standard library, you can replace `#include <print>` in the `cmk new` example with `import std;`. The generated project uses [CMake policies through 4.5](https://cmake.org/cmake/help/v4.5/command/cmake_minimum_required.html), so [module scanning](https://cmake.org/cmake/help/v4.5/policy/CMP0155.html) is enabled by default. If your system CMake is older, set `cmake.version` in `cmk.yaml` to `"4.5.1"`.
 
@@ -230,7 +234,32 @@ target_sources(app
 )
 ```
 
-When mirroring `compile_commands.json` to the project root, `cmk` filters out synthetic binary module interface (BMI) build commands so `clangd` sees the source compilation entries. On Ninja builds, `cmk lint` prepares the BMIs needed by the selected files before running `clang-tidy`. If compiling a module object produces a required BMI, cmk builds that object without linking.
+### Preparing module dependencies for tools
+
+A fresh CMake configuration records compile commands before Ninja generates
+the module maps and binary module interfaces (BMIs) they reference. In CI
+or a script, run `cmk prepare` before invoking tools that read those files,
+such as clangd. The command configures a missing managed tree and builds the
+required module providers. It stops before linking the application.
+
+```sh
+cmk prepare                     # all translation units in the default configuration
+cmk prepare -c Release          # all Release translation units
+cmk prepare -c Debug src/main.cc
+```
+
+Use Ninja or Ninja Multi-Config. Source arguments select entries in the
+configuration's compilation database. cmk also refreshes generated Rust headers
+for the configured crates. `cmk lint` performs these steps automatically.
+For a tool that reads the root `compile_commands.json`, prepare the same
+configuration selected by `cmake.compile-commands`.
+
+Some tools, including clice, build their own BMIs from source. They need the
+compilation command for every module they import. The root database keeps
+precompile commands for `std`, `std.compat` and installed modules when these
+are the only commands for those sources. If an ordinary compilation also
+exists for a source, cmk prefers it. The database used by `cmk lint`
+excludes standalone precompile commands.
 
 ---
 
@@ -508,4 +537,4 @@ eval "$(cmk env)"
   clangup completion fish | source
   cmk completion fish | source
   ```
-- **Diagnostics** — Run `cmk doctor` at any time to inspect the resolved toolchain, C++ modules readiness, multi-config configurations, `ccache` status, dependency store entries, and build tree staleness without modifying disk state.
+- **Diagnostics** — Run `cmk doctor` at any time to inspect the resolved toolchain, configured module sources, multi-config configurations, `ccache` status, dependency store entries, and build tree staleness without modifying disk state.

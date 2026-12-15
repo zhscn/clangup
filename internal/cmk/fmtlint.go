@@ -1074,7 +1074,7 @@ func cmdLint(explicitPaths []string, options lintOptions, out, errOut io.Writer)
 			return exitErr(2, fmt.Errorf("compile_commands.json still missing after refresh; ensure CMAKE_EXPORT_COMPILE_COMMANDS=ON in %s", dir))
 		}
 	}
-	lintDBDir, selectedConfig, err := tree.lintCompilationDatabase()
+	lintDBDir, selectedConfig, err := tree.toolingDatabase()
 	if err != nil {
 		return exitErr(2, err)
 	}
@@ -1157,10 +1157,7 @@ func cmdLint(explicitPaths []string, options lintOptions, out, errOut io.Writer)
 	if err != nil {
 		return exitErr(2, err)
 	}
-	if err := tree.prepareLintRustDeps(jobs, options.Verbose); err != nil {
-		return exitErr(2, err)
-	}
-	if err := tree.prepareLintModuleDeps(lintDBDir, files, jobs, options.Verbose); err != nil {
+	if err := tree.prepareDependencies(lintDBDir, files, jobs, options.Verbose); err != nil {
 		return exitErr(2, err)
 	}
 
@@ -1370,37 +1367,6 @@ func cmdLint(explicitPaths []string, options lintOptions, out, errOut io.Writer)
 	}
 	fmt.Fprintf(out, "Linted %d file(s), %d warning(s).\n", len(files), totalWarnings)
 	return nil
-}
-
-// prepareLintRustDeps refreshes generated Rust headers for clang-tidy, which
-// reads compilation commands without asking CMake to build their targets.
-func (t *buildTree) prepareLintRustDeps(jobs int, verbose bool) error {
-	if t.foreign {
-		return nil
-	}
-	rustTargets := map[string]bool{}
-	for name, crate := range t.p.Cfg.Rust {
-		if crate.CxxBridge || len(crate.Headers) != 0 {
-			rustTargets[rustCargoTargetName(rustCMakeName(name, crate))] = true
-		}
-	}
-	if len(rustTargets) == 0 {
-		return nil
-	}
-	targets, err := t.collectTargets()
-	if err != nil {
-		return err
-	}
-	var generators []string
-	for _, target := range targets {
-		if target.Type == "UTILITY" && rustTargets[target.Name] {
-			generators = append(generators, target.Name)
-		}
-	}
-	if len(generators) == 0 {
-		return nil
-	}
-	return t.build(jobs, generators, false, verbose, nil)
 }
 
 func stdoutIsTerminal() bool {

@@ -73,23 +73,23 @@ func writeUserPresets(p *Project, tc *Toolchain) error {
 
 	vars := p.vars()
 
-	// Mirror the toolchain env so IDE / `cmake --preset` configures run
-	// with the same CC/CXX as cmk config — sub-builds that detect the
-	// compiler from the environment (vcpkg ports) then stay consistent.
-	// ${sourceDir} keeps CCACHE_BASEDIR worktree-relative, so `cmake
-	// --preset` reuse matches cmk's.
-	presetEnv := map[string]string{}
-	if tc.Root != "" {
-		presetEnv["CC"], presetEnv["CXX"] = tc.CC, tc.CXX
+	// Expand the inherited PATH on the machine invoking the preset.
+	presetEnv := p.projectEnv(vars, "$penv{PKG_CONFIG_PATH}")
+	for key, value := range p.toolchainEnv(tc, "$penv{PATH}") {
+		presetEnv[key] = value
 	}
-	if sym := tc.symbolizer(); sym != "" {
+	if sym := tc.symbolizer(); sym != "" && presetEnv["LLVM_SYMBOLIZER_PATH"] == "" {
 		presetEnv["LLVM_SYMBOLIZER_PATH"] = sym
 	}
 	if filepath.Base(p.Cfg.Configure.CompilerLauncher) == "ccache" {
-		presetEnv["CCACHE_BASEDIR"] = "${sourceDir}"
-		presetEnv["CCACHE_NOHASHDIR"] = "true"
+		if _, ok := presetEnv["CCACHE_BASEDIR"]; !ok {
+			presetEnv["CCACHE_BASEDIR"] = "${sourceDir}"
+		}
+		if _, ok := presetEnv["CCACHE_NOHASHDIR"]; !ok {
+			presetEnv["CCACHE_NOHASHDIR"] = "true"
+		}
 	}
-	for key, value := range p.projectEnv(vars, "$penv{PKG_CONFIG_PATH}") {
+	for key, value := range presetEnv {
 		presetEnv[key] = strings.ReplaceAll(value, p.Root+string(filepath.Separator), "${sourceDir}/")
 	}
 	if len(presetEnv) == 0 {

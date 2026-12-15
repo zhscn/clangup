@@ -29,7 +29,7 @@ The manifest lookup depends on which query the build uses.
 
 ## How the local patch selects a manifest
 
-For Linux targets using libc++, [the clangup patch](../channels/libcxx-pgo/23.1.5/patches/0003-clang-linux-libcxx-manifest.patch) checks the `-B` directories in command-line order. It selects the first directory that contains both a manifest and an eligible library. Either `libc++.a` or `libc++.so` qualifies by default. With `-static`, `-static-pie`, or `-static-libstdc++`, this check requires `libc++.a`.
+For Linux targets using libc++, [the clangup patch](../channels/libcxx-pgo/23.1.7/patches/0001-clang-linux-libcxx-manifest.patch) checks the `-B` directories in command-line order. It selects the first directory that contains both a manifest and an eligible library. Either `libc++.a` or `libc++.so` qualifies by default. With `-static`, `-static-pie`, or `-static-libstdc++`, this check requires `libc++.a`.
 
 If no directory qualifies, Clang falls back to the upstream lookup. The `-nostdlib` option still yields `<NOT PRESENT>`. The patch leaves the link command unchanged and does not inspect extra search paths passed directly to the linker. If you use `-L` to select another libc++ installation, make sure the headers and manifest come from that installation too.
 
@@ -64,6 +64,15 @@ bash channels/build/verify-linux-libcxx.sh "$prefix" x86_64-pc-linux
 
 The script also loads the installed driver configuration, checks which files the default and compatible targets resolve, and uses `-fmodules-driver` to build and run a program that imports `std`. Checking the exit status alone would miss a successful query that returned the wrong manifest.
 
+With CMake 4.5 and Ninja on `PATH`, run the package check to verify that
+CMake finds the bundled scanner and libc++ manifest and builds an executable
+that imports a named module, `std` and `std.compat`. For the Linux `default`
+channel, append `-DCMAKE_CXX_FLAGS=-stdlib=libc++`.
+
+```bash
+bash channels/build/verify-cmake-modules.sh "$prefix"
+```
+
 ## Maintain the patch across LLVM upgrades
 
 Each channel version has its own build inputs. Linux targets reference `patches/linux.yaml` through the target's `patch_series` field in `release.yaml`. The build applies the Linux patch after the common patches. Keep the patch contents and SHA-256 digests in sync across versions that share the fix. macOS targets use only the common patches.
@@ -71,8 +80,8 @@ Each channel version has its own build inputs. Linux targets reference `patches/
 When upgrading LLVM, run the two-directory example with an unpatched compiler first. If the queries still disagree, check that the patch applies to the new sources. Update the digest in `patches/linux.yaml` if the patch changes, then generate the channel plan to validate it. Set `llvm_src` to the root of the matching LLVM release source tree and adjust `channel` for the version under review.
 
 ```bash
-channel=channels/libcxx-pgo/23.1.5
-patch="$PWD/$channel/patches/0003-clang-linux-libcxx-manifest.patch"
+channel=channels/libcxx-pgo/23.1.7
+patch="$PWD/$channel/patches/0001-clang-linux-libcxx-manifest.patch"
 git -C "$llvm_src" apply --check "$patch"
 sha256sum "$patch"
 plan=$(mktemp)

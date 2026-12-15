@@ -191,6 +191,13 @@ extern "C" int bridge_value() { return rust_value(); }
 	build("Debug", "plain_app", "--clean-first")
 	checkApp("Debug", "plain_app", "201")
 
+	if err := cmdPrepare(nil, variantOptions{Jobs: 2}); err != nil {
+		t.Fatal(err)
+	}
+	if !fileExists(filepath.Join(rustDir, "config-Debug", "include", "nested", "value.h")) ||
+		fileExists(filepath.Join(tree.dir, "Debug", "app")) {
+		t.Fatal("prepare should stage Rust headers without linking the app")
+	}
 	build("Debug", "app")
 	checkApp("Debug", "app", "11")
 	if out := build("Debug", "app"); strings.Contains(out, "Building CXX") || strings.Contains(out, "Linking CXX") {

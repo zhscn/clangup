@@ -217,7 +217,7 @@ func (t *buildTree) configureLocked(extraArgs []string, forceFresh bool) error {
 	}
 	cmakeBin := bt.cmakeBin()
 	fmt.Fprintf(os.Stderr, "+ %s %s\n", shellQuote([]string{cmakeBin}), shellQuote(cmakeArgs))
-	if err := runStreaming(p.commandEnv(tc.envMap()), cmakeBin, cmakeArgs...); err != nil {
+	if err := runStreaming(p.commandEnv(p.toolchainEnv(tc, os.Getenv("PATH"))), cmakeBin, cmakeArgs...); err != nil {
 		return fmt.Errorf("cmake configure failed: %w", err)
 	}
 	// The stamp's mtime doubles as the staleness baseline: written after
@@ -317,6 +317,9 @@ func (p *Project) injectionParts(tc *Toolchain, preset *PresetCfg, extraArgs []s
 		in.common = append(in.common, "-DCMAKE_MAKE_PROGRAM="+p.tools.NinjaBin)
 	}
 	in.toolchain = tc.cmakeArgs(in.userArgs)
+	if tc.ID != "" {
+		in.toolStamp = append(in.toolStamp, "toolchain:"+tc.ID)
+	}
 	if isMultiConfig(p.Cfg, preset) {
 		in.multiConfig = append(in.multiConfig,
 			"-DCMAKE_CONFIGURATION_TYPES="+strings.Join(configuredConfigurations(p.Cfg), ";"))

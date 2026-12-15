@@ -1,9 +1,11 @@
 package cmk
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 
@@ -22,7 +24,7 @@ func TestResolveToolchainUsesClangupInProcess(t *testing.T) {
 	if err := os.MkdirAll(filepath.Join(prefix, "lib"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	for _, name := range []string{"clang", "clang++", "clang-format", "clang-tidy", "clang-scan-deps"} {
+	for _, name := range []string{"clang", "clang++", "clangd", "clang-format", "clang-tidy", "clang-scan-deps"} {
 		if err := os.WriteFile(filepath.Join(prefix, "bin", name), []byte(name), 0o755); err != nil {
 			t.Fatal(err)
 		}
@@ -72,8 +74,11 @@ func TestResolveToolchainUsesClangupInProcess(t *testing.T) {
 	}
 	cmakeArgs := strings.Join(tc.cmakeArgs(nil), "\n")
 	if !strings.Contains(cmakeArgs, "-DCMAKE_CXX_COMPILER_CLANG_SCAN_DEPS="+tc.ScanDeps) ||
-		!strings.Contains(cmakeArgs, "-DCMAKE_CXX_STDLIB_MODULES_JSON="+modulesJSON) {
-		t.Fatalf("cmakeArgs missing module defines:\n%s", cmakeArgs)
+		strings.Contains(cmakeArgs, "CMAKE_CXX_STDLIB_MODULES_JSON") {
+		t.Fatalf("unexpected module defaults:\n%s", cmakeArgs)
+	}
+	if tc.Tools["clangd"] != filepath.Join(prefix, "bin", "clangd") {
+		t.Fatalf("clangd missing from toolchain metadata: %v", tc.Tools)
 	}
 	// User-supplied overrides take precedence over cmk's defaults.
 	overridden := tc.cmakeArgs([]string{"-DCMAKE_CXX_STDLIB_MODULES_JSON=/custom/modules.json"})
@@ -135,5 +140,114 @@ func TestToolchainSelectorUsesHostPlatform(t *testing.T) {
 	}
 	if got := cfg.selectorFor("freebsd", "amd64"); got != "fallback" {
 		t.Fatalf("fallback selector = %q", got)
+	}
+}
+
+func TestToolchainEnvironmentAndIdentity(t *testing.T) {
+	root := t.TempDir()
+	bin := filepath.Join(root, "bin")
+	if err := os.Mkdir(bin, 0755); err != nil {
+		t.Fatal(err)
+	}
+	tc := &Toolchain{Root: root, ID: "first", CC: bin + "/clang", CXX: bin + "/clang++", File: root + "/toolchain.cmake"}
+	want := map[string]string{"CC": tc.CC, "CXX": tc.CXX, "CMK_TOOLCHAIN_FILE": tc.File}
+	for _, tool := range []string{"ar", "nm", "ranlib"} {
+		path := filepath.Join(bin, "llvm-"+tool)
+		if err := os.WriteFile(path, nil, 0755); err != nil {
+			t.Fatal(err)
+		}
+		if runtime.GOOS != "darwin" {
+			want[strings.ToUpper(tool)] = path
+		}
+	}
+	p := &Project{Root: t.TempDir(), Cfg: &Config{}, tools: &BuildTools{CMakeBinDir: "/cmake", NinjaBinDir: "/ninja"}}
+	if err := normalizeConfig(p.Cfg); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", "/host")
+	if err := writeUserPresets(p, tc); err != nil {
+		t.Fatal(err)
+	}
+	data, err := os.ReadFile(filepath.Join(p.Root, "CMakeUserPresets.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var presets presetsFile
+	if err := json.Unmarshal(data, &presets); err != nil {
+		t.Fatal(err)
+	}
+	project := p.commandEnvOverrides(p.toolchainEnv(tc, os.Getenv("PATH")))
+	recipe, err := recipeEnv(p, "sample", &DepCfg{}, tc, "/prefix", "/work", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	script := map[string]string{}
+	for _, item := range recipe {
+		k, v, _ := strings.Cut(item, "=")
+		if k == "PATH" && script[k] != "" {
+			t.Fatal("multiple recipe paths")
+		}
+		script[k] = v
+	}
+	shell := map[string]string{}
+	for _, e := range composeEnv(p, tc) {
+		if e.Key == "PATH" && !e.Prepend {
+			t.Fatal("shell PATH should prepend to the caller's PATH")
+		}
+		shell[e.Key] = e.Val
+	}
+	for _, test := range []struct {
+		name, tail string
+		values     map[string]string
+	}{
+		{"project", ":/host", project}, {"recipe", ":/host", script},
+		{"shell", "", shell}, {"preset", ":$penv{PATH}", presets.ConfigurePresets[0].Environment},
+	} {
+		want["PATH"] = "/cmake:/ninja:" + bin + test.tail
+		for key, value := range want {
+			if got := test.values[key]; got != value {
+				t.Errorf("%s %s = %q, want %q", test.name, key, got, value)
+			}
+		}
+	}
+	preset := p.Cfg.Configure.Presets["default"]
+	argv, stamp, err := computeInjection(p, tc, preset, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tc.ID = "second"
+	next, changed, err := computeInjection(p, tc, preset, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(argv, next) || slices.Equal(stamp, changed) {
+		t.Fatal("same-path toolchain replacement must change only the stamp")
+	}
+}
+
+func TestConfiguredModuleSources(t *testing.T) {
+	dir := t.TempDir()
+	source := filepath.Join(dir, "std.cppm")
+	if err := os.WriteFile(source, nil, 0644); err != nil {
+		t.Fatal(err)
+	}
+	manifest := filepath.Join(dir, "test (lib).json")
+	if err := os.WriteFile(manifest, []byte(`{"modules":[{"logical-name":"std","source-path":"std.cppm"}]}`), 0644); err != nil {
+		t.Fatal(err)
+	}
+	data := []byte("set(CMAKE_CXX_STDLIB_MODULES_JSON \"" + manifest + "\")\nset(CMAKE_CXX_COMPILER_IMPORT_STD_ERROR_MESSAGE  \"\")\n")
+	path := compilerSetting(data, "CMAKE_CXX_STDLIB_MODULES_JSON")
+	if path != manifest || compilerSetting(data, "CMAKE_CXX_COMPILER_IMPORT_STD_ERROR_MESSAGE") != "" {
+		t.Fatalf("unexpected compiler settings: %s", data)
+	}
+	names, err := moduleSources(path)
+	if err != nil || !slices.Equal(names, []string{"std"}) {
+		t.Fatalf("module sources = %v, %v", names, err)
+	}
+	if err := os.Remove(source); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := moduleSources(path); err == nil || !strings.Contains(err.Error(), source) {
+		t.Fatalf("missing source error = %v", err)
 	}
 }

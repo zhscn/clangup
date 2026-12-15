@@ -54,6 +54,37 @@ target_link_libraries(app PRIVATE PkgConfig::BitCount)
 
 The managed directories take precedence over inherited and system paths. If the recipe omits the module, pkg-config may still find a system copy. Run `cmk shell -- pkg-config --variable=prefix bitcount` to check which installation it selected.
 
+## Libraries that export C++ named modules
+
+An archive and include directories let CMake link the library and find its
+headers. To compile an `import`, CMake also needs the module interface source
+and its relationship to the library target. Prefer the library's CMake
+package for this case. The recipe can install a single Release build and
+expose its package root as usual.
+
+For a library you maintain, declare the public interfaces in a
+`FILE_SET CXX_MODULES` and install the file set with the target. Include
+`CXX_MODULES_DIRECTORY modules` in `install(EXPORT ...)` so the package
+records the module sources. For example, a package that exports a
+`BitCount` target can install its configuration directly.
+
+```cmake
+target_compile_features(BitCount PUBLIC cxx_std_23)
+target_sources(BitCount PUBLIC FILE_SET CXX_MODULES FILES bitcount.cppm)
+install(TARGETS BitCount EXPORT BitCountTargets
+        ARCHIVE DESTINATION lib
+        FILE_SET CXX_MODULES DESTINATION share/BitCount)
+install(EXPORT BitCountTargets FILE BitCountConfig.cmake
+        NAMESPACE BitCount:: DESTINATION lib/cmake/BitCount
+        CXX_MODULES_DIRECTORY modules)
+```
+
+Consumers use the same `find_package` and `target_link_libraries` calls as
+above. CMake builds a binary module interface (BMI) from the installed source
+for each consumer configuration. The archive still contains the code compiled
+by the recipe, so both sides must agree on settings that affect the binary
+interface.
+
 ## Build a library without a package file
 
 This example builds a small vendored library with a C++20 compiler and an archiver. It runs offline with cmk, CMake, and Ninja installed. The library exposes a header and an archive, so the recipe exports two paths and the project turns them into one imported target.

@@ -6,7 +6,6 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
-	"sort"
 	"strings"
 
 	"github.com/zhscn/clangup/internal/clangup"
@@ -245,46 +244,41 @@ func (tc *Toolchain) symbolizer() string {
 	return ""
 }
 
-// scriptEnv is the toolchain part of a dep script's environment.
-func (tc *Toolchain) scriptEnv() []string {
-	env := []string{"CC=" + tc.CC, "CXX=" + tc.CXX}
+// environment supplies the same tools to the build, recipes, presets and
+// developer shells. The caller chooses when to expand the inherited PATH.
+func (tc *Toolchain) environment(bt *BuildTools, inheritedPath string, extraBins ...string) map[string]string {
+	env := map[string]string{"CC": tc.CC, "CXX": tc.CXX}
 	if tc.File != "" {
-		env = append(env, "CMK_TOOLCHAIN_FILE="+tc.File)
+		env["CMK_TOOLCHAIN_FILE"] = tc.File
 	}
+	dirs := bt.managedBinDirs()
 	if tc.Root != "" {
-		env = append(env, "PATH="+filepath.Join(tc.Root, "bin")+":"+os.Getenv("PATH"))
-		// macOS deliberately uses the system ar/ranlib/nm — the darwin
-		// toolchain.cmake sets only the compilers — so don't point these at
-		// the bundled llvm-* there. Keep in step with toolchainCMakeDarwin.
+		dirs = append(dirs, filepath.Join(tc.Root, "bin"))
+		// Darwin uses the system archive tools selected by the SDK.
 		if runtime.GOOS != "darwin" {
-			for tool, name := range map[string]string{"AR": "llvm-ar", "RANLIB": "llvm-ranlib", "NM": "llvm-nm"} {
-				p := filepath.Join(tc.Root, "bin", name)
-				if _, err := os.Stat(p); err == nil {
-					env = append(env, tool+"="+p)
+			for _, name := range []string{"ar", "nm", "ranlib"} {
+				tool := tc.Tools[name]
+				if tool == "" {
+					tool = filepath.Join(tc.Root, "bin", "llvm-"+name)
+				}
+				if fileExists(tool) {
+					env[strings.ToUpper(name)] = tool
 				}
 			}
 		}
 	}
-	sort.Strings(env)
+	if len(dirs)+len(extraBins) > 0 {
+		env["PATH"] = prependPath(inheritedPath, append(dirs, extraBins...)...)
+	}
 	return env
 }
 
-// envMap is scriptEnv as a commandEnv layer, so the configure process
-// itself runs inside the toolchain env. For the top-level project these
-// are redundant — toolchain.cmake sets the compiler and CMake reads
-// CC/CXX only as a fallback when it isn't already set. They are here for
-// independent sub-configures (vcpkg ports, ExternalProject) that run their
-// own cmake and can't inherit -DCMAKE_TOOLCHAIN_FILE, since CMake has no
-// environment variable for a toolchain file. So this env and toolchain.cmake
-// are two representations of one toolchain; keep them equivalent.
-func (tc *Toolchain) envMap() map[string]string {
-	m := map[string]string{}
-	for _, kv := range tc.scriptEnv() {
-		if k, v, ok := strings.Cut(kv, "="); ok {
-			m[k] = v
-		}
+// Project PATH entries replace the inherited tail but keep managed tools first.
+func (p *Project) toolchainEnv(tc *Toolchain, inheritedPath string, extraBins ...string) map[string]string {
+	if path, ok := p.Cfg.Env["PATH"]; ok {
+		inheritedPath = expandVars(path, p.vars())
 	}
-	return m
+	return tc.environment(p.tools, inheritedPath, extraBins...)
 }
 
 // cmakeArgs is the toolchain part of `cmk config` injection.
@@ -316,9 +310,6 @@ func (tc *Toolchain) cmakeArgs(userArgs []string) []string {
 	}
 	if tc.ScanDeps != "" && !definesVar(userArgs, "CMAKE_CXX_COMPILER_CLANG_SCAN_DEPS") {
 		args = append(args, "-DCMAKE_CXX_COMPILER_CLANG_SCAN_DEPS="+tc.ScanDeps)
-	}
-	if tc.StdlibModulesJSON != "" && !definesVar(userArgs, "CMAKE_CXX_STDLIB_MODULES_JSON") {
-		args = append(args, "-DCMAKE_CXX_STDLIB_MODULES_JSON="+tc.StdlibModulesJSON)
 	}
 	return args
 }

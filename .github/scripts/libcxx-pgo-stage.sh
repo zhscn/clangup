@@ -97,6 +97,10 @@ case "$STAGE" in
         --mount type=bind,src="$PWD/verify/prefix",dst=/opt/clangup,readonly \
         --mount type=bind,src="$PWD",dst=/workspace,readonly \
         "quay.io/centos/centos:$baseline" bash "/workspace/$CHANNEL_ROOT/build/verify-linux.sh" /opt/clangup "el$baseline"
+      bash .github/scripts/verify-cmake-modules.sh "$CLANGUP_CONTAINER_IMAGE"
+    elif [[ $RUNNER_OS == macOS ]]; then
+      bash channels/build/verify-cmake-modules.sh "$root/work/prefix" \
+        -DCMAKE_OSX_SYSROOT="$(xcrun --sdk macosx --show-sdk-path)"
     fi
     ;;
 esac

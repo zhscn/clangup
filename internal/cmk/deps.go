@@ -551,7 +551,7 @@ var recipeEnvKeep = []string{
 }
 
 func recipeBaseEnv() []string {
-	env := []string{"PATH=" + os.Getenv("PATH")}
+	var env []string
 	for _, k := range recipeEnvKeep {
 		if v, ok := os.LookupEnv(k); ok {
 			env = append(env, k+"="+v)
@@ -596,18 +596,14 @@ func gitCheckout(dir, url, ref, commit string) error {
 // recipeEnv is the environment a dep recipe runs in, shared by pinned
 // and dev builds so a recipe behaves identically in both.
 func recipeEnv(p *Project, name string, d *DepCfg, tc *Toolchain, prefix, work, src string) ([]string, error) {
-	env := append(recipeBaseEnv(), tc.scriptEnv()...)
-	if dirs := p.tools.managedBinDirs(); len(dirs) > 0 {
-		updated := false
-		for i, kv := range env {
-			if rest, ok := strings.CutPrefix(kv, "PATH="); ok {
-				env[i] = "PATH=" + prependPath(rest, dirs...)
-				updated = true
-			}
-		}
-		if !updated {
-			env = append(env, "PATH="+prependPath(os.Getenv("PATH"), dirs...))
-		}
+	// Recipes inherit the host PATH independently of the project environment.
+	env := recipeBaseEnv()
+	tools := tc.environment(p.tools, os.Getenv("PATH"))
+	if _, ok := tools["PATH"]; !ok {
+		tools["PATH"] = os.Getenv("PATH")
+	}
+	for _, key := range slices.Sorted(maps.Keys(tools)) {
+		env = append(env, key+"="+tools[key])
 	}
 	env = append(env,
 		"CMK_PREFIX="+prefix,

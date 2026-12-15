@@ -162,7 +162,7 @@ func newRootCommand(version string, rawArgs ...string) *cobra.Command {
 		newNewCommand(), newInitCommand(), newSyncCommand(), newUpdateCommand(),
 		newAddCommand(), newDevCommand(), newConfigCommand(), newBuildCommand(rawArgs...),
 		newEnsureConfiguredCommand(),
-		newRunCommand(rawArgs...), newTestCommand(), newInstallCommand(), newTUCommand(),
+		newRunCommand(rawArgs...), newTestCommand(), newInstallCommand(), newTUCommand(), newPrepareCommand(),
 		newFmtCommand(), newLintCommand(), newEnvCommand(),
 		newShellCommand(), newCleanCommand(), newDoctorCommand(), newSchemaCommand(), newVersionCommand(version),
 	)
@@ -399,6 +399,20 @@ func newInstallCommand() *cobra.Command {
 	flags.StringVar(&options.Component, "component", "", "Installation component")
 	flags.BoolVar(&options.NoBuild, "no-build", false, "Install without building")
 	flags.BoolVar(&options.Strip, "strip", false, "Strip installed binaries")
+	return command
+}
+
+func newPrepareCommand() *cobra.Command {
+	var options variantOptions
+	command := &cobra.Command{
+		Use:   "prepare [source...]",
+		Short: "Prepare Rust headers and C++ module dependencies for tooling with Ninja",
+		Args:  cobra.ArbitraryArgs,
+		RunE: func(_ *cobra.Command, args []string) error {
+			return cmdPrepare(args, options)
+		},
+	}
+	addVariantFlags(command, &options)
 	return command
 }
 

@@ -4,7 +4,7 @@ This plugin lets `cmk` own CMake configuration for `cmk-*` profiles generated in
 
 ## How it works
 
-1. Running `cmk config` (or opening a configured `cmk` project) writes `CMakeUserPresets.json` with `cmk-<preset>` configure presets—including compiler paths, C++ module scanner/stdlib definitions, dependency prefixes, `ccache` settings, and `LLVM_SYMBOLIZER_PATH`.
+1. Running `cmk config` (or opening a configured `cmk` project) writes `CMakeUserPresets.json` with `cmk-<preset>` configure presets—including compiler paths, the C++ module scanner path, dependency prefixes, `ccache` settings, and `LLVM_SYMBOLIZER_PATH`.
 2. Whenever CLion reloads a `cmk-*` configure preset in a project with `cmk.yaml`, the plugin intercepts the configure step and runs:
    ```sh
    cmk config --if-stale --build <profile-build-directory>

@@ -15,6 +15,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/zhscn/clangup/internal/clangup"
 )
 
 func requireTools(t *testing.T) {
@@ -293,17 +295,22 @@ func TestIntegrationForeignProjectLeftAlone(t *testing.T) {
 
 func TestIntegrationLintPreparesModuleModmapsAndBMIs(t *testing.T) {
 	requireTools(t)
-	home, _ := os.UserHomeDir()
-	var clangupPrefix string
-	if matches, _ := filepath.Glob(filepath.Join(home, ".local/share/clangup/toolchains/*/*/*")); len(matches) > 0 {
-		for _, m := range matches {
-			if fileExists(filepath.Join(m, "bin/clang-tidy")) && fileExists(filepath.Join(m, "bin/clang-scan-deps")) {
-				clangupPrefix = m
-				break
-			}
+	installed, err := clangup.ListHostToolchains(hostTarget())
+	if err != nil {
+		t.Fatal(err)
+	}
+	var selector string
+	for _, candidate := range installed {
+		tc, err := clangup.Locate(candidate.ExactSelector(), candidate.Target)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if tc.Install != nil && tc.Install.Tools["clang-tidy"] != "" && tc.Install.Tools["clang-scan-deps"] != "" {
+			selector = candidate.ExactSelector()
+			break
 		}
 	}
-	if clangupPrefix == "" {
+	if selector == "" {
 		t.Skip("no local clangup toolchain with clang-tidy and clang-scan-deps installed")
 	}
 
@@ -335,7 +342,7 @@ target_link_libraries(app PRIVATE m)
 	write("src/m.cppm", "export module m;\nimport base;\nexport int answer() { return base_val() + 2; }\n")
 	write("src/main.cc", "import m;\nint main() { return answer() - 42; }\n")
 	write(".clang-tidy", "Checks: 'bugprone-*'\n")
-	write("cmk.yaml", "version: 1\ncmake:\n  compile-commands: default\n  args:\n    - -DCMAKE_TOOLCHAIN_FILE="+filepath.ToSlash(filepath.Join(clangupPrefix, "toolchain.cmake"))+"\n    - -DCMAKE_CXX_COMPILER_CLANG_SCAN_DEPS="+filepath.ToSlash(filepath.Join(clangupPrefix, "bin/clang-scan-deps"))+"\nlint:\n  command: "+filepath.ToSlash(filepath.Join(clangupPrefix, "bin/clang-tidy"))+"\n")
+	write("cmk.yaml", "version: 1\ntoolchain:\n  default: "+selector+"\ncmake:\n  compile-commands: default\n")
 
 	t.Chdir(root)
 	if err := cmdConfig(configOptions{}, nil); err != nil {
@@ -348,5 +355,26 @@ target_link_libraries(app PRIVATE m)
 	}
 	if fileExists(filepath.Join(root, "build/Debug/app")) || fileExists(filepath.Join(root, "build/CMakeFiles/app.dir/Debug/src/main.cc.o")) {
 		t.Fatal("cmdLint ran an application compile or link step")
+	}
+
+	// A separate configuration starts cold. Preparing the consumer should
+	// build its transitive providers without compiling or linking the app.
+	opts := variantOptions{Jobs: 2, treeOptions: treeOptions{Config: "Release"}}
+	if err := cmdPrepare([]string{"src/main.cc"}, opts); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"base", "m"} {
+		if !fileExists(filepath.Join(root, "build/CMakeFiles", name+".dir/Release", name+".pcm")) {
+			t.Fatalf("missing Release module %s", name)
+		}
+	}
+	if err := cmdPrepare(nil, opts); err != nil {
+		t.Fatal(err)
+	}
+	if fileExists("build/Release/app") || fileExists("build/CMakeFiles/app.dir/Release/src/main.cc.o") {
+		t.Fatal("prepare compiled or linked the application")
+	}
+	if err := cmdPrepare([]string{"unlisted.cc"}, opts); err == nil {
+		t.Fatal("prepare accepted a source outside the compilation database")
 	}
 }

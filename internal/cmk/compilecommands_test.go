@@ -194,7 +194,7 @@ func TestLintCompilationDatabaseSelectsOneConfiguration(t *testing.T) {
 		Configurations:       []*ConfigurationCfg{{Name: "Debug"}, {Name: "Release"}},
 	}}}
 
-	dir, config, err := p.treeFor(preset, "Release").lintCompilationDatabase()
+	dir, config, err := p.treeFor(preset, "Release").toolingDatabase()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -218,7 +218,7 @@ func TestLintCompilationDatabaseSelectsOneConfiguration(t *testing.T) {
 	if err := os.Chtimes(destination, old, old); err != nil {
 		t.Fatal(err)
 	}
-	if _, _, err := p.treeFor(preset, "Release").lintCompilationDatabase(); err != nil {
+	if _, _, err := p.treeFor(preset, "Release").toolingDatabase(); err != nil {
 		t.Fatal(err)
 	}
 	if info, err := os.Stat(destination); err != nil || !info.ModTime().Equal(old) {
@@ -244,7 +244,7 @@ func TestLintCompilationDatabaseFiltersForeignConfiguration(t *testing.T) {
 	}
 	p := &Project{Root: root, Cfg: &Config{}}
 
-	dir, config, err := p.treeAt(buildDir, "Release").lintCompilationDatabase()
+	dir, config, err := p.treeAt(buildDir, "Release").toolingDatabase()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -259,7 +259,7 @@ func TestLintCompilationDatabaseFiltersForeignConfiguration(t *testing.T) {
 		t.Fatalf("lint database is not narrowed to Release: %s", data)
 	}
 
-	dir, config, err = p.treeAt(buildDir, "").lintCompilationDatabase()
+	dir, config, err = p.treeAt(buildDir, "").toolingDatabase()
 	if err != nil || dir != buildDir || config != "" {
 		t.Fatalf("single-config tree = (%q, %q, %v), want the build dir unfiltered", dir, config, err)
 	}
@@ -324,5 +324,32 @@ func TestSyncRootCompileCommands(t *testing.T) {
 	}
 	if fi, _ := os.Stat(rootDB); fi.ModTime().Equal(old) {
 		t.Error("changed DB was not rewritten")
+	}
+}
+
+func TestEditorKeepsModuleProviders(t *testing.T) {
+	db := []byte(`[
+	  {"file":"/p/own.cppm","output":"CMakeFiles/own.dir/Debug/own.bmi"},
+	  {"file":"/p/own.cppm","output":"CMakeFiles/own.dir/Debug/own.o"},
+	  {"file":"/sdk/std.cppm","output":"CMakeFiles/std.dir/Debug/std.bmi"},
+	  {"file":"/sdk/std.cppm","output":"CMakeFiles/std.dir/Debug/threads.bmi"},
+	  {"file":"/sdk/std.cppm","output":"CMakeFiles/std.dir/Release/std.bmi"},
+	  {"file":"/pkg/lib.cppm","output":"CMakeFiles/lib.dir/Debug/lib.bmi"}
+	]`)
+	editor, err := editorCompileCommands(db, "Debug")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(editor), "own.bmi") || strings.Contains(string(editor), "Release") ||
+		!strings.Contains(string(editor), "own.o") || strings.Count(string(editor), "std.cppm") != 2 ||
+		!strings.Contains(string(editor), "lib.cppm") {
+		t.Fatalf("unexpected editor database: %s", editor)
+	}
+	lint, err := filterCompileCommands(db, "Debug")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(lint), ".bmi") || !strings.Contains(string(lint), "own.o") {
+		t.Fatalf("unexpected lint database: %s", lint)
 	}
 }

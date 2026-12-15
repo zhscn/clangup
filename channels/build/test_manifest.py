@@ -136,7 +136,7 @@ class ManifestTest(unittest.TestCase):
             run.assert_called_once()
             self.assertEqual(str(recorded), run.call_args.args[0][-1])
 
-    def test_toolchain_cmake_configures_module_scanning_and_libcxx_modules(self):
+    def test_toolchain_cmake_pins_scanner_and_leaves_manifest_to_cmake(self):
         with tempfile.TemporaryDirectory() as directory:
             prefix = Path(directory) / "prefix"
             (prefix / "bin").mkdir(parents=True)
@@ -150,7 +150,7 @@ class ManifestTest(unittest.TestCase):
             )
             libcxx_tc = (prefix / "toolchain.cmake").read_text(encoding="utf-8")
             self.assertIn("CMAKE_CXX_COMPILER_CLANG_SCAN_DEPS", libcxx_tc)
-            self.assertIn("CMAKE_CXX_STDLIB_MODULES_JSON", libcxx_tc)
+            self.assertNotIn("CMAKE_CXX_STDLIB_MODULES_JSON", libcxx_tc)
 
             RUN.write_integration_files(
                 prefix,
@@ -183,14 +183,14 @@ class ManifestTest(unittest.TestCase):
                 subprocess.run(["cmake", *args, "-P", probe], cwd=prefix, check=True)
                 return (prefix / "paths.txt").read_text(encoding="utf-8").splitlines()
 
-            self.assertEqual(paths(), [scanner.as_posix(), manifest.as_posix()])
+            self.assertEqual(paths(), [scanner.as_posix(), ""])
             self.assertEqual(
                 paths("-DCMAKE_CXX_STDLIB_MODULES_JSON=/custom/modules.json"),
                 [scanner.as_posix(), "/custom/modules.json"],
             )
             self.assertEqual(
                 paths("-DCMAKE_CXX_COMPILER_CLANG_SCAN_DEPS=/custom/scanner"),
-                ["/custom/scanner", manifest.as_posix()],
+                ["/custom/scanner", ""],
             )
             self.assertEqual(
                 paths("-DCMAKE_CXX_STDLIB_MODULES_JSON="), [scanner.as_posix(), ""]

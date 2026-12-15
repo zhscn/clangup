@@ -7,6 +7,7 @@ on:
       - .github/workflows/default-channel.yml
       - .github/workflows/gcc-channel.yml
       - .github/workflows/gcc-pgo-*.yml
+      - .github/scripts/verify-cmake-modules.sh
       - .github/scripts/gcc-pgo-stage.sh
       - .github/workflows/libcxx-channel.yml
       - .github/workflows/libcxx-pgo-*.yml
@@ -27,6 +28,7 @@ on:
       - .github/workflows/default-channel.yml
       - .github/workflows/gcc-channel.yml
       - .github/workflows/gcc-pgo-*.yml
+      - .github/scripts/verify-cmake-modules.sh
       - .github/scripts/gcc-pgo-stage.sh
       - .github/workflows/libcxx-channel.yml
       - .github/workflows/libcxx-pgo-*.yml
@@ -79,6 +81,8 @@ jobs:
           python3 -m unittest discover -s channels/libcxx/23.1.0/build -p 'test_*.py'
           python3 -m unittest discover -s channels/libcxx-pgo/23.1.7/build -p 'test_*.py'
           for script in \
+            .github/scripts/verify-cmake-modules.sh \
+            channels/build/verify-cmake-modules.sh \
             channels/build/verify-linux-libcxx.sh \
             channels/default/23.1.0/build/build-linux.sh \
             channels/default/23.1.0/build/build-macos.sh \

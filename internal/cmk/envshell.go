@@ -27,9 +27,6 @@ func composeEnv(p *Project, tc *Toolchain) []envEntry {
 	var entries []envEntry
 
 	var pathDirs []string
-	if tc.Root != "" {
-		pathDirs = append(pathDirs, filepath.Join(tc.Root, "bin"))
-	}
 	names := sortedDepNames(p.Cfg.Deps)
 	var prefixes []string
 	for _, n := range names {
@@ -44,16 +41,8 @@ func composeEnv(p *Project, tc *Toolchain) []envEntry {
 		}
 	}
 
-	if len(pathDirs) > 0 {
-		entries = append(entries, envEntry{"PATH", strings.Join(pathDirs, ":"), true})
-	}
-	entries = append(entries,
-		envEntry{"CC", tc.CC, false},
-		envEntry{"CXX", tc.CXX, false},
-	)
-	if tc.File != "" {
-		entries = append(entries, envEntry{"CMK_TOOLCHAIN_FILE", tc.File, false})
-	}
+	env := p.projectEnv(p.vars(), "")
+	maps.Copy(env, p.toolchainEnv(tc, "", pathDirs...))
 	if sym := tc.symbolizer(); sym != "" && os.Getenv("LLVM_SYMBOLIZER_PATH") == "" {
 		if _, overridden := p.Cfg.Env["LLVM_SYMBOLIZER_PATH"]; !overridden {
 			entries = append(entries, envEntry{"LLVM_SYMBOLIZER_PATH", sym, false})
@@ -70,10 +59,9 @@ func composeEnv(p *Project, tc *Toolchain) []envEntry {
 	if len(prefixes) > 0 {
 		entries = append(entries, envEntry{"CMAKE_PREFIX_PATH", strings.Join(prefixes, ":"), true})
 	}
-	env := p.projectEnv(p.vars(), "")
 	for _, k := range slices.Sorted(maps.Keys(env)) {
 		_, explicit := p.Cfg.Env[k]
-		entries = append(entries, envEntry{k, env[k], k == "PKG_CONFIG_PATH" && !explicit})
+		entries = append(entries, envEntry{k, env[k], (k == "PKG_CONFIG_PATH" || k == "PATH") && !explicit})
 	}
 	return entries
 }
@@ -83,6 +71,11 @@ func projectToolchain() (*Project, *Toolchain, error) {
 	p, err := openProject()
 	if err != nil {
 		return nil, nil, err
+	}
+	if p.Managed {
+		if _, err := p.buildTools(); err != nil {
+			return nil, nil, err
+		}
 	}
 	tc, err := p.toolchain()
 	if err != nil {
@@ -134,7 +127,8 @@ func cmdShell(command []string) error {
 
 	var cmd *exec.Cmd
 	if len(command) > 0 {
-		cmd = exec.Command(command[0], command[1:]...)
+		// exec.Command resolves a bare name before cmd.Env takes effect.
+		cmd = exec.Command("env", append([]string{"--"}, command...)...)
 	} else {
 		shell := os.Getenv("SHELL")
 		if shell == "" {
