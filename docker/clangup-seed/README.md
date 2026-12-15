@@ -18,12 +18,15 @@ program through instrumentation, profile merging and ThinLTO recompilation.
 
 ## Updating the seed
 
-The compiler in the image has its own [version and checksum](version.env).
-A release build uses that compiler to instrument LLVM and reads the resulting
-profiles with the matching `llvm-profdata`. Keep the seed and the Clang
-channels on the same LLVM major version. They can use different patch releases.
+The seed has its own [version and checksum](version.env). When upgrading
+the Clang channels, update [the release inputs](../../channels/releases.json)
+and keep the current seed as long as it can build the new sources and
+supply the runtimes required by the training workload. The seed compiler
+performs both the instrumented build and the final profile-guided build,
+so the seed's profiling runtime and `llvm-profdata` stay paired across
+channel upgrades.
 
-1. For a new LLVM version, set `LLVM_VERSION` and `LLVM_SHA256` in
+1. To upgrade the seed compiler, set `LLVM_VERSION` and `LLVM_SHA256` in
    `version.env` and reset `SEED_RELEASE` to 1. For an image rebuild with
    the same LLVM archive, increment `SEED_RELEASE`.
 2. Run **clangup-seed image** on the revision containing those settings.

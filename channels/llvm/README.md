@@ -38,13 +38,19 @@ jobs use it to compile Clang and LLD on Linux or Clang on macOS. Each job
 merges its raw profiles into a single `clang.profdata`. The final build
 combines both profiles and uses them to optimize the distribution.
 
-Linux builds use Clang and `llvm-profdata` from the
-[seed image](../../docker/clangup-seed/). The system libstdc++ on EL7
-cannot compile the training workload. Both channels explicitly select
-the bundled libc++ and LLD for training and compiler-rt. The final Linux
-builds use ThinLTO. macOS builds use Apple Clang
-and the SDK tools supplied by Xcode. The macOS and Linux AArch64 jobs produce
-their target packages during the final build.
+On Linux the [seed compiler](../../docker/clangup-seed/) links its profiling
+runtime into the instrumented tools. The seed's `llvm-profdata` merges the
+profiles, and the seed compiler uses them for the final ThinLTO build.
+
+The instrumented Clang also needs to link programs during training. The
+system libstdc++ on EL7 is too old for this workload, so both channels use
+libc++ and LLD. The training installation keeps the new Clang's resource
+headers and adds the seed's builtins, startup objects, libc++ and libc++abi.
+The release package gets its own runtimes built from the release sources
+with the new compiler.
+
+macOS builds use Apple Clang and the SDK tools supplied by Xcode. The macOS
+and Linux AArch64 jobs produce their target packages during the final build.
 
 ## BOLT on Linux x86_64
 

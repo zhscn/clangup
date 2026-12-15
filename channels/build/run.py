@@ -307,7 +307,6 @@ def build_toolchain(
     env.update(
         {
             "CLANGUP_CHANNEL": spec["release"]["channel"],
-            "CLANGUP_LLVM_VERSION": spec["release"]["version"],
             "CLANGUP_SOURCE": str(source),
             "CLANGUP_BUILD": str(work / "build"),
             "CLANGUP_PREFIX": str(prefix),

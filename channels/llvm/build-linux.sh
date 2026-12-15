@@ -25,14 +25,6 @@ export CLANGUP_BOOTSTRAP_PREFIX="${CLANGUP_BOOTSTRAP_PREFIX:-/opt/clangup-seed}"
 export CLANGUP_BUILDER_PREFIX="${CLANGUP_BUILDER_PREFIX:-/opt/clangup-builder}"
 export CLANGUP_BUILD_CONFIG_DIR="${script_dir}"
 
-if [[ "$start_at" == instrumented ]]; then
-  seed_version=$("${CLANGUP_BOOTSTRAP_PREFIX}/bin/clang" -dumpversion)
-  if [[ ${seed_version%%.*} != "${CLANGUP_LLVM_VERSION%%.*}" ]]; then
-    echo "LLVM $CLANGUP_LLVM_VERSION needs a matching Clang seed, found $seed_version" >&2
-    exit 1
-  fi
-fi
-
 case "${CLANGUP_ARCH}" in
   x86_64)
     expected_machine=x86_64
@@ -134,24 +126,24 @@ stage_instrumented() {
   "${cmake_args[@]}"
   ninja -C "${instrumented_build}" -j "${CLANGUP_JOBS}" install
 
-  mkdir -p \
-    "${CLANGUP_INSTRUMENTED_PREFIX}/include/c++" \
-    "${CLANGUP_INSTRUMENTED_PREFIX}/lib/clang"
+  # The seed linked the profiling runtime into the instrumented tools.
+  # Stage the libraries those tools need to link the training workload.
+  local seed_runtime resource crt
+  seed_runtime=$("${CLANGUP_BOOTSTRAP_PREFIX}/bin/clang" --print-runtime-dir)
+  resource=$("${CLANGUP_INSTRUMENTED_PREFIX}/bin/clang" --print-resource-dir)
+  mkdir -p "$resource/lib/linux" "${CLANGUP_INSTRUMENTED_PREFIX}/include/c++"
+  cp -a "$seed_runtime"/libclang_rt.builtins-*.a "$resource/lib/linux/"
+  for crt in "$seed_runtime"/clang_rt.crt*.o; do
+    [[ -f "$crt" ]] && cp -a "$crt" "$resource/lib/linux/"
+  done
   cp -a "${CLANGUP_BOOTSTRAP_PREFIX}/include/c++/." \
     "${CLANGUP_INSTRUMENTED_PREFIX}/include/c++/"
-  # Preserve the new compiler's headers and add the matching seed runtimes.
-  local resource runtime_dir
-  resource=$("${CLANGUP_INSTRUMENTED_PREFIX}/bin/clang" --print-resource-dir)
-  cp -a "${CLANGUP_BOOTSTRAP_PREFIX}/lib/clang/${resource##*/}/lib" "$resource/"
   cp -a "${CLANGUP_BOOTSTRAP_PREFIX}/lib/libc++.a" \
     "${CLANGUP_BOOTSTRAP_PREFIX}/lib/libc++abi.a" \
     "${CLANGUP_INSTRUMENTED_PREFIX}/lib/"
   write_driver_config "${CLANGUP_INSTRUMENTED_PREFIX}"
 
   test -x "${CLANGUP_INSTRUMENTED_PREFIX}/bin/clang++"
-  runtime_dir="$("${CLANGUP_INSTRUMENTED_PREFIX}/bin/clang" --print-runtime-dir)"
-  find "${runtime_dir}" -maxdepth 1 -name 'libclang_rt.profile*.a' -print -quit \
-    | grep -q .
 }
 
 stage_train() {
