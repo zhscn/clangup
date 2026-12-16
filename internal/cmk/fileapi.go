@@ -26,16 +26,20 @@ type replyIndexEntry struct {
 }
 
 type replyIndex struct {
+	CMake struct {
+		Version struct {
+			String string `json:"string"`
+		} `json:"version"`
+	} `json:"cmake"`
 	Reply map[string]replyIndexEntry `json:"reply"`
 }
 
-// readReplyObject unmarshals the reply for one shared stateless query
-// (e.g. "codemodel-v2") into out. Index file names embed the generation
-// timestamp, so the lexicographically largest one is the newest.
-func readReplyObject(replyDir, query string, out any) error {
+// The newest index identifies both the active replies and the full CMake
+// version, including suffixes omitted from CMakeCache.txt.
+func readReplyIndex(replyDir string) (*replyIndex, error) {
 	entries, err := os.ReadDir(replyDir)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	var indexName string
 	for _, e := range entries {
@@ -45,15 +49,23 @@ func readReplyObject(replyDir, query string, out any) error {
 		}
 	}
 	if indexName == "" {
-		return fmt.Errorf("no file API index in %s", replyDir)
+		return nil, fmt.Errorf("no file API index in %s", replyDir)
 	}
 	data, err := os.ReadFile(filepath.Join(replyDir, indexName))
 	if err != nil {
-		return err
+		return nil, err
 	}
 	var idx replyIndex
 	if err := json.Unmarshal(data, &idx); err != nil {
-		return fmt.Errorf("%s: %w", indexName, err)
+		return nil, fmt.Errorf("%s: %w", indexName, err)
+	}
+	return &idx, nil
+}
+
+func readReplyObject(replyDir, query string, out any) error {
+	idx, err := readReplyIndex(replyDir)
+	if err != nil {
+		return err
 	}
 	ref, ok := idx.Reply[query]
 	if !ok {
@@ -62,7 +74,7 @@ func readReplyObject(replyDir, query string, out any) error {
 	if ref.Error != "" {
 		return fmt.Errorf("%s reply: %s", query, ref.Error)
 	}
-	data, err = os.ReadFile(filepath.Join(replyDir, ref.JSONFile))
+	data, err := os.ReadFile(filepath.Join(replyDir, ref.JSONFile))
 	if err != nil {
 		return err
 	}

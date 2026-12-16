@@ -69,11 +69,12 @@ func TestResolveToolchainUsesClangupInProcess(t *testing.T) {
 	if !dirty || tc.Selector != "libcxx@23.1.0-1" || tc.CXXStdlib != "libc++" || tc.File != toolchainFile {
 		t.Fatalf("unexpected toolchain: %#v, dirty=%v", tc, dirty)
 	}
-	if tc.ScanDeps != filepath.Join(prefix, "bin", "clang-scan-deps") || tc.StdlibModulesJSON != modulesJSON {
-		t.Fatalf("module paths = (%q, %q)", tc.ScanDeps, tc.StdlibModulesJSON)
+	scanner := tc.bundledTool("clang-scan-deps")
+	if scanner != filepath.Join(prefix, "bin", "clang-scan-deps") || tc.StdlibModulesJSON != modulesJSON {
+		t.Fatalf("module paths = (%q, %q)", scanner, tc.StdlibModulesJSON)
 	}
 	cmakeArgs := strings.Join(tc.cmakeArgs(nil), "\n")
-	if !strings.Contains(cmakeArgs, "-DCMAKE_CXX_COMPILER_CLANG_SCAN_DEPS="+tc.ScanDeps) ||
+	if !strings.Contains(cmakeArgs, "-DCMAKE_CXX_COMPILER_CLANG_SCAN_DEPS="+scanner) ||
 		strings.Contains(cmakeArgs, "CMAKE_CXX_STDLIB_MODULES_JSON") {
 		t.Fatalf("unexpected module defaults:\n%s", cmakeArgs)
 	}
@@ -249,5 +250,58 @@ func TestConfiguredModuleSources(t *testing.T) {
 	}
 	if _, err := moduleSources(path); err == nil || !strings.Contains(err.Error(), source) {
 		t.Fatalf("missing source error = %v", err)
+	}
+}
+
+func TestOptionalToolchainDefaults(t *testing.T) {
+	root := t.TempDir()
+	bin := filepath.Join(root, "bin")
+	if err := os.Mkdir(bin, 0755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin)
+	t.Setenv("LLVM_SYMBOLIZER_PATH", "")
+	scanner := filepath.Join(bin, "clang-scan-deps")
+	for _, path := range []string{scanner, filepath.Join(bin, "llvm-symbolizer")} {
+		if err := os.WriteFile(path, nil, 0755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	tc := &Toolchain{CC: "cc", CXX: "c++"}
+	if got := tc.cmakeArgs(nil); !slices.Equal(got, []string{"-DCMAKE_C_COMPILER=cc", "-DCMAKE_CXX_COMPILER=c++"}) || tc.symbolizer() != "" {
+		t.Fatalf("system toolchain picked up optional LLVM tools: %v", got)
+	}
+	custom := "-DCMAKE_TOOLCHAIN_FILE:FILEPATH=/custom/toolchain.cmake"
+	if got := tc.cmakeArgs([]string{custom}); len(got) != 0 {
+		t.Fatalf("system compiler overrides custom file: %v", got)
+	}
+
+	tc.Root, tc.File = root, filepath.Join(root, "toolchain.cmake")
+	const scan = "CMAKE_CXX_COMPILER_CLANG_SCAN_DEPS"
+	for _, test := range []struct {
+		name       string
+		args, want []string
+	}{
+		{"explicit scanner", []string{"-D" + scan + ":FILEPATH=/custom/scan"}, []string{"-DCMAKE_TOOLCHAIN_FILE=" + tc.File}},
+		{"explicit compiler", []string{"-DCMAKE_CXX_COMPILER=/custom/g++"}, []string{"-DCMAKE_C_COMPILER=cc"}},
+		{"custom file", []string{custom}, []string{"-DCMAKE_C_COMPILER=cc", "-DCMAKE_CXX_COMPILER=c++"}},
+		{"vcpkg", []string{custom, "-DCMAKE_TOOLCHAIN_FILE=/vcpkg/vcpkg.cmake"}, []string{"-DVCPKG_CHAINLOAD_TOOLCHAIN_FILE=" + tc.File, "-D" + scan + "=" + scanner}},
+	} {
+		if got := tc.cmakeArgs(test.args); !slices.Equal(got, test.want) {
+			t.Errorf("%s: got %v, want %v", test.name, got, test.want)
+		}
+	}
+	args := []string{"--toolchain", "/custom/toolchain.cmake", "-D", scan + ":FILEPATH=/custom/scan"}
+	cache := map[string]string{}
+	addDefines(cache, tc.cmakeArgs(args))
+	addDefines(cache, args)
+	if cache["CMAKE_TOOLCHAIN_FILE"] != "/custom/toolchain.cmake" || cache[scan] != "/custom/scan" {
+		t.Errorf("preset lost explicit toolchain settings: %v", cache)
+	}
+	if err := os.Chmod(scanner, 0644); err != nil {
+		t.Fatal(err)
+	}
+	if got := tc.cmakeArgs(nil); definesVar(got, scan) {
+		t.Fatalf("non-executable scanner injected: %v", got)
 	}
 }

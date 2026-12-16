@@ -211,11 +211,12 @@ Setting `cmake.launcher: ccache` in `cmk.yaml` injects `CMAKE_<LANG>_COMPILER_LA
 
 ## 4. C++20 and C++23 modules (`import std;`)
 
-cmk selects the `clang-scan-deps` shipped with the compiler. CMake detects
-the active C++ standard library and asks the compiler for its module manifest.
-On Linux, choose `libcxx` for the bundled libc++ and `default`
-for the system libstdc++. On macOS the SDK determines which standard library
-modules are available.
+Omit `toolchain` in `cmk.yaml` to use system compilers. CMake then discovers
+the module scanner. With a clangup toolchain, cmk supplies the matching
+`clang-scan-deps` when available. In both cases CMake detects the active
+C++ standard library and asks the compiler for its module manifest.
+On Linux, choose `libcxx` for the bundled libc++ and `default` for the system
+libstdc++. On macOS the SDK determines which modules are available.
 
 With CMake 4.5 or newer, Ninja or Ninja Multi-Config, and a compatible standard library, you can replace `#include <print>` in the `cmk new` example with `import std;`. The generated project uses [CMake policies through 4.5](https://cmake.org/cmake/help/v4.5/command/cmake_minimum_required.html), so [module scanning](https://cmake.org/cmake/help/v4.5/policy/CMP0155.html) is enabled by default. If your system CMake is older, set `cmake.version` in `cmk.yaml` to `"4.5.1"`.
 
@@ -235,6 +236,21 @@ target_sources(app
   PRIVATE FILE_SET CXX_MODULES FILES src/math.cppm
 )
 ```
+
+### Checking module discovery
+
+Run `cmk doctor` before configuration to check which compilers and build
+tools cmk would use. After `cmk config`, read the entry for each build
+directory. Two presets can use the same compiler with different standard
+libraries. The report shows the compiler CMake recorded and the standard
+library when CMake's compiler settings identify it unambiguously.
+
+For Ninja builds, check whether CMake generated C++ scan rules and which
+scanner they invoke. A project that disables scanning may still have a
+scanner in its cache. For `import std;`, check the manifest and its source
+paths separately. A missing manifest can prevent `import std;` while the
+project's own named modules continue to work. These checks are informational.
+Build a target that imports the module to verify compilation and linking.
 
 ### Preparing module dependencies for tools
 

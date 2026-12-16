@@ -317,6 +317,11 @@ func (p *Project) injectionParts(tc *Toolchain, preset *PresetCfg, extraArgs []s
 		in.common = append(in.common, "-DCMAKE_MAKE_PROGRAM="+p.tools.NinjaBin)
 	}
 	in.toolchain = tc.cmakeArgs(in.userArgs)
+	// With a project toolchain file the system compiler paths only appear
+	// in the environment. CMake reads CC and CXX on the first configure.
+	if tc.Root == "" && definesVar(in.userArgs, "CMAKE_TOOLCHAIN_FILE") {
+		in.toolStamp = append(in.toolStamp, "CC="+tc.CC, "CXX="+tc.CXX)
+	}
 	if tc.ID != "" {
 		in.toolStamp = append(in.toolStamp, "toolchain:"+tc.ID)
 	}

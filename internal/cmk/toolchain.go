@@ -12,7 +12,7 @@ import (
 	"github.com/zhscn/clangup/internal/platform"
 )
 
-// Toolchain is the compiler set returned by clangup's consumer interface.
+// Toolchain describes the system compilers or a clangup installation.
 // ID includes the exact channel release, target and artifact digest so
 // dependency stamps change whenever the selected toolchain changes.
 type Toolchain struct {
@@ -23,7 +23,6 @@ type Toolchain struct {
 	CXX               string
 	File              string
 	CXXStdlib         string
-	ScanDeps          string
 	StdlibModulesJSON string
 	Tools             map[string]string
 }
@@ -70,7 +69,6 @@ func toolchainFromResult(result *clangup.ResolveResult) (*Toolchain, error) {
 		CXX:               result.Install.CXX,
 		File:              result.Install.ToolchainFile,
 		CXXStdlib:         result.CXXStdlib(),
-		ScanDeps:          result.Install.Tools["clang-scan-deps"],
 		StdlibModulesJSON: result.Install.StdlibModulesJSON,
 		Tools:             result.Install.Tools,
 	}, nil
@@ -229,19 +227,27 @@ func (tc *Toolchain) command(name string) (string, error) {
 	return path, nil
 }
 
-func (tc *Toolchain) symbolizer() string {
-	if tc == nil {
+// Optional compiler tools must come from the selected installation. A
+// same-named executable on PATH may belong to a different LLVM release.
+func (tc *Toolchain) bundledTool(name string) string {
+	if tc == nil || tc.Root == "" {
 		return ""
 	}
-	if path := tc.Tools["llvm-symbolizer"]; path != "" && fileExists(path) {
-		return path
+	path, err := tc.command(name)
+	if err != nil {
+		return ""
 	}
-	if tc.Root != "" {
-		if path := filepath.Join(tc.Root, "bin", "llvm-symbolizer"); fileExists(path) {
-			return path
-		}
+	if _, err := exec.LookPath(path); err != nil {
+		return ""
 	}
-	return ""
+	return path
+}
+
+func (tc *Toolchain) symbolizer() string {
+	if os.Getenv("LLVM_SYMBOLIZER_PATH") != "" {
+		return ""
+	}
+	return tc.bundledTool("llvm-symbolizer")
 }
 
 // environment supplies the same tools to the build, recipes, presets and
@@ -281,73 +287,83 @@ func (p *Project) toolchainEnv(tc *Toolchain, inheritedPath string, extraBins ..
 	return tc.environment(p.tools, inheritedPath, extraBins...)
 }
 
-// cmakeArgs is the toolchain part of `cmk config` injection.
-//
-//   - No clangup toolchain file (system compiler, or an artifact predating
-//     it): inject raw compiler variables.
-//   - The project brings no toolchain file of its own: hand it the clangup
-//     toolchain file directly.
-//   - The project brings its own toolchain file (it would win as the later
-//     -DCMAKE_TOOLCHAIN_FILE): for vcpkg, chainload the clangup toolchain —
-//     vcpkg.cmake includes it for both the main build and the ports, and it
-//     already sets CC/CXX *and* llvm-ar/ranlib/nm, so explicit compiler vars
-//     would be redundant. For any other toolchain file, inject compiler
-//     variables (nothing else pulls the clangup toolchain in).
+// The clangup file sets both compilers unconditionally. When the project
+// selects a compiler explicitly, supply only the remaining default. A
+// custom toolchain file may also select its own scanner.
 func (tc *Toolchain) cmakeArgs(userArgs []string) []string {
+	user := map[string]string{}
+	collectDefines(user, userArgs, nil)
+	userFile, hasFile := user["CMAKE_TOOLCHAIN_FILE"]
+	_, hasCC := user["CMAKE_C_COMPILER"]
+	_, hasCXX := user["CMAKE_CXX_COMPILER"]
+	_, hasChainload := user["VCPKG_CHAINLOAD_TOOLCHAIN_FILE"]
+	_, hasScanner := user["CMAKE_CXX_COMPILER_CLANG_SCAN_DEPS"]
+	useFile := tc.File != "" && !hasCC && !hasCXX
+	chainload := useFile && isVcpkgToolchain(userFile) && !hasChainload
+
 	var args []string
 	switch {
-	case tc.File == "":
-		args = tc.compilerArgs()
-	case !definesVar(userArgs, "CMAKE_TOOLCHAIN_FILE"):
-		args = []string{"-DCMAKE_TOOLCHAIN_FILE=" + tc.File}
+	case useFile && !hasFile:
+		args = append(args, "-DCMAKE_TOOLCHAIN_FILE="+tc.File)
+	case chainload:
+		args = append(args, "-DVCPKG_CHAINLOAD_TOOLCHAIN_FILE="+tc.File)
+	case hasFile && tc.Root == "" && tc.File == "":
+		// CC and CXX remain available as environment defaults.
+		return nil
 	default:
-		userTC, _ := lookupDefine(userArgs, "CMAKE_TOOLCHAIN_FILE")
-		if isVcpkgToolchain(userTC) && !definesVar(userArgs, "VCPKG_CHAINLOAD_TOOLCHAIN_FILE") {
-			args = []string{"-DVCPKG_CHAINLOAD_TOOLCHAIN_FILE=" + tc.File}
-		} else {
-			args = tc.compilerArgs()
+		if !hasCC {
+			args = append(args, "-DCMAKE_C_COMPILER="+tc.CC)
+		}
+		if !hasCXX {
+			args = append(args, "-DCMAKE_CXX_COMPILER="+tc.CXX)
 		}
 	}
-	if tc.ScanDeps != "" && !definesVar(userArgs, "CMAKE_CXX_COMPILER_CLANG_SCAN_DEPS") {
-		args = append(args, "-DCMAKE_CXX_COMPILER_CLANG_SCAN_DEPS="+tc.ScanDeps)
+	if !hasCXX && (!hasFile || chainload) && !hasScanner {
+		if scanner := tc.bundledTool("clang-scan-deps"); scanner != "" {
+			args = append(args, "-DCMAKE_CXX_COMPILER_CLANG_SCAN_DEPS="+scanner)
+		}
 	}
 	return args
-}
-
-func (tc *Toolchain) compilerArgs() []string {
-	return []string{
-		"-DCMAKE_C_COMPILER=" + tc.CC,
-		"-DCMAKE_CXX_COMPILER=" + tc.CXX,
-	}
 }
 
 func isVcpkgToolchain(path string) bool {
 	return strings.Contains(strings.ToLower(path), "vcpkg")
 }
 
-// lookupDefine returns the value of -D<name>[:TYPE]=<value> in args, if present.
-func lookupDefine(args []string, name string) (string, bool) {
-	for _, a := range args {
+// Both toolchain defaults and generated presets need CMake's last value
+// for each cache entry. Keep the original argv intact for CMake itself.
+func collectDefines(dst map[string]string, args []string, skipped func(string)) {
+	for i := 0; i < len(args); i++ {
+		a := args[i]
+		if (a == "-D" || a == "--toolchain") && i+1 < len(args) {
+			i++
+			if a == "--toolchain" {
+				dst["CMAKE_TOOLCHAIN_FILE"] = args[i]
+				continue
+			}
+			a += args[i]
+		}
+		if path, ok := strings.CutPrefix(a, "--toolchain="); ok {
+			dst["CMAKE_TOOLCHAIN_FILE"] = path
+			continue
+		}
 		if !strings.HasPrefix(a, "-D") {
+			if skipped != nil {
+				skipped(a)
+			}
 			continue
 		}
-		k, v, ok := strings.Cut(a[2:], "=")
-		if !ok {
-			continue
-		}
-		if i := strings.IndexByte(k, ':'); i >= 0 {
-			k = k[:i]
-		}
-		if k == name {
-			return v, true
+		if key, value, ok := strings.Cut(a[2:], "="); ok {
+			name, _, _ := strings.Cut(key, ":")
+			dst[name] = value
 		}
 	}
-	return "", false
 }
 
-// definesVar reports whether args contain -D<name>[:TYPE]=...
 func definesVar(args []string, name string) bool {
-	_, ok := lookupDefine(args, name)
+	defines := map[string]string{}
+	collectDefines(defines, args, nil)
+	_, ok := defines[name]
 	return ok
 }
 

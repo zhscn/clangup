@@ -1,37 +1,43 @@
 package cmk
 
 import (
+	"bufio"
 	"encoding/json"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 )
 
 // doctorChecker prints ✓/•/!/✗ lines and remembers whether anything failed.
-type doctorChecker struct{ failed bool }
+type doctorChecker struct {
+	out    io.Writer
+	failed bool
+}
 
-func (c *doctorChecker) ok(f string, a ...any)   { fmt.Printf("  ✓ "+f+"\n", a...) }
-func (c *doctorChecker) note(f string, a ...any) { fmt.Printf("  • "+f+"\n", a...) }
-func (c *doctorChecker) warn(f string, a ...any) { fmt.Printf("  ! "+f+"\n", a...) }
+func (c *doctorChecker) ok(f string, a ...any)   { fmt.Fprintf(c.out, "  ✓ "+f+"\n", a...) }
+func (c *doctorChecker) note(f string, a ...any) { fmt.Fprintf(c.out, "  • "+f+"\n", a...) }
+func (c *doctorChecker) warn(f string, a ...any) { fmt.Fprintf(c.out, "  ! "+f+"\n", a...) }
 func (c *doctorChecker) fail(f string, a ...any) {
 	c.failed = true
-	fmt.Printf("  ✗ "+f+"\n", a...)
+	fmt.Fprintf(c.out, "  ✗ "+f+"\n", a...)
 }
 
 // cmdDoctor reports the project's resolved setup in one place: toolchain,
 // build tools, compiler launcher, deps in the store, build dirs, and where
 // cmk keeps things. It never installs or builds anything.
-func cmdDoctor() error {
+func cmdDoctor(out io.Writer) error {
 	p, err := openProject()
 	if err != nil {
 		return err
 	}
-	c := &doctorChecker{}
+	c := &doctorChecker{out: out}
 
-	fmt.Println("project:")
+	fmt.Fprintln(c.out, "project:")
 	c.ok("root %s", p.Root)
 	if !p.Managed {
 		c.note("foreign CMake project (cmk drives existing build trees; cmake configures them)")
@@ -41,10 +47,10 @@ func cmdDoctor() error {
 		c.note("cmk.yaml present; cmk.lock appears on first sync/config")
 	}
 
-	fmt.Println("toolchain:")
-	doctorToolchain(c, p)
+	fmt.Fprintln(c.out, "toolchain:")
+	tc := doctorToolchain(c, p)
 
-	fmt.Println("build tools:")
+	fmt.Fprintln(c.out, "build tools:")
 	var doctorTools *BuildTools
 	if p.Managed {
 		doctorTools = locateBuildTools(p.Cfg, p.Lock)
@@ -67,25 +73,24 @@ func cmdDoctor() error {
 	}
 
 	if p.Managed && hasMultiConfigPreset(p.Cfg) {
-		fmt.Println("configurations (multi-config):")
+		fmt.Fprintln(c.out, "configurations (multi-config):")
 		doctorConfigurations(c, p)
 	}
 
 	if l := p.Cfg.Configure.CompilerLauncher; l != "" {
-		fmt.Println("compiler launcher:")
+		fmt.Fprintln(c.out, "compiler launcher:")
 		doctorLauncher(c, p, l)
 	}
 
 	if len(p.Cfg.Deps) > 0 {
-		fmt.Println("deps (shared store):")
+		fmt.Fprintln(c.out, "deps (shared store):")
 		doctorDeps(c, p)
 	}
 
-	fmt.Println("build dirs:")
+	fmt.Fprintln(c.out, "build dirs:")
 	if len(p.BuildDirs) == 0 {
 		c.note("none yet (run cmk config)")
 	} else {
-		tc := doctorStaleToolchain(p)
 		for _, d := range p.listBuildDirs() {
 			abs := p.BuildDirs[d]
 			switch {
@@ -105,46 +110,29 @@ func cmdDoctor() error {
 	}
 
 	if p.Cfg.Install.Prefix != "" {
-		fmt.Println("install:")
+		fmt.Fprintln(c.out, "install:")
 		if pfx, err := p.installPrefix(""); err == nil {
 			c.ok("prefix %s", pfx)
 		}
 	}
 
-	fmt.Println("locations:")
-	fmt.Printf("  store      %s\n", storeDir())
-	fmt.Printf("  tools      %s\n", toolsDir())
-	fmt.Printf("  downloads  %s\n", downloadsDir())
+	fmt.Fprintln(c.out, "locations:")
+	fmt.Fprintf(c.out, "  store      %s\n", storeDir())
+	fmt.Fprintf(c.out, "  tools      %s\n", toolsDir())
+	fmt.Fprintf(c.out, "  downloads  %s\n", downloadsDir())
 	if p.Managed {
 		if p.Cfg.Configure.emitUserPresets() {
-			fmt.Printf("  presets    %s (machine-local, gitignored)\n", filepath.Join(p.Root, "CMakeUserPresets.json"))
+			fmt.Fprintf(c.out, "  presets    %s (machine-local, gitignored)\n", filepath.Join(p.Root, "CMakeUserPresets.json"))
 		} else {
-			fmt.Println("  presets    disabled (cmake.user-presets: false)")
+			fmt.Fprintln(c.out, "  presets    disabled (cmake.user-presets: false)")
 		}
 	}
 
 	if c.failed {
 		return fmt.Errorf("problems found")
 	}
-	fmt.Println("all good")
+	fmt.Fprintln(c.out, "all good")
 	return nil
-}
-
-// doctorStaleToolchain resolves the toolchain for staleness assessment
-// without installing anything (doctor's contract). nil when unavailable.
-func doctorStaleToolchain(p *Project) *Toolchain {
-	if p.toolchainSelector() == "" {
-		tc, err := systemToolchain()
-		if err != nil {
-			return nil
-		}
-		return tc
-	}
-	tc, err := locateToolchain(p.toolchainSelector(), p.Lock)
-	if err != nil {
-		return nil
-	}
-	return tc // may be nil: not installed
 }
 
 func checkTool(c *doctorChecker, name string) {
@@ -167,91 +155,210 @@ func doctorBuildTool(c *doctorChecker, name, version, path string, installed boo
 	c.note("%s %s (not installed yet; will download on next config)", name, version)
 }
 
-func doctorToolchain(c *doctorChecker, p *Project) {
+// Return the same installation for staleness checks without installing it.
+func doctorToolchain(c *doctorChecker, p *Project) *Toolchain {
+	if !p.Managed {
+		c.note("existing build directories keep their configured compilers")
+		return nil
+	}
 	selector := p.toolchainSelector()
-	if selector == "" {
-		tc, err := systemToolchain()
-		if err != nil {
-			if !p.Managed {
-				// Nothing here needs a compiler of cmk's own: existing
-				// build trees carry theirs in the cache, and fmt/lint
-				// take clang-format/clang-tidy from PATH.
-				c.note("%v", err)
-				c.note("existing build directories keep their configured compiler")
-				return
-			}
-			c.fail("%v", err)
-			return
-		}
-		c.ok("system compiler %s", tc.CXX)
-		c.note("no toolchain selector set — existing build directories keep their configured compiler")
-		return
+	if selector != "" && runtime.GOOS != "linux" && runtime.GOOS != "darwin" {
+		c.fail("clangup toolchains are unavailable on %s", runtime.GOOS)
+		return nil
 	}
-	if runtime.GOOS != "linux" && runtime.GOOS != "darwin" {
-		c.warn("clangup toolchains are not available on %s; this host would use the system compiler", runtime.GOOS)
-		return
-	}
-
 	tc, err := locateToolchain(selector, p.Lock)
 	if err != nil {
 		c.fail("%v", err)
-		return
+		return nil
 	}
 	if tc == nil {
 		c.fail("clangup %s not installed (cmk config installs it, or run: clangup ensure %s)", selector, selector)
-		return
+		return nil
 	}
-	c.ok("clangup %s", tc.Selector)
-	if tc.File != "" {
-		c.ok("toolchain.cmake present — configures via -DCMAKE_TOOLCHAIN_FILE")
+	if selector == "" {
+		c.note("system compilers (CMake discovers module tools during configuration)")
 	} else {
-		c.warn("no toolchain.cmake — configures with explicit C/C++ compiler paths")
+		c.ok("clangup %s", tc.Selector)
+	}
+	for _, compiler := range []string{tc.CC, tc.CXX} {
+		if path, err := exec.LookPath(compiler); err != nil {
+			c.fail("compiler %v", err)
+		} else {
+			c.ok("compiler %s", path)
+		}
+	}
+	if selector == "" {
+		return tc
+	}
+	if tc.File != "" {
+		c.ok("toolchain file %s", tc.File)
+	} else {
+		c.note("no toolchain.cmake, using explicit compiler paths")
 	}
 	stdlib := tc.CXXStdlib
 	if stdlib == "" {
 		stdlib = "system"
 	}
 	c.note("default C++ stdlib: %s", stdlib)
-	if tc.ScanDeps != "" {
-		c.ok("module scanner %s", tc.ScanDeps)
+	if scanner := tc.bundledTool("clang-scan-deps"); scanner != "" {
+		c.ok("bundled module scanner %s", scanner)
 	} else if strings.HasSuffix(tc.CXX, "clang++") {
 		c.warn("clang-scan-deps missing from the selected toolchain")
 	}
-	if path := tc.Tools["clangd"]; path != "" {
+	if path := tc.bundledTool("clangd"); path != "" {
 		c.note("clangd %s", path)
 	}
 	if tc.StdlibModulesJSON != "" {
 		c.note("bundled libc++ manifest %s", tc.StdlibModulesJSON)
 	}
+	return tc
 }
 
-// CMake records the detected manifest in its compiler description even when
-// the cache contains no override. Read the generated values without executing
-// project code or assuming that the project uses the driver's default library.
 func doctorModuleTree(c *doctorChecker, dir string) {
 	cache, err := readCMakeCache(filepath.Join(dir, "CMakeCache.txt"))
 	if err != nil {
 		return
 	}
-	version := cache["CMAKE_CACHE_MAJOR_VERSION"] + "." + cache["CMAKE_CACHE_MINOR_VERSION"] + "." + cache["CMAKE_CACHE_PATCH_VERSION"]
-	data, err := os.ReadFile(filepath.Join(dir, "CMakeFiles", version, "CMakeCXXCompiler.cmake"))
-	if err != nil {
+	data := cxxCompilerDescription(dir, cache)
+	if data == nil {
+		if cache["CMAKE_CXX_COMPILER"] != "" {
+			c.note("  C++ compiler description unavailable")
+		}
 		return
 	}
+	id := compilerSetting(data, "CMAKE_CXX_COMPILER_ID")
+	c.note("  C++ compiler: %s %s (%s)", id, compilerSetting(data, "CMAKE_CXX_COMPILER_VERSION"), compilerSetting(data, "CMAKE_CXX_COMPILER"))
+	if lib := configuredStdlib(data); lib != "" {
+		c.note("  C++ standard library: %s", lib)
+	}
+	doctorModuleScanning(c, dir, cache)
 	if why := compilerSetting(data, "CMAKE_CXX_COMPILER_IMPORT_STD_ERROR_MESSAGE"); why != "" {
 		c.note("  import std unavailable: %s", why)
 		return
 	}
 	path := compilerSetting(data, "CMAKE_CXX_STDLIB_MODULES_JSON")
 	if path == "" {
+		c.note("  import std: no module manifest recorded by CMake")
 		return
 	}
 	names, err := moduleSources(path)
-	if err != nil {
-		c.warn("  %v", err)
-	} else {
-		c.note("  %s modules from %s", strings.Join(names, ", "), path)
+	switch {
+	case err != nil:
+		c.warn("  import std: %v", err)
+	case !slices.Contains(names, "std"):
+		c.warn("  import std: %s has no std module", path)
+	default:
+		c.note("  import std: found sources for %s (manifest %s)", strings.Join(names, ", "), path)
 	}
+}
+
+// Foreign trees may have no File API replies. Only use a version directory
+// matching the cache, and avoid guessing between multiple development builds.
+func cxxCompilerDescription(dir string, cache map[string]string) []byte {
+	base := cache["CMAKE_CACHE_MAJOR_VERSION"] + "." + cache["CMAKE_CACHE_MINOR_VERSION"] + "." + cache["CMAKE_CACHE_PATCH_VERSION"]
+	matches := func(version string) bool {
+		return filepath.IsLocal(version) && filepath.Base(version) == version && (version == base || strings.HasPrefix(version, base+"-"))
+	}
+	root := filepath.Join(dir, "CMakeFiles")
+	read := func(version string) []byte {
+		data, _ := os.ReadFile(filepath.Join(root, version, "CMakeCXXCompiler.cmake"))
+		return data
+	}
+	idx, err := readReplyIndex(filepath.Join(dir, ".cmake/api/v1/reply"))
+	if err == nil && matches(idx.CMake.Version.String) {
+		return read(idx.CMake.Version.String)
+	}
+	entries, _ := os.ReadDir(root)
+	var version string
+	for _, entry := range entries {
+		if entry.IsDir() && matches(entry.Name()) {
+			if version != "" {
+				return nil
+			}
+			version = entry.Name()
+		}
+	}
+	if version == "" {
+		return nil
+	}
+	return read(version)
+}
+
+// The manifest can be overridden independently of the library the compiler
+// links. Report the latter only when CMake recorded an unambiguous choice.
+func configuredStdlib(data []byte) string {
+	if lib := compilerSetting(data, "CMAKE_CXX_STANDARD_LIBRARY"); lib != "" {
+		return lib
+	}
+	libs := strings.Split(compilerSetting(data, "CMAKE_CXX_IMPLICIT_LINK_LIBRARIES"), ";")
+	libcxx, libstdcxx := slices.Contains(libs, "c++"), slices.Contains(libs, "stdc++")
+	if libcxx == libstdcxx {
+		return ""
+	}
+	if libcxx {
+		return "libc++"
+	}
+	return "libstdc++"
+}
+
+// A toolchain file can set the scanner without a cache entry. Prefer
+// the generated command, which also shows when GCC scans in the driver.
+func doctorModuleScanning(c *doctorChecker, dir string, cache map[string]string) {
+	scanner := cache["CMAKE_CXX_COMPILER_CLANG_SCAN_DEPS"]
+	if strings.HasPrefix(cache["CMAKE_GENERATOR"], "Ninja") {
+		command, ok := ninjaScanCommand(dir)
+		switch {
+		case command != "":
+			c.note("  named modules: Ninja scan rules generated")
+			args := splitCommandTokens(command)
+			if slices.Contains(args, "-fdeps-format=p1689r5") {
+				c.note("  module scanner: integrated compiler scan")
+				return
+			}
+			if i := slices.Index(args, "-format=p1689"); i > 0 {
+				scanner = args[i-1]
+			}
+		case ok:
+			c.note("  named modules: no Ninja scan rules generated")
+		}
+	}
+	if scanner == "" {
+		return
+	}
+	if strings.HasSuffix(scanner, "-NOTFOUND") || scanner == "NOTFOUND" {
+		c.note("  module scanner: clang-scan-deps not found by CMake")
+		return
+	}
+	if filepath.IsAbs(scanner) {
+		if _, err := exec.LookPath(scanner); err != nil {
+			c.warn("  module scanner unavailable: %s", scanner)
+			return
+		}
+	}
+	c.note("  module scanner: %s", scanner)
+}
+
+// An empty command with ok=true means the rules file had no C++ scan rule.
+// A missing or unreadable rules file leaves scanning status unknown.
+func ninjaScanCommand(dir string) (command string, ok bool) {
+	f, err := os.Open(filepath.Join(dir, "CMakeFiles", "rules.ninja"))
+	if err != nil {
+		return "", false
+	}
+	defer f.Close()
+	lines := bufio.NewScanner(f)
+	inScan := false
+	for lines.Scan() {
+		line := lines.Text()
+		if strings.HasPrefix(line, "rule ") {
+			inScan = strings.HasPrefix(line, "rule CXX_SCAN__")
+		} else if inScan {
+			if cmd, found := strings.CutPrefix(strings.TrimSpace(line), "command = "); found {
+				return cmd, true
+			}
+		}
+	}
+	return "", lines.Err() == nil
 }
 
 func compilerSetting(data []byte, key string) string {

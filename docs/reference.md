@@ -273,11 +273,21 @@ Bare `$NAME` and CMake generator expressions (`$<$<CONFIG:Debug>:...>`) are **ne
 
 ### Compiler & C++ modules injection
 
-During `cmk config`, `cmk` injects the resolved toolchain as follows:
-1. **No user `CMAKE_TOOLCHAIN_FILE`** — Passes `-DCMAKE_TOOLCHAIN_FILE=<clangup-prefix>/toolchain.cmake` (or `-DCMAKE_C_COMPILER=... -DCMAKE_CXX_COMPILER=...` for system compilers).
-2. **User `vcpkg` toolchain file** — Preserves the user's `-DCMAKE_TOOLCHAIN_FILE=.../vcpkg.cmake` and injects `-DVCPKG_CHAINLOAD_TOOLCHAIN_FILE=<clangup-prefix>/toolchain.cmake`.
-3. **Other custom `CMAKE_TOOLCHAIN_FILE`** — Preserves the user's toolchain file and injects `-DCMAKE_C_COMPILER` and `-DCMAKE_CXX_COMPILER`.
-4. **C++ modules** — cmk sets `CMAKE_CXX_COMPILER_CLANG_SCAN_DEPS` to the toolchain's scanner when available, unless the project supplies its own value.
+The compiler and scanner defaults depend on who supplies the toolchain.
+`cmk config` and generated CMake presets apply the same defaults.
+
+| Toolchain | Compiler selection | Module scanner |
+| --- | --- | --- |
+| System | cmk supplies `CC` and `CXX` and sets the corresponding CMake compiler variables. With a project toolchain file, cmk leaves the compiler variables to that file. | CMake discovers the scanner. |
+| clangup | cmk passes the installed `toolchain.cmake`, falling back to explicit compiler paths if the file is absent. | cmk supplies the bundled `clang-scan-deps` when executable. |
+| clangup with vcpkg | cmk sets `VCPKG_CHAINLOAD_TOOLCHAIN_FILE` to the installed file if the project leaves it unset. | The same bundled scanner applies when cmk sets up chainloading. |
+| clangup with another project toolchain file or an explicit chainload file | cmk keeps the project file and supplies compiler paths as defaults. | The project file and CMake select the scanner. |
+
+The clangup file sets both compilers. If the project specifies
+`CMAKE_C_COMPILER` or `CMAKE_CXX_COMPILER` directly, cmk skips that file and
+supplies only the missing compiler path. An explicit C++ compiler disables
+automatic scanner injection. An explicit `CMAKE_CXX_COMPILER_CLANG_SCAN_DEPS`
+always takes precedence. The project controls `CMAKE_CXX_SCAN_FOR_MODULES`.
 
 CMake 4.5 detects the standard library when it enables C++. It asks the
 compiler for the matching module manifest. Select one standard library per
@@ -416,7 +426,7 @@ cmk collects exports in dependency name order before appending project, preset, 
 - **`cmk env`** — Print `export` statements for the project environment.
 - **`cmk shell [-- <cmd...>]`** — Run `$SHELL` or `<cmd...>` inside the project environment.
 - **`cmk schema [-o|--output <file>]`** — Print or write the JSON Schema for `cmk.yaml`.
-- **`cmk doctor`** — Inspect project, toolchain, build tools, launcher, dependencies and build directories. For configured trees, report the manifest CMake detected and check its module source paths without running a build.
+- **`cmk doctor`** — Inspect project, toolchain, build tools, launcher, dependencies and build directories. For each configured C++ tree, inspect the compiler, standard library, scanner and [module sources](usage.md#checking-module-discovery) without running a build.
 - **`cmk completion <bash|zsh|fish|powershell>`** — Generate shell completion script.
 - **`cmk version`** (`-V, --version`) — Print the `cmk` version.
 

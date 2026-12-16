@@ -518,7 +518,7 @@ func newCleanCommand() *cobra.Command {
 }
 
 func newDoctorCommand() *cobra.Command {
-	return &cobra.Command{Use: "doctor", Short: "Report the resolved project setup", Args: cobra.NoArgs, RunE: func(_ *cobra.Command, _ []string) error { return cmdDoctor() }}
+	return &cobra.Command{Use: "doctor", Short: "Report the resolved project setup", Args: cobra.NoArgs, RunE: func(cmd *cobra.Command, _ []string) error { return cmdDoctor(cmd.OutOrStdout()) }}
 }
 
 func newVersionCommand(version string) *cobra.Command {

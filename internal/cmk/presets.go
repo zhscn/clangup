@@ -78,8 +78,10 @@ func writeUserPresets(p *Project, tc *Toolchain) error {
 	for key, value := range p.toolchainEnv(tc, "$penv{PATH}") {
 		presetEnv[key] = value
 	}
-	if sym := tc.symbolizer(); sym != "" && presetEnv["LLVM_SYMBOLIZER_PATH"] == "" {
-		presetEnv["LLVM_SYMBOLIZER_PATH"] = sym
+	if _, overridden := presetEnv["LLVM_SYMBOLIZER_PATH"]; !overridden {
+		if sym := tc.symbolizer(); sym != "" {
+			presetEnv["LLVM_SYMBOLIZER_PATH"] = sym
+		}
 	}
 	if filepath.Base(p.Cfg.Configure.CompilerLauncher) == "ccache" {
 		if _, ok := presetEnv["CCACHE_BASEDIR"]; !ok {
@@ -250,25 +252,11 @@ func presetItemName(v any) string {
 // preset is noise.
 var notedNonDefines = map[string]bool{}
 
-// addDefines folds -DNAME[=:TYPE]=VALUE args into dst. Other arg forms
-// can't be represented as preset cache variables; they still apply to
-// cmk's own configure, so just note the skip (once per arg).
 func addDefines(dst map[string]string, args []string) {
-	for _, a := range args {
-		if !strings.HasPrefix(a, "-D") {
-			if !notedNonDefines[a] {
-				notedNonDefines[a] = true
-				fmt.Fprintf(os.Stderr, "cmk: note: %q is not representable in CMakeUserPresets.json\n", a)
-			}
-			continue
+	collectDefines(dst, args, func(a string) {
+		if !notedNonDefines[a] {
+			notedNonDefines[a] = true
+			fmt.Fprintf(os.Stderr, "cmk: note: %q is not representable in CMakeUserPresets.json\n", a)
 		}
-		k, v, ok := strings.Cut(a[2:], "=")
-		if !ok {
-			continue
-		}
-		if i := strings.IndexByte(k, ':'); i >= 0 {
-			k = k[:i]
-		}
-		dst[k] = v
-	}
+	})
 }

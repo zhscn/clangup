@@ -43,7 +43,7 @@ func composeEnv(p *Project, tc *Toolchain) []envEntry {
 
 	env := p.projectEnv(p.vars(), "")
 	maps.Copy(env, p.toolchainEnv(tc, "", pathDirs...))
-	if sym := tc.symbolizer(); sym != "" && os.Getenv("LLVM_SYMBOLIZER_PATH") == "" {
+	if sym := tc.symbolizer(); sym != "" {
 		if _, overridden := p.Cfg.Env["LLVM_SYMBOLIZER_PATH"]; !overridden {
 			entries = append(entries, envEntry{"LLVM_SYMBOLIZER_PATH", sym, false})
 		}
