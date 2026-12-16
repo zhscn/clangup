@@ -439,12 +439,35 @@ cmk collects exports in dependency name order before appending project, preset, 
 - **`clangup env`** — Print `export PATH='<data-root>/bin':"$PATH"`.
 - **`clangup uninstall <installed-toolchain>`** (`remove`) — Delete an installed toolchain and unpin default if needed.
 - **`clangup gc`** — Remove `.partial` downloads, `.clangup-install-*` staging directories, and dangling install records.
-- **`clangup doctor [--format text|json]`** — Check host tools, glibc/macOS runtime compatibility, index cache, and installed toolchains.
-- **Build-system consumer commands** (serve installed exact selectors offline without channel index access):
+- **`clangup doctor [--full]`** — Check host requirements and installations, including cached release status. Use `--full` to compile and run smoke tests.
+- **Build-system consumer commands** (serve installed exact selectors offline):
   - `clangup resolve <selector> [--target <triple>] [--format text|json]` (`clangup.resolve/v1`)
   - `clangup ensure <selector> [--prefix <dir>] [--target <triple>] [--format text|json]` (`clangup.resolve/v1` with `install` populated)
   - `clangup path <selector> [--target <triple>] [--format text|json]` (`clangup.path/v1`)
 - **`clangup` exit codes**: `0` success, `1` internal error, `2` invalid request/selector, `3` repository/index error, `5` install/resolution failure (JSON errors emit `clangup.error/v1`).
+
+### Index refresh and release selection
+
+`clangup update`, `list --remote`, and floating requests to `install`,
+`resolve` and `ensure` fetch the current index. A failed refresh leaves the
+previous cache intact and reports the error. Local `list`, `doctor` and
+`path` use the cache offline. A floating `path` needs a cached channel head.
+
+An intact exact installation satisfies a request locally unless the caller
+specifies `--force` or an installation prefix. Otherwise clangup checks the
+cached release entry and refreshes the index if the selector is unknown.
+If a release descriptor, manifest or archive returns HTTP 404, clangup
+refreshes the index and retries selection once. A floating request can
+follow a new channel head. An exact request keeps the original version
+and packaging revision.
+
+The index can list removed releases under `channels.<channel>.deleted`.
+Only an explicit entry produces `release_deleted` in `clangup.error/v1`
+(exit code 5). A missing object alone cannot establish deletion.
+`clangup.toolchain-list/v1` reports `remote_status` on each installation
+as `current`, `available`, `deleted` or `unknown`.
+`clangup.resolve/v1` includes this field when resolution consulted the
+index. See [when a release is removed](usage.md#when-a-release-is-removed).
 
 ---
 
@@ -454,8 +477,8 @@ cmk collects exports in dependency name order before appending project, preset, 
 
 | Variable | Default | Purpose |
 | --- | --- | --- |
-| `CLANGUP_HOME` | `$XDG_DATA_HOME/clangup` or `~/.local/share/clangup` | Installed toolchains (`toolchains/<channel>/<ver-rel>/<triple>`), records (`installed/`), and default `bin/` symlinks |
-| `CLANGUP_CONFIG_HOME` | `$XDG_CONFIG_HOME/clangup` (OS config dir + `/clangup`) | Cached channel index (`index.json`) |
+| `CLANGUP_HOME` | `$XDG_DATA_HOME/clangup` or `~/.local/share/clangup` | Installed toolchains (`toolchains/<channel>/<ver-rel>/<triple>`), records (`state/installs/`), and default `bin/` symlinks |
+| `CLANGUP_CONFIG_HOME` | `$XDG_CONFIG_HOME/clangup` (OS config dir + `/clangup`) | Official index (`index.json`) and separate caches for custom index URLs (`index-<sha256>.json`) |
 | `CLANGUP_CACHE_HOME` | `$XDG_CACHE_HOME/clangup` (OS cache dir + `/clangup`) | Content-addressed downloaded objects (`objects/sha256/`) |
 | `CLANGUP_INDEX_URL` | `https://dl.clangup.dev/index.json` | Channel index endpoint |
 

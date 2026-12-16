@@ -1,6 +1,7 @@
 package toolchain
 
 import (
+	"crypto/sha256"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -31,6 +32,10 @@ func IndexPath() (string, error) {
 	if err != nil {
 		return "", err
 	}
+	// A mirror may still distribute a release deleted from another index.
+	if url := IndexURL(); url != OfficialIndexURL {
+		return filepath.Join(root, fmt.Sprintf("index-%x.json", sha256.Sum256([]byte(url)))), nil
+	}
 	return filepath.Join(root, "index.json"), nil
 }
 
@@ -57,14 +62,4 @@ func DataRoot() (string, error) {
 		return "", err
 	}
 	return filepath.Join(home, ".local", "share", "clangup"), nil
-}
-
-func ValidateIndex(index *Index) error {
-	if index.Schema != "clangup.index/v1" || index.DefaultChannel == "" || len(index.Channels) == 0 {
-		return fmt.Errorf("invalid clangup index")
-	}
-	if _, ok := index.Channels[index.DefaultChannel]; !ok {
-		return fmt.Errorf("default channel is absent from index")
-	}
-	return nil
 }

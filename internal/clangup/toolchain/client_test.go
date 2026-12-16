@@ -65,3 +65,31 @@ func testObject(key string, contents []byte) Object {
 	digest := sha256.Sum256(contents)
 	return Object{Key: key, Size: int64(len(contents)), SHA256: hex.EncodeToString(digest[:])}
 }
+
+func TestIndexStatusAndConflicts(t *testing.T) {
+	channel := IndexChannel{
+		Current: "23.1.8-1",
+		Releases: []IndexRelease{
+			{Version: "23.1.8", Release: 1, Path: "current.json"},
+			{Version: "22.1.8", Release: 1, Path: "previous.json"},
+		},
+		Deleted: []string{"23.1.7-1"},
+	}
+	index := &Index{Schema: "clangup.index/v1", DefaultChannel: "libcxx", Channels: map[string]IndexChannel{"libcxx": channel}}
+	if err := ValidateIndex(index); err != nil {
+		t.Fatal(err)
+	}
+	for exact, want := range map[string]ReleaseStatus{"23.1.8-1": Current, "22.1.8-1": Available, "23.1.7-1": Deleted, "23.1.7-2": Unknown} {
+		if _, got := channel.Lookup(exact); got != want {
+			t.Errorf("status(%s) = %v, want %v", exact, got, want)
+		}
+	}
+	for _, id := range []string{"23.1.8-1", "22.1.8-1", "23.1.7-1", "invalid"} {
+		bad := channel
+		bad.Deleted = append(bad.Deleted, id)
+		index.Channels["libcxx"] = bad
+		if err := ValidateIndex(index); err == nil {
+			t.Errorf("accepted invalid deletion %s", id)
+		}
+	}
+}

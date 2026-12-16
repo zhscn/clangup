@@ -74,9 +74,6 @@ func cmdUpdate(names []string) error {
 			if channel == "" {
 				return fmt.Errorf("missing toolchain channel in %q", selector)
 			}
-			if err := clangupSyncIndex(); err != nil {
-				return fmt.Errorf("clangup update: %w", err)
-			}
 			selector = channel
 		}
 		// Resolve against an empty pin so a floating channel can advance.

@@ -13,16 +13,11 @@ import (
 
 func stubToolchainUpdate(t *testing.T, wantSelector string) {
 	t.Helper()
-	ensure, syncIndex := clangupEnsure, clangupSyncIndex
-	t.Cleanup(func() { clangupEnsure, clangupSyncIndex = ensure, syncIndex })
-	synced := false
-	clangupSyncIndex = func() error {
-		synced = true
-		return nil
-	}
+	ensure := clangupEnsure
+	t.Cleanup(func() { clangupEnsure = ensure })
 	clangupEnsure = func(selector, target string) (*clangup.ResolveResult, error) {
-		if selector != wantSelector || target != hostTarget() || synced != (selector == "libcxx") {
-			t.Fatalf("ensure(%q, %q), index refreshed = %v", selector, target, synced)
+		if selector != wantSelector || target != hostTarget() {
+			t.Fatalf("ensure(%q, %q)", selector, target)
 		}
 		version := "23.1.5"
 		if strings.Contains(selector, "@") {
@@ -100,7 +95,7 @@ func TestUpdateToolchain(t *testing.T) {
 func TestUpdateToolchainFailurePreservesProject(t *testing.T) {
 	const config = "version: 1\ntoolchain: {default: libcxx@23.1.4-1}\ndependencies:\n  fmt:\n    script: fmt.sh\n    source: {git: ./missing, ref: main}\n"
 	const lock = "version: 1\n"
-	for _, failure := range []string{"index", "install", "dependency", "lock"} {
+	for _, failure := range []string{"install", "dependency", "lock"} {
 		t.Run(failure, func(t *testing.T) {
 			t.Chdir(t.TempDir())
 			stubToolchainUpdate(t, "libcxx")
@@ -112,23 +107,21 @@ func TestUpdateToolchainFailurePreservesProject(t *testing.T) {
 			}
 			args := []string{"toolchain"}
 			switch failure {
-			case "index":
-				clangupSyncIndex = func() error { return errors.New("index unavailable") }
 			case "install":
 				clangupEnsure = func(string, string) (*clangup.ResolveResult, error) { return nil, errors.New("install failed") }
 			case "dependency":
 				args = append(args, "fmt")
 			case "lock":
 				// Make the lock destination unavailable after loading the project.
-				syncIndex := clangupSyncIndex
-				clangupSyncIndex = func() error {
+				ensure := clangupEnsure
+				clangupEnsure = func(selector, target string) (*clangup.ResolveResult, error) {
 					if err := os.Remove(lockFileName); err != nil {
 						t.Fatal(err)
 					}
 					if err := os.Mkdir(lockFileName, 0o755); err != nil {
 						t.Fatal(err)
 					}
-					return syncIndex()
+					return ensure(selector, target)
 				}
 			}
 			if err := cmdUpdate(args); err == nil {
@@ -143,5 +136,35 @@ func TestUpdateToolchainFailurePreservesProject(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func TestDeletedPinRequiresExplicitUpgrade(t *testing.T) {
+	const selector = "libcxx@23.1.7-1"
+	lock := &Lock{}
+	pin := lock.toolchainFor(runtime.GOOS, runtime.GOARCH)
+	*pin = LockToolchain{Selector: selector, Target: hostTarget(), ArtifactSHA256: "pinned"}
+	before := *pin
+	ensure, locate := clangupEnsure, clangupLocate
+	t.Cleanup(func() { clangupEnsure, clangupLocate = ensure, locate })
+	deleted := func(requested, target string) (*clangup.ResolveResult, error) {
+		if requested != selector || target != hostTarget() {
+			t.Fatalf("unexpected toolchain request %s for %s", requested, target)
+		}
+		return nil, &clangup.DeletedReleaseError{Channel: "libcxx", Exact: "23.1.7-1", Current: "23.1.8-1"}
+	}
+	clangupEnsure, clangupLocate = deleted, deleted
+	for _, name := range []string{"libcxx", selector} {
+		_, dirty, resolveErr := resolveToolchain(name, lock)
+		_, locateErr := locateToolchain(name, lock)
+		for _, err := range []error{resolveErr, locateErr} {
+			var de *clangup.DeletedReleaseError
+			if !errors.As(err, &de) || !strings.Contains(err.Error(), "cmk update toolchain") || !strings.Contains(err.Error(), selector) {
+				t.Errorf("unhelpful deletion error: %v", err)
+			}
+		}
+		if *pin != before || dirty {
+			t.Fatalf("deleted pin changed: %+v", pin)
+		}
 	}
 }

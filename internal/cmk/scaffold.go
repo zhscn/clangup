@@ -14,6 +14,7 @@ import (
 	"strings"
 
 	"github.com/zhscn/clangup/internal/clangup"
+	"github.com/zhscn/clangup/internal/clangup/toolchain"
 	"go.yaml.in/yaml/v3"
 )
 
@@ -164,7 +165,7 @@ func scaffoldToolchains() []clangup.InstalledToolchain {
 	}
 	var choices []clangup.InstalledToolchain
 	for _, tc := range installed {
-		if slices.Contains(scaffoldChannels, tc.Channel) {
+		if tc.Status != toolchain.Deleted && slices.Contains(scaffoldChannels, tc.Channel) {
 			choices = append(choices, tc)
 		}
 	}
@@ -223,7 +224,7 @@ func buildToolchainMenu(installed []clangup.InstalledToolchain) []toolchainOptio
 			tag += ", default"
 		}
 		add(preferred, fmt.Sprintf("%s (%s)", preferred, tag))
-		if i == 0 && tc.InIndex {
+		if i == 0 && tc.Status == toolchain.Current {
 			exact := tc.ExactSelector()
 			add(exact, fmt.Sprintf("%s (pinned release)", exact))
 		}

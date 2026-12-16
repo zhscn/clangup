@@ -67,9 +67,10 @@ go install ./cmd/clangup ./cmd/cmk
 This example uses `libcxx`. On x86-64 Linux it requires an x86-64-v3 CPU. See the [channel comparison](docs/usage.md#choosing-a-channel) for other platforms and runtime choices.
 
 ```sh
-clangup update
 clangup install libcxx
 ```
+
+A channel install refreshes the index automatically. [Removing an upstream release](docs/usage.md#when-a-release-is-removed) leaves installed copies available for pinned projects.
 
 To use the same compiler outside `cmk`, set your host default and add it to the current shell's `PATH`.
 

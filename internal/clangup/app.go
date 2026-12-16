@@ -33,6 +33,10 @@ func invalidRepository(err error) error {
 }
 
 func installFailure(err error) error {
+	var deleted *DeletedReleaseError
+	if errors.As(err, &deleted) {
+		return &commandError{code: "release_deleted", exitCode: 5, err: err}
+	}
 	return &commandError{code: "install_failure", exitCode: 5, err: err}
 }
 

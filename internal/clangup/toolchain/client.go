@@ -4,6 +4,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -19,6 +20,17 @@ import (
 const maxJSONSize = 8 << 20
 
 var objectKeyPattern = regexp.MustCompile(`^[A-Za-z0-9._~-]+(?:/[A-Za-z0-9._~-]+)*$`)
+
+// ErrNotFound distinguishes a missing repository object from network and
+// integrity errors. Only the former can indicate a superseded release.
+var ErrNotFound = errors.New("404 Not Found")
+
+func responseError(location string, response *http.Response) error {
+	if response.StatusCode == http.StatusNotFound {
+		return fmt.Errorf("GET %s: %w", location, ErrNotFound)
+	}
+	return fmt.Errorf("GET %s: %s", location, response.Status)
+}
 
 type Client struct{ HTTP *http.Client }
 
@@ -38,7 +50,7 @@ func (client *Client) JSON(location string, destination any) error {
 	}
 	defer response.Body.Close()
 	if response.StatusCode != http.StatusOK {
-		return fmt.Errorf("GET %s: %s", location, response.Status)
+		return responseError(location, response)
 	}
 	limited := &io.LimitedReader{R: response.Body, N: maxJSONSize + 1}
 	decoder := json.NewDecoder(limited)
@@ -157,7 +169,7 @@ func (client *Client) Download(location string, object Object, destination strin
 	}
 	defer response.Body.Close()
 	if response.StatusCode != http.StatusOK && response.StatusCode != http.StatusPartialContent {
-		return fmt.Errorf("GET %s: %s", location, response.Status)
+		return responseError(location, response)
 	}
 	flags := os.O_CREATE | os.O_WRONLY
 	if response.StatusCode == http.StatusPartialContent && offset > 0 {

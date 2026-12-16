@@ -3,6 +3,7 @@ package clangup
 import (
 	"os"
 	"path/filepath"
+	"strings"
 
 	"github.com/zhscn/clangup/internal/clangup/toolchain"
 )
@@ -11,17 +12,18 @@ import (
 // consumer interface and the text output are rendered from.
 
 type ResolveResult struct {
-	Schema             string           `json:"schema"`
-	Selector           string           `json:"selector"`
-	Channel            string           `json:"channel"`
-	Version            string           `json:"version"`
-	Release            int              `json:"release"`
-	Target             string           `json:"target"`
-	ManifestSHA256     string           `json:"manifest_sha256"`
-	ArtifactSHA256     string           `json:"artifact_sha256"`
-	DriverRequirements []string         `json:"driver_requirements"`
-	Driver             toolchain.Driver `json:"driver"`
-	Install            *InstallResult   `json:"install,omitempty"`
+	Schema             string                  `json:"schema"`
+	RemoteStatus       toolchain.ReleaseStatus `json:"remote_status,omitempty"`
+	Selector           string                  `json:"selector"`
+	Channel            string                  `json:"channel"`
+	Version            string                  `json:"version"`
+	Release            int                     `json:"release"`
+	Target             string                  `json:"target"`
+	ManifestSHA256     string                  `json:"manifest_sha256"`
+	ArtifactSHA256     string                  `json:"artifact_sha256"`
+	DriverRequirements []string                `json:"driver_requirements"`
+	Driver             toolchain.Driver        `json:"driver"`
+	Install            *InstallResult          `json:"install,omitempty"`
 }
 
 func (r *ResolveResult) CXXStdlib() string {
@@ -46,43 +48,41 @@ type InstallResult struct {
 	Driver             toolchain.Driver  `json:"driver"`
 }
 
-// SyncIndex refreshes the cached channel index from the configured index URL.
-func SyncIndex() error {
-	_, err := toolchain.NewClient().SyncIndex()
-	return err
-}
-
 // Ensure resolves selector and installs it if missing, serving already-installed
 // exact selectors directly from local state without network access.
 func Ensure(selector, target string) (*ResolveResult, error) {
 	return consumerResult(selector, "", target, true)
 }
 
-// Locate resolves selector and attaches its local installation details when
-// present on disk, without installing anything.
+// Locate is read-only. Use the cached channel head for floating selectors
+// and always prefer an intact installation, even after upstream deletion.
+// A missing installation returns nil.
 func Locate(selector, target string) (*ResolveResult, error) {
-	record, err := installedExact(selector, target)
+	name, exact, _ := strings.Cut(selector, "@")
+	index, _ := toolchain.LoadIndex()
+	var channel toolchain.IndexChannel
+	if index != nil {
+		if name == "" {
+			name = index.DefaultChannel
+		}
+		channel = index.Channels[name]
+	}
+	if exact == "" {
+		exact = channel.Current
+	}
+	record, err := installedExact(name+"@"+exact, target)
 	if err != nil {
 		return nil, err
 	}
-	if record != nil {
-		result := resolveResultFor(selector, record)
-		result.Install = installationResult(record)
-		return result, nil
+	if record == nil {
+		if _, status := channel.Lookup(exact); status == toolchain.Deleted {
+			return nil, &DeletedReleaseError{name, exact, channel.Current}
+		}
+		return nil, nil
 	}
-	selected, err := resolveSelector(selector, target)
-	if err != nil {
-		return nil, err
-	}
-	resolvedRecord := selected.record("")
-	result := resolveResultFor(selector, &resolvedRecord)
-	installed, err := installedExact(selected.channel+"@"+selected.exact, selected.artifact.Target)
-	if err != nil {
-		return nil, err
-	}
-	if installed != nil {
-		result.Install = installationResult(installed)
-	}
+	result := resolveResultFor(selector, record)
+	result.RemoteStatus = index.Status(*record)
+	result.Install = installationResult(record)
 	return result, nil
 }
 
@@ -99,11 +99,33 @@ func resolveResultFor(selector string, record *toolchain.InstallRecord) *Resolve
 	}
 }
 
-func installSelector(selector, prefix, explicitTarget string, force bool) (*InstallResult, error) {
-	selected, err := resolveSelector(selector, explicitTarget)
+type installOptions struct {
+	prefix string
+	force  bool
+}
+
+func installSelector(selector, prefix, target string, force bool) (*InstallResult, error) {
+	if prefix == "" && !force {
+		record, err := installedExact(selector, target)
+		if err != nil {
+			return nil, err
+		}
+		if record != nil {
+			if err := ensureFirstDefault(record.Prefix); err != nil {
+				return nil, err
+			}
+			return installationResult(record), nil
+		}
+	}
+	result, err := resolveRemote(selector, target, &installOptions{prefix, force})
 	if err != nil {
 		return nil, err
 	}
+	return result.Install, nil
+}
+
+func (selected *selection) install(client *toolchain.Client, opts installOptions) (*InstallResult, error) {
+	prefix, force := opts.prefix, opts.force
 	if prefix == "" {
 		root, err := toolchain.DataRoot()
 		if err != nil {
@@ -111,7 +133,7 @@ func installSelector(selector, prefix, explicitTarget string, force bool) (*Inst
 		}
 		prefix = filepath.Join(root, "toolchains", selected.channel, selected.exact, selected.artifact.Target)
 	}
-	prefix, err = filepath.Abs(prefix)
+	prefix, err := filepath.Abs(prefix)
 	if err != nil {
 		return nil, err
 	}
@@ -125,7 +147,7 @@ func installSelector(selector, prefix, explicitTarget string, force bool) (*Inst
 		}
 		return installationResult(&record), nil
 	}
-	archive, err := toolchain.NewClient().Object(selected.base, selected.artifact.Artifact)
+	archive, err := client.Object(selected.base, selected.artifact.Artifact)
 	if err != nil {
 		return nil, err
 	}

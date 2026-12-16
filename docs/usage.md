@@ -8,7 +8,7 @@ This guide walks through day-to-day workflows with `clangup` and `cmk`, from ins
 
 ### Choosing a channel
 
-`clangup` distributes prebuilt Clang and GCC toolchains organized by **channel**. A selector can name a floating channel (such as `libcxx`) or an exact release (`libcxx@23.1.7-1`).
+`clangup` distributes prebuilt Clang and GCC toolchains organized by **channel**. A selector can name a floating channel (such as `libcxx`) or an exact release (`libcxx@23.1.8-1`).
 
 | Channel | Linux (`x86_64` / `aarch64`) | macOS (`aarch64`) |
 | --- | --- | --- |
@@ -21,15 +21,14 @@ All three channels use profile-guided optimization. Both Clang channels also use
 ### Everyday toolchain commands
 
 ```sh
-# Fetch the latest channel index and inspect available channels/releases
-clangup update
+# Each remote listing refreshes the index
 clangup list --remote
 clangup list --remote libcxx
 clangup list --remote --all
 
 # Install a channel (or pin an exact release) and mark it as the host default
 clangup install libcxx
-clangup install default@23.1.7-1
+clangup install default@23.1.8-1
 clangup default libcxx
 
 # Expose the default toolchain's bin/ directory in the current shell
@@ -38,11 +37,36 @@ eval "$(clangup env)"
 # Inspect installed toolchains, check host health, or clean up
 clangup list
 clangup doctor
-clangup uninstall default@23.1.7-1
+clangup uninstall default@23.1.8-1
 clangup gc
 ```
 
 > **Note:** `cmk` resolves toolchains directly from `cmk.yaml` and `cmk.lock` without requiring `eval "$(clangup env)"` in your shell. If a project declares a `clangup` selector that is not yet installed locally, `cmk config` / `cmk build` installs the pinned release automatically.
+
+### When a release is removed
+
+A project can keep using a pinned toolchain after its release disappears
+from the download server. The installation belongs to the local machine.
+Neither refreshing the index nor running `clangup gc` removes the compiler
+or changes the host default.
+
+Run `clangup update` followed by `clangup list` to compare installed versions
+with the latest index. The asterisk marks the local default. The labels
+describe what the cached index says about each exact release.
+
+| Label | Meaning |
+| --- | --- |
+| `current` | The channel selects this release for new installs. |
+| `available` | The release can still be downloaded by its exact selector. |
+| `deleted upstream` | The publisher removed this release. Keep the local copy while projects need it. |
+| `unknown` | The cache has no information about this release, as can happen with a local import. |
+
+`clangup doctor` and `cmk doctor` warn about a deleted release that is still
+installed. If the pinned release is missing on another machine, install a
+saved archive or run [`cmk update toolchain`](#updating-pinned-toolchains-and-dependencies)
+to move the project to the current channel release. A failed build leaves
+the deleted pin in place. Review changes to `cmk.yaml` and `cmk.lock` before
+sharing them with other developers.
 
 ### Direct archive or URL imports
 
@@ -85,7 +109,7 @@ cmk init
 ```
 
 `cmk init` inspects the host and repository automatically:
-- **Toolchains** — Suggests installed toolchains from `default`, `libcxx` and `gcc`, preferring the active default. Pass `--toolchain` to select a custom channel.
+- **Toolchains** — Suggests installed toolchains from `default`, `libcxx` and `gcc`, preferring the active default when eligible. The wizard skips releases marked deleted in the cached index. It proposes the channel name for its current release and the exact selector for other installed versions. Pass `--toolchain` to select a local pin explicitly.
 - **Compiler launcher** — Detects `ccache` or `sccache` on `PATH`.
 - **Vendor directories** — Detects `third_party/`, `vendor/`, and `external/` and excludes them from `cmk fmt` and `cmk lint`.
 - **`.gitignore`** — Checks whether `build/`, `compile_commands.json`, `CMakeUserPresets.json`, and `cmk.dev.yaml` are ignored.

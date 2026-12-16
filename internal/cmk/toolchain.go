@@ -1,6 +1,7 @@
 package cmk
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -9,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/zhscn/clangup/internal/clangup"
+	"github.com/zhscn/clangup/internal/clangup/toolchain"
 	"github.com/zhscn/clangup/internal/platform"
 )
 
@@ -18,6 +20,7 @@ import (
 type Toolchain struct {
 	ID                string
 	Selector          string
+	DeletedUpstream   bool
 	Root              string
 	CC                string
 	CXX               string
@@ -28,9 +31,8 @@ type Toolchain struct {
 }
 
 var (
-	clangupEnsure    = clangup.Ensure
-	clangupLocate    = clangup.Locate
-	clangupSyncIndex = clangup.SyncIndex
+	clangupEnsure = clangup.Ensure
+	clangupLocate = clangup.Locate
 )
 
 func exactSelector(result *clangup.ResolveResult) string {
@@ -64,6 +66,7 @@ func toolchainFromResult(result *clangup.ResolveResult) (*Toolchain, error) {
 	return &Toolchain{
 		ID:                selector + "#" + result.Target + ":sha256:" + result.ArtifactSHA256,
 		Selector:          selector,
+		DeletedUpstream:   result.RemoteStatus == toolchain.Deleted,
 		Root:              result.Install.Prefix,
 		CC:                result.Install.CC,
 		CXX:               result.Install.CXX,
@@ -72,6 +75,14 @@ func toolchainFromResult(result *clangup.ResolveResult) (*Toolchain, error) {
 		StdlibModulesJSON: result.Install.StdlibModulesJSON,
 		Tools:             result.Install.Tools,
 	}, nil
+}
+
+func toolchainError(err error) error {
+	var deleted *clangup.DeletedReleaseError
+	if errors.As(err, &deleted) {
+		return fmt.Errorf("%w. Run `cmk update toolchain` to upgrade the host toolchain", err)
+	}
+	return err
 }
 
 // resolveToolchain resolves and installs the requested channel through
@@ -94,7 +105,7 @@ func resolveToolchain(selector string, lock *Lock) (tc *Toolchain, lockDirty boo
 	}
 	result, err := clangupEnsure(requested, target)
 	if err != nil {
-		return nil, false, err
+		return nil, false, toolchainError(err)
 	}
 	tc, err = toolchainFromResult(result)
 	if err != nil {
@@ -128,9 +139,9 @@ func locateToolchain(selector string, lock *Lock) (*Toolchain, error) {
 	}
 	resolved, err := clangupLocate(requested, target)
 	if err != nil {
-		return nil, err
+		return nil, toolchainError(err)
 	}
-	if resolved.Install == nil {
+	if resolved == nil || resolved.Install == nil {
 		return nil, nil
 	}
 	return toolchainFromResult(resolved)

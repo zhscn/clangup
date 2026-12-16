@@ -179,6 +179,9 @@ func doctorToolchain(c *doctorChecker, p *Project) *Toolchain {
 		c.note("system compilers (CMake discovers module tools during configuration)")
 	} else {
 		c.ok("clangup %s", tc.Selector)
+		if tc.DeletedUpstream {
+			c.warn("this release was deleted upstream. Run `cmk update toolchain` before setting up a new machine")
+		}
 	}
 	for _, compiler := range []string{tc.CC, tc.CXX} {
 		if path, err := exec.LookPath(compiler); err != nil {

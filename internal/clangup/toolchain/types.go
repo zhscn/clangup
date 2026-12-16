@@ -21,6 +21,7 @@ type Index struct {
 type IndexChannel struct {
 	Current  string         `json:"current"`
 	Releases []IndexRelease `json:"releases"`
+	Deleted  []string       `json:"deleted,omitempty"`
 }
 
 type IndexRelease struct {

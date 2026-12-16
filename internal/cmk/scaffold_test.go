@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/zhscn/clangup/internal/clangup"
+	"github.com/zhscn/clangup/internal/clangup/toolchain"
 )
 
 func stubInitDetection(t *testing.T, toolchains []clangup.InstalledToolchain, launcher string) {
@@ -40,7 +41,7 @@ func TestInitDetectsEnvironmentAndLoadsCleanly(t *testing.T) {
 	}
 
 	stubInitDetection(t, []clangup.InstalledToolchain{
-		{Channel: "libcxx", Version: "23.1.7", Release: 1, IsDefault: true, InIndex: true},
+		{Channel: "libcxx", Version: "23.1.7", Release: 1, IsDefault: true, Status: toolchain.Current},
 	}, "ccache")
 
 	t.Chdir(root)
@@ -128,8 +129,8 @@ func TestInitInteractiveWizard(t *testing.T) {
 		t.Fatal(err)
 	}
 	stubInitDetection(t, []clangup.InstalledToolchain{
-		{Channel: "retired", Version: "22.1.8", Release: 1, IsDefault: true, InIndex: true},
-		{Channel: "libcxx", Version: "23.1.7", Release: 1, InIndex: true},
+		{Channel: "retired", Version: "22.1.8", Release: 1, IsDefault: true, Status: toolchain.Current},
+		{Channel: "libcxx", Version: "23.1.7", Release: 1, Status: toolchain.Current},
 	}, "ccache")
 
 	// Pick menu item 2 (pinned release libcxx@23.1.7-1), disable ccache (n),
@@ -170,7 +171,7 @@ func TestInitInteractiveWizard(t *testing.T) {
 func TestNewDetectsEnvironmentAndScaffoldsModernTemplate(t *testing.T) {
 	root := t.TempDir()
 	stubInitDetection(t, []clangup.InstalledToolchain{
-		{Channel: "libcxx", Version: "23.1.7", Release: 1, IsDefault: true, InIndex: true},
+		{Channel: "libcxx", Version: "23.1.7", Release: 1, IsDefault: true, Status: toolchain.Current},
 	}, "ccache")
 
 	t.Chdir(root)
@@ -251,7 +252,7 @@ func TestNewDetectsEnvironmentAndScaffoldsModernTemplate(t *testing.T) {
 func TestNewFlagsAndInteractiveWizard(t *testing.T) {
 	root := t.TempDir()
 	stubInitDetection(t, []clangup.InstalledToolchain{
-		{Channel: "gcc", Version: "16.2.0", Release: 1, IsDefault: true, InIndex: true},
+		{Channel: "gcc", Version: "16.2.0", Release: 1, IsDefault: true, Status: toolchain.Current},
 	}, "ccache")
 
 	t.Chdir(root)
@@ -311,5 +312,17 @@ func TestNewRejectsInvalidProjectPath(t *testing.T) {
 		if code := Run([]string{"new", bad}, &out, &errBuf, "test"); code == 0 {
 			t.Fatalf("cmk new %q unexpectedly succeeded", bad)
 		}
+	}
+}
+
+func TestInitSkipsDeletedDefault(t *testing.T) {
+	stubInitDetection(t, []clangup.InstalledToolchain{
+		{Channel: "libcxx", Version: "23.1.7", Release: 1, IsDefault: true, Status: toolchain.Deleted},
+		{Channel: "libcxx", Version: "23.1.8", Release: 1, Status: toolchain.Current},
+		{Channel: "libcxx", Version: "22.1.8", Release: 1, Status: toolchain.Available},
+	}, "")
+	env := detectHostEnv()
+	if len(env.Toolchains) != 2 || env.DefaultToolchain != "libcxx" || env.Toolchains[1].PreferredSelector() != "libcxx@22.1.8-1" {
+		t.Fatalf("unexpected choices: %+v", env)
 	}
 }

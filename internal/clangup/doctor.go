@@ -62,14 +62,17 @@ func newDoctorCommand() *cobra.Command {
 			check.fail("none installed")
 		}
 		var active *toolchain.InstallRecord
-		for _, record := range records {
-			if toolchain.IsInstalled(record.Prefix, record.ManifestSHA256, record.ArtifactSHA256) {
-				check.ok("%s", record.ID())
-			} else {
+		for _, record := range listWithStatus(records) {
+			switch {
+			case !toolchain.IsInstalled(record.Prefix, record.ManifestSHA256, record.ArtifactSHA256):
 				check.fail("%s is incomplete", record.ID())
+			case record.Status == toolchain.Deleted:
+				check.warn("%s is installed locally but was deleted upstream", record.ID())
+			default:
+				check.ok("%s [%s]", record.ID(), record.Status)
 			}
 			if record.Prefix == state.Prefix {
-				copy := record
+				copy := record.InstallRecord
 				active = &copy
 			}
 		}

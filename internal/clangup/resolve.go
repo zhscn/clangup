@@ -2,6 +2,7 @@ package clangup
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -17,12 +18,14 @@ import (
 // release document, and the artifact matching this host. No cobra here —
 // the CLI in cli.go is a thin caller.
 
-func loadIndex() (*toolchain.Index, error) {
-	index, err := toolchain.LoadIndex()
-	if err == nil {
-		return index, nil
-	}
-	return toolchain.NewClient().SyncIndex()
+// DeletedReleaseError is returned only for an explicit deletion in the
+// channel index. A missing object can also indicate a publishing problem.
+type DeletedReleaseError struct {
+	Channel, Exact, Current string
+}
+
+func (e *DeletedReleaseError) Error() string {
+	return fmt.Sprintf("%s@%s was deleted upstream (current release: %s@%s)", e.Channel, e.Exact, e.Channel, e.Current)
 }
 
 type selection struct {
@@ -49,11 +52,41 @@ func manifestRecord(m *toolchain.Manifest, prefix, digest string) toolchain.Inst
 	}
 }
 
-func resolveSelector(selector, explicitTarget string) (*selection, error) {
-	index, err := loadIndex()
+// Floating selectors need a fresh index. Exact releases are immutable, so
+// their entries and explicit deletions can be served from the cache.
+func indexForSelector(client *toolchain.Client, selector string) (*toolchain.Index, error) {
+	name, exact, _ := strings.Cut(selector, "@")
+	if name == "" || exact == "" {
+		return client.SyncIndex()
+	}
+	if index, err := toolchain.LoadIndex(); err == nil {
+		if _, status := index.Channels[name].Lookup(exact); status != toolchain.Unknown {
+			return index, nil
+		}
+	}
+	return client.SyncIndex()
+}
+
+func resolveRemote(selector, target string, install *installOptions) (*ResolveResult, error) {
+	client := toolchain.NewClient()
+	index, err := indexForSelector(client, selector)
 	if err != nil {
 		return nil, err
 	}
+	result, err := resolveFromIndex(client, index, selector, target, install)
+	if !errors.Is(err, toolchain.ErrNotFound) {
+		return result, err
+	}
+	// Deletion can race any fetch, including the archive. Retry the whole
+	// selection once so the returned identity always matches the installation.
+	index, err = client.SyncIndex()
+	if err != nil {
+		return nil, err
+	}
+	return resolveFromIndex(client, index, selector, target, install)
+}
+
+func resolveFromIndex(client *toolchain.Client, index *toolchain.Index, selector, target string, install *installOptions) (*ResolveResult, error) {
 	channelName, exact, _ := strings.Cut(selector, "@")
 	if channelName == "" {
 		channelName = index.DefaultChannel
@@ -65,14 +98,11 @@ func resolveSelector(selector, explicitTarget string) (*selection, error) {
 	if exact == "" {
 		exact = channel.Current
 	}
-	var selected toolchain.IndexRelease
-	for _, release := range channel.Releases {
-		if fmt.Sprintf("%s-%d", release.Version, release.Release) == exact {
-			selected = release
-			break
-		}
-	}
-	if selected.Version == "" {
+	selected, status := channel.Lookup(exact)
+	switch status {
+	case toolchain.Deleted:
+		return nil, &DeletedReleaseError{channelName, exact, channel.Current}
+	case toolchain.Unknown:
 		return nil, fmt.Errorf("release not found: %s@%s", channelName, exact)
 	}
 	base, err := toolchain.BaseURL(toolchain.IndexURL())
@@ -84,18 +114,27 @@ func resolveSelector(selector, explicitTarget string) (*selection, error) {
 		return nil, err
 	}
 	var release toolchain.Release
-	client := toolchain.NewClient()
 	if err := client.JSON(location, &release); err != nil {
 		return nil, err
 	}
 	if release.Schema != "clangup.release/v1" || release.Release.Channel != channelName || release.Release.Version != selected.Version || release.Release.Release != selected.Release {
 		return nil, fmt.Errorf("release identity mismatch")
 	}
-	artifact, manifest, err := selectArtifact(client, base, &release, explicitTarget)
+	artifact, manifest, err := selectArtifact(client, base, &release, target)
 	if err != nil {
 		return nil, err
 	}
-	return &selection{channel: channelName, exact: exact, artifact: artifact, manifest: manifest, base: base}, nil
+	sel := selection{channel: channelName, exact: exact, artifact: artifact, manifest: manifest, base: base}
+	record := sel.record("")
+	result := resolveResultFor(selector, &record)
+	result.RemoteStatus = status
+	if install != nil {
+		result.Install, err = sel.install(client, *install)
+		if err != nil {
+			return nil, err
+		}
+	}
+	return result, nil
 }
 
 func selectArtifact(client *toolchain.Client, base string, release *toolchain.Release, explicit string) (*toolchain.Artifact, *toolchain.Manifest, error) {

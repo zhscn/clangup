@@ -67,7 +67,7 @@ type InstalledToolchain struct {
 	Release   int
 	Target    string
 	IsDefault bool
-	InIndex   bool
+	Status    toolchain.ReleaseStatus
 }
 
 func (t InstalledToolchain) ExactSelector() string {
@@ -75,7 +75,7 @@ func (t InstalledToolchain) ExactSelector() string {
 }
 
 func (t InstalledToolchain) PreferredSelector() string {
-	if t.InIndex {
+	if t.Status == toolchain.Current {
 		return t.Channel
 	}
 	return t.ExactSelector()
@@ -89,18 +89,13 @@ func ListHostToolchains(target string) ([]InstalledToolchain, error) {
 	if err != nil {
 		return nil, err
 	}
-	index, _ := toolchain.LoadIndex()
 	var out []InstalledToolchain
-	for _, record := range records {
+	for _, record := range listWithStatus(records) {
 		if target != "" && record.Target != target {
 			continue
 		}
 		if !toolchain.IsInstalled(record.Prefix, record.ManifestSHA256, record.ArtifactSHA256) {
 			continue
-		}
-		inIndex := false
-		if index != nil {
-			_, inIndex = index.Channels[record.Channel]
 		}
 		out = append(out, InstalledToolchain{
 			Channel:   record.Channel,
@@ -108,7 +103,7 @@ func ListHostToolchains(target string) ([]InstalledToolchain, error) {
 			Release:   record.Release,
 			Target:    record.Target,
 			IsDefault: defaultPrefix != "" && record.Prefix == defaultPrefix,
-			InIndex:   inIndex,
+			Status:    record.Status,
 		})
 	}
 	sort.Slice(out, func(i, j int) bool {
@@ -124,6 +119,22 @@ func ListHostToolchains(target string) ([]InstalledToolchain, error) {
 		return out[i].Release > out[j].Release
 	})
 	return out, nil
+}
+
+// Installed releases remain usable after deletion. Availability is a
+// snapshot from the cached index and never changes the install record.
+type listedInstall struct {
+	toolchain.InstallRecord
+	Status toolchain.ReleaseStatus `json:"remote_status"`
+}
+
+func listWithStatus(records []toolchain.InstallRecord) []listedInstall {
+	index, _ := toolchain.LoadIndex()
+	out := make([]listedInstall, 0, len(records))
+	for _, record := range records {
+		out = append(out, listedInstall{record, index.Status(record)})
+	}
+	return out
 }
 
 // installedToolchains lists every install record together with the prefix

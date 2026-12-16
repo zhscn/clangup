@@ -139,20 +139,10 @@ func consumerResult(selector, prefix, target string, ensure bool) (*ResolveResul
 			return result, nil
 		}
 	}
-	selected, err := resolveSelector(selector, target)
-	if err != nil {
-		return nil, err
-	}
-	record := selected.record("")
-	result := resolveResultFor(selector, &record)
 	if ensure {
-		installed, err := installSelector(selector, prefix, target, false)
-		if err != nil {
-			return nil, err
-		}
-		result.Install = installed
+		return resolveRemote(selector, target, &installOptions{prefix: prefix})
 	}
-	return result, nil
+	return resolveRemote(selector, target, nil)
 }
 
 func newPathCommand() *cobra.Command {
@@ -170,7 +160,7 @@ func newPathCommand() *cobra.Command {
 			if err != nil {
 				return installFailure(err)
 			}
-			if result.Install == nil {
+			if result == nil {
 				return installFailure(fmt.Errorf("installed toolchain not found: %s", args[0]))
 			}
 			if format == "json" {
@@ -215,7 +205,7 @@ func newListCommand() *cobra.Command {
 			if !remote {
 				return writeInstalledToolchains(command, format)
 			}
-			index, err := loadIndex()
+			index, err := toolchain.NewClient().SyncIndex()
 			if err != nil {
 				return invalidRepository(err)
 			}
@@ -225,11 +215,15 @@ func newListCommand() *cobra.Command {
 					return invalidRequest(fmt.Errorf("channel not found: %s", args[0]))
 				}
 				if format == "json" {
-					return writeJSON(command, map[string]any{"schema": "clangup.channel-show/v1", "channel": args[0], "current": channel.Current, "releases": channel.Releases})
+					return writeJSON(command, struct {
+						Schema  string `json:"schema"`
+						Channel string `json:"channel"`
+						toolchain.IndexChannel
+					}{"clangup.channel-show/v1", args[0], channel})
 				}
 				fmt.Fprintf(command.OutOrStdout(), "%s\tcurrent %s\n", args[0], channel.Current)
 				for _, release := range channel.Releases {
-					exact := fmt.Sprintf("%s-%d", release.Version, release.Release)
+					exact := release.Exact()
 					marker := "  "
 					if exact == channel.Current {
 						marker = "* "
@@ -260,7 +254,7 @@ func newListCommand() *cobra.Command {
 			for name, channel := range index.Channels {
 				for _, release := range channel.Releases {
 					marker := "  "
-					if fmt.Sprintf("%s-%d", release.Version, release.Release) == channel.Current {
+					if release.Exact() == channel.Current {
 						marker = "* "
 					}
 					lines = append(lines, fmt.Sprintf("%s%s@%s-%d", marker, name, release.Version, release.Release))
@@ -283,10 +277,11 @@ func newListCommand() *cobra.Command {
 }
 
 func writeInstalledToolchains(command *cobra.Command, format string) error {
-	records, defaultPrefix, err := installedToolchains()
+	installed, defaultPrefix, err := installedToolchains()
 	if err != nil {
 		return installFailure(err)
 	}
+	records := listWithStatus(installed)
 	if format == "json" {
 		return writeJSON(command, map[string]any{"schema": "clangup.toolchain-list/v1", "default_prefix": defaultPrefix, "toolchains": records})
 	}
@@ -299,7 +294,11 @@ func writeInstalledToolchains(command *cobra.Command, format string) error {
 		if record.Prefix == defaultPrefix {
 			marker = "* "
 		}
-		fmt.Fprintf(command.OutOrStdout(), "%s%s\t%s\n", marker, record.ID(), record.Prefix)
+		label := string(record.Status)
+		if record.Status == toolchain.Deleted {
+			label = "deleted upstream"
+		}
+		fmt.Fprintf(command.OutOrStdout(), "%s%s\t%s\t[%s]\n", marker, record.ID(), record.Prefix, label)
 	}
 	return nil
 }
