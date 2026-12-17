@@ -1,0 +1,203 @@
+---
+name: cmk
+description: Configure, build, test, format, and lint CMake projects with cmk. Use for cmk.yaml projects, CmkModules.cmake targets and module checks, explicit cmk requests, or changes to cmk itself.
+---
+
+# cmk Workflow
+
+Prefer cmk commands in projects containing `cmk.yaml`. Check `cmk --version`
+and `cmk <command> --help` for the installed CLI. Use `cmk doctor` to inspect
+project and build state without configuring or building. For host toolchains,
+use `clangup doctor`.
+
+Consult the [workflow guide](https://github.com/zhscn/clangup/blob/main/docs/workflow.md) for
+everyday commands and the [reference](https://github.com/zhscn/clangup/blob/main/docs/reference.md)
+for configuration, flags, and environment variables. In the clangup checkout,
+use the docs from the revision being edited.
+
+## Project operations
+
+- Use `cmk new <name> -y` for a new project or `cmk init` to adopt an existing
+  project when requested. In scripts, pass the executable target explicitly,
+  as in `cmk run myapp -- --help`. Multiple executables trigger a picker
+  that requires fzf and a terminal.
+- Use `-p` for a managed preset, `-c` for a multi-config configuration, and
+  `-b` for an existing build directory; `-p` and `-b` are alternatives.
+  For existing-tree operations, relative `-b` paths resolve from the current
+  directory first, then fall back to known project-relative build names.
+  `cmk config -b <path>` resolves directly from the current directory and can
+  configure a new directory. Preset `build-dir` values are
+  project-relative. Build-time commands do not create an explicit `-b` tree.
+- Without `cmk.yaml`, `cmk build -b <dir>` and other tree operations use the
+  existing CMake cache and regeneration rules. Preset selection requires
+  `cmk.yaml`; multi-config selection uses the tree's cached configurations,
+  defaulting to `CMAKE_DEFAULT_BUILD_TYPE` or the first configured type.
+- Build, run, test, install, build-tu, prepare, and lint configure missing
+  selected presets and reconfigure stale managed trees. Run `cmk config` to
+  validate and apply `cmk.yaml` edits. Select with `cmk config -p <preset>` or
+  `cmk config -b <path>`; pass extra CMake arguments after `--`.
+  Keep the generated YAML `cmk.lock` (`version: 1`) versioned; it pins
+  toolchains, managed build tools, and dependency identities per platform, plus
+  resolved dependency sources.
+- `--locked` fails on stale locks or configuration, including unconfigured
+  trees; configure before using it in CI. `--no-config` bypasses staleness
+  checks. `cmk config` reconfigures; `cmk config --fresh` also discards cached
+  CMake variables. IDEs use `cmk config --if-stale -p <preset>` to configure
+  only missing or stale trees, leaving current trees untouched so file watchers
+  converge. `--fresh` and `--if-stale` are alternatives; `--if-stale` rejects
+  extra CMake arguments.
+- For individual source files in Ninja trees, prefer `cmk build-tu src/foo.cpp`
+  (alias `cmk tu`). Pass paths relative to the current directory or absolute
+  paths; use `-p`/`-b` and `-c` to select the tree and configuration. Ninja
+  supplies the source-to-object mapping, so exporting `compile_commands.json`
+  is not required. Exact object targets and target substrings also work;
+  exact target and source-path matches take precedence over substring matches.
+  A single ambiguous argument prompts for an object target; ambiguity with
+  multiple arguments is an error. With no arguments, select interactively.
+  This builds the selected objects without linking.
+- Scope `cmk fmt` and `cmk lint` to relevant files or `--staged`/`--branch`
+  selections supported by the command. Lint uses the build tree's
+  `compile_commands.json` and attempts to generate it when missing.
+  Multi-config lint selects one configuration with `-c` or the resolved default
+  and writes its filtered database under `<build-dir>/.cmk/lint/`.
+- Use `cmk env` or `cmk shell` for resolved toolchain and dependency search
+  paths. Linux clangup `libcxx` toolchains default to libc++.
+
+## C++ modules
+
+For a new module project, use `cmk new myapp --modules -y`. From `myapp/`,
+run `cmk run myapp` and `cmk test`. The generated library owns `src/`.
+The application in `app/` and the CTest executable in `tests/` link to it.
+`cmk config -- -DBUILD_TESTING=OFF` disables the test target.
+
+For an existing project, keep its target structure. When adopting directory
+discovery, use `cmk modules cmake -o cmake/CmkModules.cmake` (CMake 3.28+).
+The command overwrites its destination. If a helper already exists, compare
+it with the output of `cmk modules cmake` before replacing it.
+
+- Declare targets and links explicitly in `CMakeLists.txt`. Assign each
+  helper a dedicated source directory, e.g. `cmk_module_library(net ROOT libs/net)`
+  or `cmk_module_executable(server ROOT apps/server)`. A single entry point
+  can use `add_executable(server app/main.cc)`. Link with
+  `target_link_libraries(server PRIVATE net)`.
+- Put BMI providers including internal partitions (`module net:detail;`) in
+  `.cppm`. Use `.cc`, `.cpp`, or `.cxx` for implementation units (`module net;`).
+  A public interface importing a partition needs that partition in a public
+  file set. Reserve `private/` for providers used only by implementation files.
+  See the [module guide](https://github.com/zhscn/clangup/blob/main/docs/cxx-modules.md) for platform
+  filtering, file sets, `import std;`, and installation.
+- Before configuring, `cmk modules check src --strict-names --module myapp`
+  checks a library directory under the naming conventions. After `cmk config`,
+  use `cmk modules check` for the actual targets, visibility, and platform.
+  Directory arguments and build-tree flags are mutually exclusive. Use
+  `--json` for automation. Exit 1 reports findings and 2 means the check
+  could not complete. Reconfigure after moving files if metadata is stale.
+- On Ninja, `cmk prepare -c Debug app/main.cc` builds module dependencies
+  and generated Rust headers for tooling. Omit paths for the whole
+  configuration. A foreign tree needs `compile_commands.json`.
+  `cmk lint` prepares its own inputs.
+
+## Configuration
+
+Use quoted `cmake.version` and `cmake.ninja` to manage CMake (including
+`ctest`) and Ninja. cmk pins downloads by platform in `cmk.lock` and uses
+the corresponding tools from `PATH` when their version fields are omitted.
+For Ninja generators, cmk sets `CMAKE_MAKE_PROGRAM` to the managed Ninja unless
+overridden. Commit updated pins after `cmk config` or `cmk update cmake ninja`
+before running with `--locked`. Use `cmk doctor` to inspect tool resolution.
+
+With `cmake.generator` omitted, managed projects default to `Ninja Multi-Config`.
+Omitted configurations become `Debug` and `Release`, with `Debug` selected by
+default. With no presets declared, an implicit `default` preset uses `build`.
+Explicit presets default to `build/<preset>`.
+
+Multi-config presets share `cmake.configurations` and
+`cmake.default-configuration` (the first configured entry when omitted).
+Single-config presets use `build-type`; when the global generator and preset
+generator are omitted, `build-type` or a `CMAKE_BUILD_TYPE` variable/argument
+selects single-config `Ninja` for that preset. Preset `inherits` merges
+variables, arguments, and scalar settings, but each preset owns its `build-dir`.
+
+cmk generates root `CMakeUserPresets.json` by default; set
+`cmake.user-presets: false` to disable generation. Root `compile_commands.json`
+mirroring is opt-in: set `cmake.compile-commands: default` to use the default
+configuration, or name a configuration for a multi-config tree. Omit the setting
+or use `none` to skip mirroring; this leaves build-tree export and lint available.
+These switches skip writes and do not remove previously generated root files.
+
+`compile` supplies common C/C++ flags; `c`, `cxx`, and `link` add specific flags.
+They populate `CMAKE_*_FLAGS_<CONFIG>`: explicit standard-configuration flags
+replace CMake defaults, and custom configurations need complete flag sets.
+Toolchain selection checks OS-architecture, then OS, then `default`.
+Selected clangup toolchains resolve and install through cmk's in-process Go API;
+the `clangup` executable is not required on `PATH`. For manual channel discovery,
+use `clangup list --remote [channel]`.
+
+A release marked deleted upstream can still work from a local installation.
+Check the [toolchain guide](https://github.com/zhscn/clangup/blob/main/docs/toolchains.md) before
+changing pins. `cmk update` respects exact versions in `cmk.yaml`.
+`cmk update toolchain` upgrades the host channel and can rewrite an exact
+selector in `cmk.yaml` as well as its lock entry.
+
+## Dependencies
+
+Follow the project's dependency strategy. Prefer CMake dependency management
+for ordinary libraries; cmk recipes are useful for custom builds or patches.
+Read [references/deps.md](references/deps.md) when adding or changing a recipe.
+
+For local dependency work, use `cmk dev <name> <path>` and ignore
+`cmk.dev.yaml` in Git. `cmk dev --drop <name>` restores the pin. Local overlays
+leave `cmk.yaml` and `cmk.lock` unchanged and are rejected by `--locked`.
+
+## In-tree Rust crates
+
+Declare Cargo `staticlib` crates under `rust.<name>` with a `manifest` path
+and keep Cargo available on `PATH`. With CMake 3.20 or newer, `cmk config`
+generates a package whose target runs Cargo for the selected configuration
+when it is built. Both `cmk build` and direct `cmake --build` use the same
+Cargo dependency. Cargo checks for changes and keeps outputs separate for
+each crate and configuration. Consume the generated package with
+`find_package(<cmake-name> REQUIRED)` and link `<cmake-name>::<cmake-name>`.
+See the [Rust workflow](https://github.com/zhscn/clangup/blob/main/docs/rust.md)
+and [field reference](https://github.com/zhscn/clangup/blob/main/docs/reference.md#rustname).
+
+With `cxxbridge: true`, arrange for the crate's build script to write
+`bridge.cc` and headers under `CXXBRIDGE_OUT_DIR` and its `include/`
+subdirectory, respectively. The generated CMake target compiles the bridge and
+exports its header directory. Use `cxxbridge-includes` for C++ headers the
+bridge itself includes. Use ordinary target linking for acyclic dependencies.
+For static cycles, check whether the target platform supports CMake's
+`LINK_GROUP:RESCAN` before using it to group the Rust and C++ targets.
+`rust.<name>.lto` applies to Cargo release-profile builds. When selecting
+`linker-plugin`, verify that the final CMake link uses a compatible LLVM linker
+and that any C++ code intended for cross-language LTO uses compatible flags.
+
+## Developing cmk
+
+Run development commands from the root of the clangup repository. The
+implementation lives in `internal/cmk` and the entry point in `cmd/cmk`.
+Format edited Go files with `gofmt` and verify Go changes with
+`go test ./...`. To exercise changed behavior against another project, build
+a temporary binary from `./cmd/cmk`; the installed binary may be older.
+Toolchain integration uses `internal/clangup` for `Ensure` and `Locate`.
+Toolchain tests replace the Go consumer hooks.
+Build-tree state lives in `.cmk/injection.json` and `.cmk/lock` under the tree.
+Multi-config database filtering checks `CMAKE_INTDIR` first, then object output
+paths relative to each entry's directory. Preserve this distinction when editing
+it: parent directories named `Debug` or `Release` must not select a configuration.
+For module helpers and scaffolding, exercise the generated project and
+standalone CMake builds with Clang, clang-scan-deps, CMake and Ninja.
+Check the verbose output for skipped tests.
+
+```sh
+go test -tags integration ./internal/cmk -run 'TestIntegration(NewModules|CmkModules|ModuleRoot)' -count=1 -v
+```
+
+When changing module lint, test on a clean Ninja tree. A path in `.modmap`
+can name an implicit BMI output in `CXX.dd`; request the producer's object
+target in that case. Standalone BMI targets can be requested directly.
+Run `go test -tags integration ./internal/cmk -run TestIntegrationLintPreparesModuleModmapsAndBMIs`
+with CMake, Ninja, and a local clangup toolchain that provides `clang-tidy`
+and `clang-scan-deps`.
+Dependency store entries use `.cmk-complete.json` for completion and output
+identity; read [references/deps.md](references/deps.md) when changing this cache.

@@ -1,0 +1,4 @@
+interface:
+  display_name: "cmk"
+  short_description: "C++ builds with cmk and clangup"
+  default_prompt: "Use $cmk to build, test, or configure this C++ project."
