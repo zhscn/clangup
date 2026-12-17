@@ -181,6 +181,7 @@ func newNewCommand() *cobra.Command {
 			options.ToolchainSet = flags.Changed("toolchain")
 			options.LauncherSet = flags.Changed("launcher")
 			options.AsanSet = flags.Changed("asan")
+			options.ConfigsSet = flags.Changed("configs")
 			return cmdNew(args[0], options, command.InOrStdin(), command.ErrOrStderr())
 		},
 	}
@@ -189,8 +190,10 @@ func newNewCommand() *cobra.Command {
 	flags.StringVar(&options.Toolchain, "toolchain", "", "Toolchain selector (or 'system')")
 	flags.StringVar(&options.Launcher, "launcher", "", "Compiler launcher (ccache, sccache, or 'none')")
 	flags.BoolVar(&options.Asan, "asan", true, "Include an Asan build configuration")
+	flags.StringSliceVar(&options.Configs, "configs", nil, "Extra build configurations (asan,ubsan,tsan,fuzz,hardening, or none)")
 	flags.BoolVar(&options.Modules, "modules", false, "Scaffold a C++23 module library, application, and test")
-	registerInitFlagCompletions(command)
+	command.MarkFlagsMutuallyExclusive("asan", "configs")
+	registerNewFlagCompletions(command)
 	return command
 }
 

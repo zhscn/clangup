@@ -9,6 +9,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -23,15 +24,138 @@ var (
 	initLookPath          = exec.LookPath
 )
 
+type scaffoldConfigs struct {
+	Asan      bool
+	Ubsan     bool
+	Tsan      bool
+	Fuzz      bool
+	Hardening bool
+}
+
+var scaffoldConfigChoiceNames = []string{"asan", "ubsan", "tsan", "fuzz", "hardening"}
+
+func (c scaffoldConfigs) any() bool {
+	return c.Asan || c.Ubsan || c.Tsan || c.Fuzz || c.Hardening
+}
+
+func (c scaffoldConfigs) names() []string {
+	names := []string{"Debug", "Release"}
+	if c.Asan {
+		names = append(names, "Asan")
+	}
+	if c.Ubsan {
+		names = append(names, "Ubsan")
+	}
+	if c.Tsan {
+		names = append(names, "Tsan")
+	}
+	if c.Fuzz {
+		names = append(names, "Fuzz")
+	}
+	return names
+}
+
+func parseScaffoldConfigs(items []string, allowNumbers bool) (scaffoldConfigs, error) {
+	var cfg scaffoldConfigs
+	var sawNone, sawAny bool
+	for _, item := range items {
+		for _, raw := range strings.FieldsFunc(item, func(r rune) bool {
+			return r == ',' || r == ' ' || r == '\t'
+		}) {
+			tok := strings.ToLower(strings.TrimSpace(raw))
+			if tok == "" {
+				continue
+			}
+			switch tok {
+			case "none":
+				sawNone = true
+			case "0":
+				if !allowNumbers {
+					return scaffoldConfigs{}, fmt.Errorf("unknown configuration extra %q (valid: %s, none)", raw, strings.Join(scaffoldConfigChoiceNames, ", "))
+				}
+				sawNone = true
+			case "asan":
+				cfg.Asan, sawAny = true, true
+			case "1":
+				if !allowNumbers {
+					return scaffoldConfigs{}, fmt.Errorf("unknown configuration extra %q (valid: %s, none)", raw, strings.Join(scaffoldConfigChoiceNames, ", "))
+				}
+				cfg.Asan, sawAny = true, true
+			case "ubsan":
+				cfg.Ubsan, sawAny = true, true
+			case "2":
+				if !allowNumbers {
+					return scaffoldConfigs{}, fmt.Errorf("unknown configuration extra %q (valid: %s, none)", raw, strings.Join(scaffoldConfigChoiceNames, ", "))
+				}
+				cfg.Ubsan, sawAny = true, true
+			case "tsan":
+				cfg.Tsan, sawAny = true, true
+			case "3":
+				if !allowNumbers {
+					return scaffoldConfigs{}, fmt.Errorf("unknown configuration extra %q (valid: %s, none)", raw, strings.Join(scaffoldConfigChoiceNames, ", "))
+				}
+				cfg.Tsan, sawAny = true, true
+			case "fuzz":
+				cfg.Fuzz, sawAny = true, true
+			case "4":
+				if !allowNumbers {
+					return scaffoldConfigs{}, fmt.Errorf("unknown configuration extra %q (valid: %s, none)", raw, strings.Join(scaffoldConfigChoiceNames, ", "))
+				}
+				cfg.Fuzz, sawAny = true, true
+			case "hardening":
+				cfg.Hardening, sawAny = true, true
+			case "5":
+				if !allowNumbers {
+					return scaffoldConfigs{}, fmt.Errorf("unknown configuration extra %q (valid: %s, none)", raw, strings.Join(scaffoldConfigChoiceNames, ", "))
+				}
+				cfg.Hardening, sawAny = true, true
+			default:
+				if allowNumbers {
+					return scaffoldConfigs{}, fmt.Errorf("unknown choice %q (enter numbers 1-5, names %s, or none)", raw, strings.Join(scaffoldConfigChoiceNames, "/"))
+				}
+				return scaffoldConfigs{}, fmt.Errorf("unknown configuration extra %q (valid: %s, none)", raw, strings.Join(scaffoldConfigChoiceNames, ", "))
+			}
+		}
+	}
+	if sawNone && sawAny {
+		return scaffoldConfigs{}, fmt.Errorf("%q cannot be combined with other configuration extras", "none")
+	}
+	return cfg, nil
+}
+
+func scaffoldToolchainChannel(selector string) string {
+	channel, _, _ := strings.Cut(strings.TrimSpace(selector), "@")
+	return strings.ToLower(channel)
+}
+
+func scaffoldUsesLibcxx(selector string) bool {
+	switch scaffoldToolchainChannel(selector) {
+	case "libcxx":
+		return true
+	case "gcc":
+		return false
+	case "default":
+		return runtime.GOOS == "darwin"
+	default:
+		return runtime.GOOS == "darwin"
+	}
+}
+
+func scaffoldIsGCC(selector string) bool {
+	return scaffoldToolchainChannel(selector) == "gcc"
+}
+
 type newOptions struct {
 	Yes          bool
 	Toolchain    string
 	Launcher     string
 	Asan         bool
+	Configs      []string
 	Modules      bool
 	ToolchainSet bool
 	LauncherSet  bool
 	AsanSet      bool
+	ConfigsSet   bool
 }
 
 var newProjectNameRe = regexp.MustCompile(`^[A-Za-z0-9_.-]+$`)
@@ -62,6 +186,8 @@ type initPlan struct {
 	Toolchain       string
 	Launcher        string
 	Asan            bool
+	NewTemplate     bool
+	Configs         scaffoldConfigs
 	IgnoreGlobs     []string
 	UpdateGitignore bool
 }
@@ -279,7 +405,11 @@ func promptInitPlan(scanner *bufio.Scanner, out io.Writer, env initEnv, options 
 		}
 	}
 
-	if !options.AsanSet {
+	if plan.NewTemplate {
+		if !options.AsanSet {
+			promptNewConfigs(scanner, out, plan)
+		}
+	} else if !options.AsanSet {
 		if plan.Asan {
 			fmt.Fprint(out, "Include an Asan configuration (-fsanitize=address,undefined)? [Y/n]: ")
 		} else {
@@ -308,6 +438,45 @@ func promptInitPlan(scanner *bufio.Scanner, out io.Writer, env initEnv, options 
 	return scanner.Err()
 }
 
+func promptNewConfigs(scanner *bufio.Scanner, out io.Writer, plan *initPlan) {
+	hardeningDesc := "libstdc++ assertions (-D_GLIBCXX_ASSERTIONS) on Debug & sanitizer configs"
+	if scaffoldUsesLibcxx(plan.Toolchain) {
+		hardeningDesc = "libc++ debug checks (_LIBCPP_HARDENING_MODE_DEBUG) on Debug & sanitizer configs"
+	}
+	fmt.Fprintln(out, "Extra build configurations (Debug and Release are always included):")
+	fmt.Fprintln(out, "  1) asan       AddressSanitizer + UBSan (-fsanitize=address,undefined)")
+	fmt.Fprintln(out, "  2) ubsan      UndefinedBehaviorSanitizer (-fsanitize=undefined)")
+	fmt.Fprintln(out, "  3) tsan       ThreadSanitizer (-fsanitize=thread)")
+	fmt.Fprintln(out, "  4) fuzz       libFuzzer + ASan + UBSan (-fsanitize=fuzzer-no-link,address,undefined; Clang)")
+	fmt.Fprintf(out, "  5) hardening  %s\n", hardeningDesc)
+
+	defaultLabel := "none"
+	if plan.Configs.Asan {
+		defaultLabel = "1"
+	}
+	for {
+		fmt.Fprintf(out, "Select extras (comma-separated numbers/names, or 'none') [%s]: ", defaultLabel)
+		line, ok := readPromptLine(scanner)
+		if !ok || line == "" {
+			return
+		}
+		switch strings.ToLower(line) {
+		case "y", "yes":
+			return
+		case "n", "no":
+			plan.Configs = scaffoldConfigs{}
+			return
+		}
+		parsed, err := parseScaffoldConfigs([]string{line}, true)
+		if err != nil {
+			fmt.Fprintf(out, "  %v\n", err)
+			continue
+		}
+		plan.Configs = parsed
+		return
+	}
+}
+
 func formatInitSummary(plan initPlan) string {
 	var parts []string
 	if plan.Toolchain != "" {
@@ -318,7 +487,15 @@ func formatInitSummary(plan initPlan) string {
 	if plan.Launcher != "" {
 		parts = append(parts, "launcher: "+plan.Launcher)
 	}
-	if plan.Asan {
+	if plan.NewTemplate {
+		if plan.Configs.any() {
+			summary := "configurations: " + strings.Join(plan.Configs.names(), "/")
+			if plan.Configs.Hardening {
+				summary += " (+hardening)"
+			}
+			parts = append(parts, summary)
+		}
+	} else if plan.Asan {
 		parts = append(parts, "configurations: Debug/Release/Asan")
 	}
 	if len(parts) == 0 {
@@ -402,22 +579,26 @@ func renderCmkYAML(plan initPlan) string {
 	b.WriteString("  #     generator: Ninja\n")
 	b.WriteString("  #     build-type: Release\n\n")
 
-	b.WriteString("  # A configuration's compile/link flags become CMAKE_<LANG>_FLAGS_<CONFIG>\n")
-	b.WriteString("  # cache variables. A custom configuration lists its full flag set.\n")
-	if plan.Asan {
-		b.WriteString("  configurations:\n")
-		b.WriteString("    - name: Debug\n")
-		b.WriteString("    - name: Release\n")
-		b.WriteString("    - name: Asan\n")
-		b.WriteString("      compile: [\"-g\", \"-O1\", \"-fsanitize=address,undefined\", \"-fno-omit-frame-pointer\"]\n")
-		b.WriteString("      link: [\"-fsanitize=address,undefined\"]\n")
+	if plan.NewTemplate {
+		renderNewConfigurations(&b, plan)
 	} else {
-		b.WriteString("  # configurations:\n")
-		b.WriteString("  #   - name: Debug\n")
-		b.WriteString("  #   - name: Release\n")
-		b.WriteString("  #   - name: Asan\n")
-		b.WriteString("  #     compile: [\"-g\", \"-O1\", \"-fsanitize=address,undefined\", \"-fno-omit-frame-pointer\"]\n")
-		b.WriteString("  #     link: [\"-fsanitize=address,undefined\"]\n")
+		b.WriteString("  # A configuration's compile/link flags become CMAKE_<LANG>_FLAGS_<CONFIG>\n")
+		b.WriteString("  # cache variables. A custom configuration lists its full flag set.\n")
+		if plan.Asan {
+			b.WriteString("  configurations:\n")
+			b.WriteString("    - name: Debug\n")
+			b.WriteString("    - name: Release\n")
+			b.WriteString("    - name: Asan\n")
+			b.WriteString("      compile: [\"-g\", \"-O1\", \"-fsanitize=address,undefined\", \"-fno-omit-frame-pointer\"]\n")
+			b.WriteString("      link: [\"-fsanitize=address,undefined\"]\n")
+		} else {
+			b.WriteString("  # configurations:\n")
+			b.WriteString("  #   - name: Debug\n")
+			b.WriteString("  #   - name: Release\n")
+			b.WriteString("  #   - name: Asan\n")
+			b.WriteString("  #     compile: [\"-g\", \"-O1\", \"-fsanitize=address,undefined\", \"-fno-omit-frame-pointer\"]\n")
+			b.WriteString("  #     link: [\"-fsanitize=address,undefined\"]\n")
+		}
 	}
 
 	b.WriteString("\n# External dependencies use immutable sources and project-owned recipes.\n")
@@ -468,6 +649,120 @@ func renderCmkYAML(plan initPlan) string {
 		b.WriteString("#   header-filter: ^(src|include)/\n")
 	}
 	return b.String()
+}
+
+type newConfigTemplate struct {
+	name    string
+	enabled bool
+	comment string
+	compile []string
+	link    []string
+}
+
+func yamlStringList(items []string) string {
+	quoted := make([]string, len(items))
+	for i, item := range items {
+		quoted[i] = strconv.Quote(item)
+	}
+	return "[" + strings.Join(quoted, ", ") + "]"
+}
+
+func renderNewConfigurations(b *strings.Builder, plan initPlan) {
+	b.WriteString("  # A configuration's compile/link flags become CMAKE_<LANG>_FLAGS_<CONFIG>\n")
+	b.WriteString("  # cache variables. A custom configuration lists its full flag set; setting\n")
+	b.WriteString("  # flags on Debug/Release replaces CMake's defaults for that configuration.\n")
+
+	useLibcxx := scaffoldUsesLibcxx(plan.Toolchain)
+	debugHardeningFlag := "-D_GLIBCXX_ASSERTIONS"
+	debugHardeningDesc := "libstdc++ assertions"
+	releaseHardeningFlag := "-D_GLIBCXX_ASSERTIONS"
+	releaseHardeningDesc := "libstdc++ assertions"
+	if useLibcxx {
+		debugHardeningFlag = "-D_LIBCPP_HARDENING_MODE=_LIBCPP_HARDENING_MODE_DEBUG"
+		debugHardeningDesc = "libc++ debug checks"
+		releaseHardeningFlag = "-D_LIBCPP_HARDENING_MODE=_LIBCPP_HARDENING_MODE_FAST"
+		releaseHardeningDesc = "fast libc++ checks"
+	}
+
+	extras := []newConfigTemplate{
+		{
+			name:    "Asan",
+			enabled: plan.Configs.Asan,
+			compile: []string{"-g", "-O1", "-fsanitize=address,undefined", "-fno-omit-frame-pointer"},
+			link:    []string{"-fsanitize=address,undefined"},
+		},
+		{
+			name:    "Ubsan",
+			enabled: plan.Configs.Ubsan,
+			compile: []string{"-g", "-O1", "-fsanitize=undefined", "-fno-sanitize-recover=all", "-fno-omit-frame-pointer"},
+			link:    []string{"-fsanitize=undefined"},
+		},
+		{
+			name:    "Tsan",
+			enabled: plan.Configs.Tsan,
+			compile: []string{"-g", "-O1", "-fsanitize=thread", "-fno-omit-frame-pointer"},
+			link:    []string{"-fsanitize=thread"},
+		},
+		{
+			name:    "Fuzz",
+			enabled: plan.Configs.Fuzz,
+			comment: "Uses fuzzer-no-link so regular apps/tests stay linkable; link fuzz targets with -fsanitize=fuzzer.",
+			compile: []string{"-g", "-O1", "-fsanitize=fuzzer-no-link,address,undefined", "-fno-omit-frame-pointer"},
+			link:    []string{"-fsanitize=address,undefined"},
+		},
+	}
+
+	if !plan.Configs.any() {
+		b.WriteString("  # configurations:\n")
+		b.WriteString("  #   - name: Debug\n")
+		b.WriteString("  #     compile: [\"-g\"]\n")
+		b.WriteString("  #     cxx: [" + strconv.Quote(debugHardeningFlag) + "]\n")
+		b.WriteString("  #   - name: Release\n")
+		b.WriteString("  #     compile: [\"-O3\", \"-DNDEBUG\"]\n")
+		b.WriteString("  #     cxx: [" + strconv.Quote(releaseHardeningFlag) + "]\n")
+		for _, item := range extras {
+			b.WriteString("  #   - name: " + item.name + "\n")
+			if item.comment != "" {
+				b.WriteString("  #     # " + item.comment + "\n")
+			}
+			b.WriteString("  #     compile: " + yamlStringList(item.compile) + "\n")
+			b.WriteString("  #     link: " + yamlStringList(item.link) + "\n")
+		}
+		return
+	}
+
+	b.WriteString("  configurations:\n")
+	b.WriteString("    - name: Debug\n")
+	if plan.Configs.Hardening {
+		b.WriteString("      compile: [\"-g\"]\n")
+		b.WriteString("      cxx: [" + strconv.Quote(debugHardeningFlag) + "]\n")
+	} else {
+		b.WriteString("      # Enable " + debugHardeningDesc + " (explicit -g keeps CMake's Debug info):\n")
+		b.WriteString("      # compile: [\"-g\"]\n")
+		b.WriteString("      # cxx: [" + strconv.Quote(debugHardeningFlag) + "]\n")
+	}
+	b.WriteString("    - name: Release\n")
+	b.WriteString("      # Enable " + releaseHardeningDesc + " (explicit -O3 -DNDEBUG keeps CMake's Release defaults):\n")
+	b.WriteString("      # compile: [\"-O3\", \"-DNDEBUG\"]\n")
+	b.WriteString("      # cxx: [" + strconv.Quote(releaseHardeningFlag) + "]\n")
+
+	for _, item := range extras {
+		prefix := "    # "
+		fieldPrefix := "    #   "
+		if item.enabled {
+			prefix = "    "
+			fieldPrefix = "      "
+		}
+		b.WriteString(prefix + "- name: " + item.name + "\n")
+		if item.comment != "" {
+			b.WriteString(fieldPrefix + "# " + item.comment + "\n")
+		}
+		b.WriteString(fieldPrefix + "compile: " + yamlStringList(item.compile) + "\n")
+		if plan.Configs.Hardening {
+			b.WriteString(fieldPrefix + "cxx: [" + strconv.Quote(debugHardeningFlag) + "]\n")
+		}
+		b.WriteString(fieldPrefix + "link: " + yamlStringList(item.link) + "\n")
+	}
 }
 
 func normalizeGitignoreRule(line string) string {
@@ -553,9 +848,10 @@ func runNew(name string, options newOptions, in io.Reader, errOut io.Writer, int
 
 	env := detectHostEnv()
 	plan := initPlan{
-		Toolchain: env.DefaultToolchain,
-		Launcher:  env.Launcher,
-		Asan:      options.Asan,
+		Toolchain:   env.DefaultToolchain,
+		Launcher:    env.Launcher,
+		NewTemplate: true,
+		Configs:     scaffoldConfigs{Asan: options.Asan},
 	}
 	if options.ToolchainSet {
 		plan.Toolchain = normalizeChoice(options.Toolchain)
@@ -563,16 +859,27 @@ func runNew(name string, options newOptions, in io.Reader, errOut io.Writer, int
 	if options.LauncherSet {
 		plan.Launcher = normalizeChoice(options.Launcher)
 	}
+	if options.ConfigsSet {
+		parsed, err := parseScaffoldConfigs(options.Configs, false)
+		if err != nil {
+			return err
+		}
+		plan.Configs = parsed
+	}
 
 	if interactive {
 		promptOpts := initOptions{
 			ToolchainSet: options.ToolchainSet,
 			LauncherSet:  options.LauncherSet,
-			AsanSet:      options.AsanSet,
+			AsanSet:      options.AsanSet || options.ConfigsSet,
 		}
 		if err := promptInitPlan(bufio.NewScanner(in), errOut, env, promptOpts, &plan, false); err != nil {
 			return err
 		}
+	}
+
+	if plan.Configs.Fuzz && scaffoldIsGCC(plan.Toolchain) {
+		fmt.Fprintln(errOut, "cmk: note: Fuzz uses Clang's -fsanitize=fuzzer-no-link and is not supported by GCC")
 	}
 
 	rendered := renderCmkYAML(plan)

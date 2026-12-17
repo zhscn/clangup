@@ -413,7 +413,7 @@ cmk collects exports in dependency name order before appending project, preset, 
 
 ### `cmk` commands
 
-- **`cmk new <name> [-y|--yes] [--toolchain <sel|system>] [--launcher <ccache|sccache|none>] [--asan[=false]] [--modules]`** (`n`) — Create a new C++23 project directory with detected toolchain/launcher defaults and an `Asan` multi-config configuration. Pass `--modules` to scaffold a module library in `src/`, an application in `app/`, and a CTest target in `tests/` controlled by `BUILD_TESTING`.
+- **`cmk new <name> [-y|--yes] [--toolchain <sel|system>] [--launcher <ccache|sccache|none>] [--asan[=false] | --configs <list>] [--modules]`** (`n`) — Create a new C++23 project directory with detected toolchain/launcher defaults and common build configuration templates (`Debug`, `Release`, `Asan`, plus commented/selectable `Ubsan`, `Tsan`, `Fuzz`, and stdlib hardening). `--configs` accepts a comma-separated combination of `asan`, `ubsan`, `tsan`, `fuzz`, `hardening`, or `none` (mutually exclusive with `--asan`). Pass `--modules` to scaffold a module library in `src/`, an application in `app/`, and a CTest target in `tests/` controlled by `BUILD_TESTING`.
 - **`cmk init [-f|--force] [-y|--yes] [--toolchain <sel|system>] [--launcher <ccache|sccache|none>] [--asan] [--gitignore]`** — Detect host/project defaults and generate `cmk.yaml`.
 - **`cmk config [-p <preset> | -b <dir>] [--fresh | --if-stale] [-- <cmake-args...>]`** (`c`) — Configure a managed build tree.
 - **`cmk build [target...] [-t|--target <t>]... [--clean-first] [-i|--interactive] [-- <tool-args...>]`** (`b`) — Build targets.

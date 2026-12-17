@@ -296,12 +296,158 @@ func TestNewFlagsAndInteractiveWizard(t *testing.T) {
 		t.Fatalf("interactive configurations = %+v, want Debug/Release", cfg2.Configure.Configurations)
 	}
 
-	// Verify new flag completions match init flag completions.
+	// Verify new flag completions match init flag completions and include --configs.
 	if got := runComplete(t, "new", "--toolchain", ""); !eqStrings(got, []string{"gcc", "gcc@16.2.0-1", "default", "libcxx", "system"}) {
 		t.Fatalf("new --toolchain completion = %v", got)
 	}
 	if got := runComplete(t, "new", "--launcher", ""); !eqStrings(got, []string{"ccache", "sccache", "none"}) {
 		t.Fatalf("new --launcher completion = %v", got)
+	}
+	if got := runComplete(t, "new", "--configs", ""); !eqStrings(got, []string{"asan", "ubsan", "tsan", "fuzz", "hardening", "none"}) {
+		t.Fatalf("new --configs completion = %v", got)
+	}
+	if got := runComplete(t, "new", "--configs", "asan,"); !eqStrings(got, []string{"asan,ubsan", "asan,tsan", "asan,fuzz", "asan,hardening"}) {
+		t.Fatalf("new --configs comma completion = %v", got)
+	}
+}
+
+func TestNewConfigsFlagAndTemplateCombinations(t *testing.T) {
+	root := t.TempDir()
+	stubInitDetection(t, []clangup.InstalledToolchain{
+		{Channel: "libcxx", Version: "23.1.7", Release: 1, IsDefault: true, Status: toolchain.Current},
+	}, "")
+	t.Chdir(root)
+
+	// Composed libc++ hardening + multiple sanitizers via --configs.
+	var out, errBuf bytes.Buffer
+	code := Run([]string{"new", "app-libcxx", "--toolchain", "libcxx", "--configs", "asan,tsan,fuzz,hardening"}, &out, &errBuf, "test")
+	if code != 0 {
+		t.Fatalf("cmk new exited %d: %s", code, errBuf.String())
+	}
+	if !strings.Contains(errBuf.String(), "configurations: Debug/Release/Asan/Tsan/Fuzz (+hardening)") {
+		t.Fatalf("unexpected summary: %s", errBuf.String())
+	}
+	projLibcxx := filepath.Join(root, "app-libcxx")
+	cfg, _, err := loadConfig(projLibcxx)
+	if err != nil {
+		t.Fatalf("loadConfig failed: %v", err)
+	}
+	if got := configuredConfigurations(cfg); !eqStrings(got, []string{"Debug", "Release", "Asan", "Tsan", "Fuzz"}) {
+		t.Fatalf("configurations = %v", got)
+	}
+	wantHardening := []string{"-D_LIBCPP_HARDENING_MODE=_LIBCPP_HARDENING_MODE_DEBUG"}
+	if !eqStrings(cfg.Configure.Configurations[0].Compile, []string{"-g"}) || !eqStrings(cfg.Configure.Configurations[0].CXX, wantHardening) {
+		t.Fatalf("Debug flags = compile:%v cxx:%v", cfg.Configure.Configurations[0].Compile, cfg.Configure.Configurations[0].CXX)
+	}
+	if len(cfg.Configure.Configurations[1].Compile) != 0 || len(cfg.Configure.Configurations[1].CXX) != 0 {
+		t.Fatalf("Release should keep CMake defaults, got %+v", cfg.Configure.Configurations[1])
+	}
+	if !eqStrings(cfg.Configure.Configurations[2].CXX, wantHardening) {
+		t.Fatalf("Asan cxx = %v, want %v", cfg.Configure.Configurations[2].CXX, wantHardening)
+	}
+	if !eqStrings(cfg.Configure.Configurations[3].Link, []string{"-fsanitize=thread"}) || !eqStrings(cfg.Configure.Configurations[3].CXX, wantHardening) {
+		t.Fatalf("Tsan = %+v", cfg.Configure.Configurations[3])
+	}
+	fuzz := cfg.Configure.Configurations[4]
+	if !eqStrings(fuzz.Compile, []string{"-g", "-O1", "-fsanitize=fuzzer-no-link,address,undefined", "-fno-omit-frame-pointer"}) ||
+		!eqStrings(fuzz.CXX, wantHardening) ||
+		!eqStrings(fuzz.Link, []string{"-fsanitize=address,undefined"}) {
+		t.Fatalf("Fuzz = %+v", fuzz)
+	}
+	rawLibcxx, err := os.ReadFile(filepath.Join(projLibcxx, "cmk.yaml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{
+		"_LIBCPP_HARDENING_MODE_FAST",
+		"# - name: Ubsan",
+		"link fuzz targets with -fsanitize=fuzzer",
+	} {
+		if !strings.Contains(string(rawLibcxx), want) {
+			t.Fatalf("cmk.yaml missing %q:\n%s", want, string(rawLibcxx))
+		}
+	}
+
+	// GCC uses libstdc++ assertions (-D_GLIBCXX_ASSERTIONS) and warns on Fuzz.
+	errBuf.Reset()
+	code = Run([]string{"new", "app-gcc", "--toolchain", "gcc", "--configs", "hardening,fuzz"}, &out, &errBuf, "test")
+	if code != 0 {
+		t.Fatalf("cmk new gcc exited %d: %s", code, errBuf.String())
+	}
+	if !strings.Contains(errBuf.String(), "not supported by GCC") {
+		t.Fatalf("expected GCC fuzz note, got: %s", errBuf.String())
+	}
+	cfgGCC, _, err := loadConfig(filepath.Join(root, "app-gcc"))
+	if err != nil {
+		t.Fatalf("loadConfig gcc failed: %v", err)
+	}
+	if !eqStrings(cfgGCC.Configure.Configurations[0].CXX, []string{"-D_GLIBCXX_ASSERTIONS"}) {
+		t.Fatalf("gcc Debug cxx = %v, want [-D_GLIBCXX_ASSERTIONS]", cfgGCC.Configure.Configurations[0].CXX)
+	}
+
+	// --configs none leaves only default Debug/Release while embedding commented examples.
+	errBuf.Reset()
+	code = Run([]string{"new", "app-none", "--toolchain", "libcxx", "--configs", "none"}, &out, &errBuf, "test")
+	if code != 0 {
+		t.Fatalf("cmk new none exited %d: %s", code, errBuf.String())
+	}
+	cfgNone, _, err := loadConfig(filepath.Join(root, "app-none"))
+	if err != nil {
+		t.Fatalf("loadConfig none failed: %v", err)
+	}
+	if got := configuredConfigurations(cfgNone); !eqStrings(got, []string{"Debug", "Release"}) {
+		t.Fatalf("none configurations = %v", got)
+	}
+	rawNone, err := os.ReadFile(filepath.Join(root, "app-none", "cmk.yaml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"# configurations:", "#   - name: Asan", "#   - name: Ubsan", "#   - name: Tsan", "#   - name: Fuzz"} {
+		if !strings.Contains(string(rawNone), want) {
+			t.Fatalf("none cmk.yaml missing commented %q:\n%s", want, string(rawNone))
+		}
+	}
+
+	// Invalid values and mutually exclusive flags fail cleanly.
+	for _, args := range [][]string{
+		{"new", "bad-unknown", "--configs", "bogus"},
+		{"new", "bad-none-mix", "--configs", "none,asan"},
+		{"new", "bad-mutex", "--asan=false", "--configs", "hardening"},
+	} {
+		errBuf.Reset()
+		if code := Run(args, &out, &errBuf, "test"); code == 0 {
+			t.Fatalf("cmk %v unexpectedly succeeded", args)
+		}
+	}
+}
+
+func TestNewInteractiveMultiConfigSelection(t *testing.T) {
+	root := t.TempDir()
+	stubInitDetection(t, []clangup.InstalledToolchain{
+		{Channel: "libcxx", Version: "23.1.7", Release: 1, IsDefault: true, Status: toolchain.Current},
+	}, "")
+
+	// Accept default toolchain (1: libcxx), send invalid choice first then select 1,2,5 (asan, ubsan, hardening).
+	input := strings.NewReader("\nbogus\n1,2,5\n")
+	var errBuf bytes.Buffer
+	if err := runNew(filepath.Join(root, "app-multi"), newOptions{Asan: true}, input, &errBuf, true); err != nil {
+		t.Fatalf("interactive runNew failed: %v", err)
+	}
+	if !strings.Contains(errBuf.String(), "unknown choice \"bogus\"") {
+		t.Fatalf("expected reprompt on invalid choice, got:\n%s", errBuf.String())
+	}
+	cfg, _, err := loadConfig(filepath.Join(root, "app-multi"))
+	if err != nil {
+		t.Fatalf("loadConfig failed: %v", err)
+	}
+	if got := configuredConfigurations(cfg); !eqStrings(got, []string{"Debug", "Release", "Asan", "Ubsan"}) {
+		t.Fatalf("configurations = %v, want [Debug Release Asan Ubsan]", got)
+	}
+	wantHardening := []string{"-D_LIBCPP_HARDENING_MODE=_LIBCPP_HARDENING_MODE_DEBUG"}
+	if !eqStrings(cfg.Configure.Configurations[0].CXX, wantHardening) ||
+		!eqStrings(cfg.Configure.Configurations[2].CXX, wantHardening) ||
+		!eqStrings(cfg.Configure.Configurations[3].CXX, wantHardening) {
+		t.Fatalf("expected hardening applied to Debug/Asan/Ubsan: %+v", cfg.Configure.Configurations)
 	}
 }
 

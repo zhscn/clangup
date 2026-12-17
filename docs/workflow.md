@@ -22,10 +22,11 @@ cmk test
 cmk run -c Asan
 ```
 
-For non-interactive scripts, pass `-y` and explicit flags:
+For non-interactive scripts, pass `-y` and explicit flags (use `--configs` to compose `asan`, `ubsan`, `tsan`, `fuzz`, `hardening`, or `none`):
 
 ```sh
 cmk new myapp -y
+cmk new myapp --toolchain libcxx --configs asan,tsan,hardening
 cmk new myapp --toolchain libcxx --launcher ccache --asan=false
 ```
 
