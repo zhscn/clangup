@@ -149,7 +149,7 @@ cmk combines `compile` with `cxx` in `CMAKE_CXX_FLAGS_<CONFIG>` and with `c` in 
 
 For single-config Ninja, use a preset with `build-type: Debug` and set `CMAKE_CXX_FLAGS_DEBUG` under that preset's `variables`. A second preset can use a different build directory and a different value. Choose the suffix for the active build type. A `RelWithDebInfo` build ignores `CMAKE_CXX_FLAGS_DEBUG`.
 
-The configuration also reaches C++ tools built in that tree. A [dependency recipe](dependency-recipes.md) runs a separate build and can install a single Release archive for all application configurations, like a system package. Reuse that installation when its ABI and instrumentation coverage are acceptable. If a recipe needs a different build, make the choice an explicit input to the recipe and its cache identity.
+The configuration also reaches C++ tools built in that tree. A [dependency recipe](dependencies.md) runs a separate build and can install a single Release archive for all application configurations, like a system package. Reuse that installation when its ABI and instrumentation coverage are acceptable. If a recipe needs a different build, make the choice an explicit input to the recipe and its cache identity.
 
 ### B. Named profiles backed by Clang configuration files (proposal)
 

@@ -2,6 +2,12 @@
 
 This document specifies `cmk.yaml`, CMake configure injection and staleness rules, the external dependency store and recipe contract, lock/overlay files, CLI flags for `cmk` and `clangup`, and environment variables.
 
+For task-oriented guides, see:
+- **Core tools**: [Toolchains (`clangup`)](toolchains.md) · [Daily CMake workflow (`cmk`)](workflow.md)
+- **Specialized features**: [C++20/23 modules](cxx-modules.md) · [External dependencies & recipes](dependencies.md) · [In-tree Rust crates](rust.md)
+
+**Sections:** [1. `cmk.yaml`](#1-cmkyaml-specification) · [2. Injection & staleness](#2-toolchain-injection-and-staleness-model) · [3. Dependency store & recipes](#3-dependency-store-and-recipe-contract) · [4. Project state files](#4-project-state-files) · [5. CLI reference](#5-cli-reference) · [6. Environment & paths](#6-environment-variables-and-filesystem-layout)
+
 ---
 
 ## 1. `cmk.yaml` specification
@@ -238,7 +244,7 @@ The Cargo target declares the exported copies as CMake `BYPRODUCTS` under
 `<cmake-name>::<cmake-name>` supplies this directory and orders header
 generation before compilation. Use the same relative paths in `#include`
 directives as in `headers`. For named modules, see
-[Using a Rust crate from a C++ module](usage.md#using-a-rust-crate-from-a-c-module).
+[Using a Rust crate from a C++ module](rust.md#3-using-a-rust-crate-from-a-c-module).
 
 cmk updates a copy only when its contents change. Ninja can then rebuild
 the sources that include a changed header in the same build. Cleaning the
@@ -374,7 +380,7 @@ By default, cmk passes `-D<cmake-name>_ROOT=<prefix>` to the top-level CMake con
 
 Write one complete argument per line. cmk trims surrounding whitespace and skips blank lines and lines beginning with `#`. Expand paths in the recipe when writing the file. cmk passes each remaining line as one argument without shell expansion or unquoting. Use `-DName=value` for settings that should also appear in generated CMake user presets.
 
-cmk collects exports in dependency name order before appending project, preset, and command-line arguments. For repeated `-D` definitions, the last value wins. A dependent recipe receives prerequisite prefixes through its environment. cmk does not forward these exports to the recipe's own configure step. See [Dependency recipes](dependency-recipes.md) for examples of both interfaces.
+cmk collects exports in dependency name order before appending project, preset, and command-line arguments. For repeated `-D` definitions, the last value wins. A dependent recipe receives prerequisite prefixes through its environment. cmk does not forward these exports to the recipe's own configure step. See [External dependency store and recipes](dependencies.md) for examples of both interfaces.
 
 ---
 
@@ -414,7 +420,7 @@ cmk collects exports in dependency name order before appending project, preset, 
 - **`cmk run [target] [-t|--target <t>] [--no-build] [-- <program-args...>]`** (`r`) — Build and run an executable target.
 - **`cmk test [regex...] [-t|--target <t>]... [-L|--label <lbl>]... [--no-build] [-- <ctest-args...>]`** (`t`) — Build tests and run `ctest`.
 - **`cmk install [--prefix <dir>] [--component <name>] [--strip] [--no-build]`** — Build and install via `cmake --install`.
-- **[`cmk prepare [source...]`](usage.md#preparing-module-dependencies-for-tools)** — Prepare generated Rust headers, Ninja module maps and required BMIs. Omit the source list to cover the selected configuration. Existing unmanaged trees must export `compile_commands.json`.
+- **[`cmk prepare [source...]`](cxx-modules.md#4-preparing-module-dependencies-for-tools-cmk-prepare)** — Prepare generated Rust headers, Ninja module maps and required BMIs. Omit the source list to cover the selected configuration. Existing unmanaged trees must export `compile_commands.json`.
 - **`cmk modules cmake [-o|--output <file>]`** — Print or write the embedded standalone `CmkModules.cmake` helper (`cmk_module_library` and `cmk_module_executable`).
 - **`cmk modules check [dir...] [-b|-p|-c] [--strict-names] [--module <name>] [--interface-ext <ext>]... [--private-dir <name>] [--platform-dir <name>] [--json]`** — Check C++ module file-set membership, `PUBLIC`/`PRIVATE` visibility, duplicates, and optional path-to-module naming consistency. `--module` sets the root name for `--strict-names`. Exits `0` when clean, `1` on findings, and `2` on usage or operational errors.
 - **`cmk build-tu [source-or-target...]`** (`tu`) — Build Ninja object targets resolved from source paths, exact object target names, or unambiguous substrings.
@@ -422,13 +428,13 @@ cmk collects exports in dependency name order before appending project, preset, 
 - **`cmk lint [path...] [-b|-p|-c] [-i|--interactive | -a|--all | -s|--staged | -u|--unstaged | --commit <rev> | --branch[=<base>]] [-j|--jobs <n>] [--fix] [-W|--warnings-as-errors] [--json] [-v|--verbose]`** (`l`) — Run `clang-tidy`, deduplicating identical diagnostics across translation units (such as shared headers). With `--fix` and multiple files/jobs, exports fixes in parallel and applies them via `clang-apply-replacements` (falling back to serial `--fix` when unavailable). Exits `0` when clean (or warnings only without `-W`), `1` on lint errors/warnings-as-errors, and `2` on configuration or tool errors.
 - **`cmk add <name> [--url <url> [--sha256 <hex>] | --git <url> --ref <ref>] [--cmake-name <pkg>] [--needs <a,b>] [--script <path>]`** (`a`) — Add a dependency and recipe stub.
 - **`cmk sync [dep...] [-f|--force]`** (`s`) — Build dependencies into the shared store.
-- **`cmk update [dep|toolchain|cmake|ninja...]`** — With no arguments, refresh floating toolchain channels, managed `cmake`/`ninja` pins, and Git refs in `cmk.lock` while respecting exact versions in `cmk.yaml`. Explicitly naming `toolchain` installs the current release of the host's channel and updates its lock entry. If the matching selector pins an exact release, cmk also updates that entry in `cmk.yaml`. See [updating pinned toolchains and dependencies](usage.md#updating-pinned-toolchains-and-dependencies).
+- **`cmk update [dep|toolchain|cmake|ninja...]`** — With no arguments, refresh floating toolchain channels, managed `cmake`/`ninja` pins, and Git refs in `cmk.lock` while respecting exact versions in `cmk.yaml`. Explicitly naming `toolchain` installs the current release of the host's channel and updates its lock entry. If the matching selector pins an exact release, cmk also updates that entry in `cmk.yaml`. See [updating pinned toolchains and build tools](workflow.md#updating-pinned-toolchains-and-build-tools).
 - **`cmk dev [dep [path]] [--drop <dep>...]`** — List, set, or drop local dependency overlays in `cmk.dev.yaml`.
 - **`cmk clean [--prune | --all]`** — List, prune unreferenced entries, or wipe the dependency store.
 - **`cmk env`** — Print `export` statements for the project environment.
 - **`cmk shell [-- <cmd...>]`** — Run `$SHELL` or `<cmd...>` inside the project environment.
 - **`cmk schema [-o|--output <file>]`** — Print or write the JSON Schema for `cmk.yaml`.
-- **`cmk doctor`** — Inspect project, toolchain, build tools, launcher, dependencies and build directories. For each configured C++ tree, inspect the compiler, standard library, scanner and [module sources](usage.md#checking-module-discovery) without running a build.
+- **`cmk doctor`** — Inspect project, toolchain, build tools, launcher, dependencies and build directories. For each configured C++ tree, inspect the compiler, standard library, scanner, [module sources and layout](cxx-modules.md#3-static-module-layout-checks-cmk-modules-check--cmk-doctor) without running a build.
 - **`cmk completion <bash|zsh|fish|powershell>`** — Generate shell completion script.
 - **`cmk version`** (`-V, --version`) — Print the `cmk` version.
 
@@ -469,7 +475,7 @@ Only an explicit entry produces `release_deleted` in `clangup.error/v1`
 `clangup.toolchain-list/v1` reports `remote_status` on each installation
 as `current`, `available`, `deleted` or `unknown`.
 `clangup.resolve/v1` includes this field when resolution consulted the
-index. See [when a release is removed](usage.md#when-a-release-is-removed).
+index. See [when an upstream release is removed](toolchains.md#when-an-upstream-release-is-removed).
 
 ---
 
