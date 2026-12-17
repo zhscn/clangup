@@ -148,7 +148,7 @@ source <(cmk completion zsh)
 
 | Command | Alias | Description |
 | --- | --- | --- |
-| `cmk new <name>` | `n` | Scaffold a new C++23 CMake + `cmk` project |
+| `cmk new <name>` | `n` | Scaffold a new C++23 CMake + `cmk` project (`--modules` for a module library, application and test) |
 | `cmk init` | | Generate `cmk.yaml` with environment detection and optional prompts |
 | `cmk config [-- cmake-args...]` | `c` | Configure a preset or build directory |
 | `cmk build [target...] [-- tool-args...]` | `b` | Build all or selected targets (auto-reconfigures when stale) |
@@ -157,6 +157,7 @@ source <(cmk completion zsh)
 | `cmk install` | | Build and run `cmake --install` |
 | `cmk build-tu [source-or-target...]` | `tu` | Compile individual translation units / object targets |
 | `cmk prepare [source...]` | | Prepare Rust headers and C++ module dependencies for tooling on Ninja |
+| `cmk modules <cmake\|check>` | | Emit standalone `CmkModules.cmake` layout helper or check module layout/visibility consistency |
 | `cmk fmt [file...]` | `f` | Format source files with `clang-format` |
 | `cmk lint [file...]` | `l` | Lint source files with `clang-tidy` |
 | `cmk add <name>` | `a` | Add an external dependency entry and recipe stub |

@@ -261,6 +261,62 @@ target_sources(app
 )
 ```
 
+### Directory-based C++ module targets (`CmkModules.cmake`)
+
+For projects with many module interfaces and partitions, maintaining every path manually in `FILE_SET CXX_MODULES` becomes repetitive. `cmk` ships a standalone, zero-dependency pure-CMake helper (`CmkModules.cmake`) that discovers sources under each target’s directory. Declare targets and their dependencies explicitly in `CMakeLists.txt`.
+
+```sh
+# Scaffold a new C++23 module project
+cmk new myapp --modules
+cd myapp
+cmk run myapp
+cmk test
+
+# Or emit CmkModules.cmake into an existing CMake project
+cmk modules cmake -o cmake/CmkModules.cmake
+```
+
+Default layout conventions under a target source directory (e.g. `src/` or `libs/net/`):
+
+- `*.cppm` — BMI-producing module interfaces and partitions (`export module M;`, `export module M:P;`, or `module M:P;` imported by public interfaces) attached to `PUBLIC FILE_SET CXX_MODULES` (or `PRIVATE` on executables), with `BASE_DIRS` set to the target source directory so `install(TARGETS ... FILE_SET CXX_MODULES)` preserves relative paths.
+- `private/**/*.cppm` — BMI-producing units imported exclusively by `.cc` implementation units, attached to a `PRIVATE` `CXX_MODULES` file set.
+- `*.cc` / `*.cpp` / `*.cxx` — module implementation units (`module M;`) and ordinary translation units attached to `PRIVATE` sources.
+- `platform/<os>/**` — files scoped to the active target platform (`linux`, `macos`/`darwin`, `windows`, `freebsd`, `unix`).
+
+The generated application and tests share a library. Keeping their entry points outside `src/` ensures the library has the same sources with testing enabled or disabled.
+
+```cmake
+include(CTest)
+include(cmake/CmkModules.cmake)
+
+cmk_module_library(myapp_lib STATIC ROOT src)
+add_executable(myapp app/main.cc)
+target_link_libraries(myapp PRIVATE myapp_lib)
+
+if(BUILD_TESTING)
+  add_executable(myapp_greet_test tests/greet_test.cc)
+  target_link_libraries(myapp_greet_test PRIVATE myapp_lib)
+  add_test(NAME myapp_greet_test COMMAND myapp_greet_test)
+endif()
+```
+
+For an application with its own module units, use `cmk_module_executable(myapp ROOT app)` in place of `add_executable`.
+
+Because `CmkModules.cmake` uses `file(GLOB_RECURSE ... CONFIGURE_DEPENDS)` on explicit subdirectories, adding or removing `.cppm`/`.cc` files triggers an automatic incremental reconfigure through `cmk`'s native glob checker (or Ninja's `VerifyGlobs.cmake` when built with plain CMake without `cmk`). Generated module files and custom conditional sources can still be appended with ordinary `target_sources()`.
+
+### Static module layout checks (`cmk modules check`)
+
+Run `cmk modules check` to catch CMake module file-set and visibility mistakes before compilation or `dyndep` collation:
+
+```sh
+cmk modules check                     # inspect configured targets via CMake File API codemodel-v2
+cmk modules check --strict-names      # also verify module names match directory paths
+cmk modules check src/ --strict-names --module myapp  # check a source directory before configuring
+cmk modules check --json              # machine-readable JSON output
+```
+
+`cmk modules check` flags implementation units placed in `CXX_MODULES` (`.cppm`), BMI-producing units outside `CXX_MODULES` (`.cc`), `PUBLIC` modules importing `PRIVATE` modules within the same target, and duplicate module declarations. `cmk doctor` runs the same read-only check automatically for configured C++ build trees.
+
 ### Checking module discovery
 
 Run `cmk doctor` before configuration to check which compilers and build

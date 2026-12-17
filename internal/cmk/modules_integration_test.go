@@ -1,0 +1,306 @@
+//go:build integration
+
+package cmk
+
+import (
+	"bytes"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"runtime"
+	"strings"
+	"testing"
+)
+
+func requireModuleTools(t *testing.T) {
+	t.Helper()
+	requireTools(t)
+	if _, err := exec.LookPath("clang++"); err != nil {
+		t.Skip("clang++ not on PATH")
+	}
+	out, err := exec.Command("cmake", "--version").Output()
+	if err != nil {
+		t.Skipf("cmake --version failed: %v", err)
+	}
+	firstLine, _, _ := strings.Cut(string(out), "\n")
+	fields := strings.Fields(firstLine)
+	if len(fields) < 3 || compareDotVersions(fields[2], "3.28") < 0 {
+		t.Skipf("CMake 3.28+ required for CXX_MODULES tests (found %q)", firstLine)
+	}
+}
+
+func compareDotVersions(a, b string) int {
+	aBase, _, _ := strings.Cut(a, "-")
+	bBase, _, _ := strings.Cut(b, "-")
+	ap := strings.Split(aBase, ".")
+	bp := strings.Split(bBase, ".")
+	n := max(len(ap), len(bp))
+	for i := 0; i < n; i++ {
+		var ai, bi int
+		if i < len(ap) {
+			for _, ch := range ap[i] {
+				if ch >= '0' && ch <= '9' {
+					ai = ai*10 + int(ch-'0')
+				}
+			}
+		}
+		if i < len(bp) {
+			for _, ch := range bp[i] {
+				if ch >= '0' && ch <= '9' {
+					bi = bi*10 + int(ch-'0')
+				}
+			}
+		}
+		if ai != bi {
+			if ai < bi {
+				return -1
+			}
+			return 1
+		}
+	}
+	return 0
+}
+
+func TestIntegrationNewModulesScaffoldLifecycle(t *testing.T) {
+	requireModuleTools(t)
+	t.Setenv("CC", "clang")
+	t.Setenv("CXX", "clang++")
+
+	parent := t.TempDir()
+	t.Chdir(parent)
+
+	runCMK := func(args ...string) (string, string) {
+		t.Helper()
+		var out, errBuf bytes.Buffer
+		if code := Run(args, &out, &errBuf, "test"); code != 0 {
+			t.Fatalf("cmk %s exited %d\nstdout:\n%s\nstderr:\n%s",
+				strings.Join(args, " "), code, out.String(), errBuf.String())
+		}
+		return out.String(), errBuf.String()
+	}
+
+	runCMK("new", "hello-mod", "--modules", "-y", "--toolchain", "system", "--launcher", "none", "--asan=false")
+	proj := filepath.Join(parent, "hello-mod")
+	t.Chdir(proj)
+
+	// Configure, build, run tests, check modules via codemodel-v2, and run doctor.
+	runCMK("config")
+	runCMK("run", "hello-mod")
+	runCMK("test")
+	runCMK("modules", "check", "--strict-names")
+	docOut, _ := runCMK("doctor")
+	if !strings.Contains(docOut, "module layout:") || !strings.Contains(docOut, "no issues") {
+		t.Fatalf("expected clean module layout note in doctor output:\n%s", docOut)
+	}
+
+	write := func(rel, content string) {
+		t.Helper()
+		p := filepath.Join(proj, rel)
+		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, []byte(content), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	write("src/private/secret.cppm", "module hello_mod:secret;\nint secret_offset() { return 40; }\n")
+	write("src/math.cppm", "export module hello_mod:math;\nexport namespace hello_mod { int answer(); }\n")
+	write("src/math.cc", "module hello_mod;\nimport :secret;\nnamespace hello_mod { int answer() { return secret_offset() + 2; } }\n")
+	write("src/mod.cppm", "export module hello_mod;\nexport import :greet;\nexport import :math;\n")
+	write("tests/greet_test.cc", "import hello_mod;\nint main() { return hello_mod::answer() == 42 ? 0 : 1; }\n")
+	runCMK("test")
+	runCMK("modules", "check", "--strict-names")
+
+	// Both production targets must remain buildable when tests are disabled.
+	runCMK("config", "--", "-DBUILD_TESTING=OFF")
+	write("tests/extra.cc", "#error unregistered test\n")
+	runCMK("build", "hello-mod_lib", "hello-mod")
+	runCMK("build")
+	checkTargets := func(testing bool) {
+		t.Helper()
+		var model codemodelFullReply
+		if err := readReplyObject(filepath.Join(proj, "build/.cmake/api/v1/reply"), "codemodel-v2", &model); err != nil {
+			t.Fatal(err)
+		}
+		targets := map[string]bool{}
+		for _, target := range model.Configurations[0].Targets {
+			targets[target.Name] = true
+		}
+		if !targets["hello-mod_lib"] || !targets["hello-mod"] || targets["hello-mod_greet_test"] != testing {
+			t.Fatalf("unexpected targets with BUILD_TESTING=%t: %v", testing, targets)
+		}
+	}
+	checkTargets(false)
+	runCMK("config", "--", "-DBUILD_TESTING=ON")
+	checkTargets(true)
+	runCMK("test")
+
+	// The library owns its sources even when its primary interface is renamed.
+	if err := os.Rename("src/mod.cppm", "src/hello_mod.cppm"); err != nil {
+		t.Fatal(err)
+	}
+	runCMK("test")
+	checkTargets(true)
+	runCMK("modules", "check", "--strict-names")
+
+	// Removing a partition updates the library's file set on the next build.
+	write("tests/greet_test.cc", strings.ReplaceAll(modulesGreetTestCcTemplate, "{mod}", "hello_mod"))
+	write("src/hello_mod.cppm", "export module hello_mod;\nexport import :greet;\n")
+	for _, path := range []string{"src/math.cppm", "src/math.cc", "src/private/secret.cppm"} {
+		if err := os.Remove(filepath.Join(proj, path)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	runCMK("test")
+	runCMK("modules", "check", "--strict-names")
+}
+
+func TestIntegrationCmkModulesStandaloneAndInstall(t *testing.T) {
+	requireModuleTools(t)
+
+	root := t.TempDir()
+	write := func(rel, content string) {
+		t.Helper()
+		p := filepath.Join(root, rel)
+		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, []byte(content), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	write("cmake/CmkModules.cmake", string(cmkModulesCMake))
+	write("CMakeLists.txt", `cmake_minimum_required(VERSION 3.28...4.5)
+project(multi_target LANGUAGES CXX)
+set(CMAKE_CXX_STANDARD 23)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_CXX_EXTENSIONS OFF)
+
+include(cmake/CmkModules.cmake)
+include(GNUInstallDirs)
+
+cmk_module_library(core STATIC
+  ROOT targets/core
+  ALIAS multi::core
+)
+
+cmk_module_executable(app
+  ROOT targets/app
+)
+target_link_libraries(app PRIVATE multi::core)
+
+install(TARGETS core
+  EXPORT coreTargets
+  ARCHIVE DESTINATION ${CMAKE_INSTALL_LIBDIR}
+  FILE_SET CXX_MODULES DESTINATION ${CMAKE_INSTALL_DATADIR}/core/modules
+)
+install(EXPORT coreTargets
+  FILE coreTargets.cmake
+  CXX_MODULES_DIRECTORY cxx-modules
+  DESTINATION ${CMAKE_INSTALL_LIBDIR}/cmake/core
+)
+`)
+
+	// Dotted submodules + public internal partition + private impl-only partition
+	// + platform-scoped module (non-matching OS files contain #error).
+	write("targets/core/mod.cppm", "export module core;\nimport :internal_pub;\nexport import core.net;\nexport int core_id() { return pub_helper(); }\n")
+	write("targets/core/internal_pub.cppm", "module core:internal_pub;\nint pub_helper() { return 7; }\n")
+	write("targets/core/net/mod.cppm", "export module core.net;\nexport import core.net.http;\n")
+	write("targets/core/net/http.cppm", "export module core.net.http;\nexport int http_status();\n")
+	write("targets/core/net/http.cc", "module core.net.http;\nimport :codec;\nint http_status() { return codec_ok(); }\n")
+	write("targets/core/private/codec.cppm", "module core.net.http:codec;\nint codec_ok() { return 200; }\n")
+	linuxSys := "#error linux file should not compile on this host\nexport module core.sys;\n"
+	macosSys := "#error macos file should not compile on this host\nexport module core.sys;\n"
+	winSys := "#error windows file should not compile on this host\nexport module core.sys;\n"
+	switch runtime.GOOS {
+	case "linux":
+		linuxSys = "export module core.sys;\nexport int sys_code() { return 1; }\n"
+	case "darwin":
+		macosSys = "export module core.sys;\nexport int sys_code() { return 1; }\n"
+	case "windows":
+		winSys = "export module core.sys;\nexport int sys_code() { return 1; }\n"
+	default:
+		t.Skipf("unsupported host OS %s for platform/ filter test", runtime.GOOS)
+	}
+	write("targets/core/platform/linux/sys.cppm", linuxSys)
+	write("targets/core/platform/macos/sys.cppm", macosSys)
+	write("targets/core/platform/windows/sys.cppm", winSys)
+
+	write("targets/app/helper.cppm", "export module app.helper;\nexport int bonus() { return 1; }\n")
+	write("targets/app/main.cc", "import core;\nimport core.sys;\nimport app.helper;\nimport app.detail;\nint detail();\nint main() { return (detail() == 1 && app_detail() == 1 && core_id() == 7 && http_status() == 200 && sys_code() == 1 && bonus() == 1) ? 0 : 1; }\n")
+
+	for _, target := range []string{"core", "app"} {
+		base := "targets/" + target + "/private/platform/"
+		write(base+"inactive/bad.cc", "#error inactive implementation\n")
+		write(base+"inactive/bad.cppm", "#error inactive module\n")
+		active := base + runtime.GOOS + "/"
+		write(active+"helper.cppm", "export module "+target+".detail;\nexport int "+target+"_detail();\n")
+		write(active+"helper.cc", "module "+target+".detail;\nint "+target+"_detail() { return 1; }\n")
+	}
+	write("targets/core/detail.cc", "import core.detail;\nint detail() { return core_detail(); }\n")
+	// Standalone plain CMake build (zero cmk binary involvement).
+	buildDir := filepath.Join(root, "build")
+	installDir := filepath.Join(root, "dist")
+	run := func(name string, args ...string) {
+		t.Helper()
+		cmd := exec.Command(name, args...)
+		cmd.Dir = root
+		out, err := cmd.CombinedOutput()
+		if err != nil {
+			t.Fatalf("%s %s failed: %v\n%s", name, strings.Join(args, " "), err, string(out))
+		}
+	}
+
+	run("cmake", "-S", root, "-B", buildDir, "-G", "Ninja", "-DCMAKE_CXX_COMPILER=clang++")
+	run("cmake", "--build", buildDir)
+	run(filepath.Join(buildDir, "app"))
+	run("cmake", "--install", buildDir, "--prefix", installDir)
+
+	// Verify installed module tree preserves paths relative to BASE_DIRS (targets/core).
+	for _, rel := range []string{
+		"share/core/modules/mod.cppm",
+		"share/core/modules/net/mod.cppm",
+		"share/core/modules/net/http.cppm",
+		"share/core/modules/internal_pub.cppm",
+	} {
+		if _, err := os.Stat(filepath.Join(installDir, rel)); err != nil {
+			t.Errorf("expected installed module file %s: %v", rel, err)
+		}
+	}
+	// Private impl-only module must NOT be installed.
+	if _, err := os.Stat(filepath.Join(installDir, "share/core/modules/private/codec.cppm")); err == nil {
+		t.Errorf("private module should not have been installed")
+	}
+}
+
+func TestIntegrationModuleRootGuard(t *testing.T) {
+	requireModuleTools(t)
+	root := t.TempDir()
+	write := func(name, body string) {
+		t.Helper()
+		if err := os.WriteFile(filepath.Join(root, name), []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write("CmkModules.cmake", string(cmkModulesCMake))
+	write("CMakeLists.txt", `cmake_minimum_required(VERSION 3.28)
+project(guard NONE)
+include(CmkModules.cmake)
+cmk_module_library(foo ROOT "${candidate}")
+`)
+	if err := os.Symlink(root, filepath.Join(root, "alias")); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct{ path, want string }{
+		{".", "CMAKE_SOURCE_DIR"}, {"./", "CMAKE_SOURCE_DIR"},
+		{"alias", "CMAKE_SOURCE_DIR"}, {"build/.", "CMAKE_BINARY_DIR"},
+	} {
+		cmd := exec.Command("cmake", "-G", "Ninja", "-B", "build", "-Dcandidate="+tc.path)
+		cmd.Dir = root
+		if out, err := cmd.CombinedOutput(); err == nil || !strings.Contains(string(out), tc.want) {
+			t.Errorf("ROOT %s: expected rejection for %s, got %v\n%s", tc.path, tc.want, err, out)
+		}
+	}
+}

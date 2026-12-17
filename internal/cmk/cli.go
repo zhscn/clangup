@@ -163,7 +163,7 @@ func newRootCommand(version string, rawArgs ...string) *cobra.Command {
 		newAddCommand(), newDevCommand(), newConfigCommand(), newBuildCommand(rawArgs...),
 		newEnsureConfiguredCommand(),
 		newRunCommand(rawArgs...), newTestCommand(), newInstallCommand(), newTUCommand(), newPrepareCommand(),
-		newFmtCommand(), newLintCommand(), newEnvCommand(),
+		newFmtCommand(), newLintCommand(), newModulesCommand(), newEnvCommand(),
 		newShellCommand(), newCleanCommand(), newDoctorCommand(), newSchemaCommand(), newVersionCommand(version),
 	)
 	return root
@@ -189,6 +189,7 @@ func newNewCommand() *cobra.Command {
 	flags.StringVar(&options.Toolchain, "toolchain", "", "Toolchain selector (or 'system')")
 	flags.StringVar(&options.Launcher, "launcher", "", "Compiler launcher (ccache, sccache, or 'none')")
 	flags.BoolVar(&options.Asan, "asan", true, "Include an Asan build configuration")
+	flags.BoolVar(&options.Modules, "modules", false, "Scaffold a C++23 module library, application, and test")
 	registerInitFlagCompletions(command)
 	return command
 }

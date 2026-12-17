@@ -235,6 +235,11 @@ func doctorModuleTree(c *doctorChecker, dir string) {
 		c.note("  C++ standard library: %s", lib)
 	}
 	doctorModuleScanning(c, dir, cache)
+	doctorImportStd(c, data)
+	doctorModuleLayout(c, dir)
+}
+
+func doctorImportStd(c *doctorChecker, data []byte) {
 	if why := compilerSetting(data, "CMAKE_CXX_COMPILER_IMPORT_STD_ERROR_MESSAGE"); why != "" {
 		c.note("  import std unavailable: %s", why)
 		return
@@ -252,6 +257,38 @@ func doctorModuleTree(c *doctorChecker, dir string) {
 		c.warn("  import std: %s has no std module", path)
 	default:
 		c.note("  import std: found sources for %s (manifest %s)", strings.Join(names, ", "), path)
+	}
+}
+
+func doctorModuleLayout(c *doctorChecker, dir string) {
+	report, err := checkBuildTreeModules(dir, "", moduleCheckOptions{})
+	if err != nil {
+		// Foreign builds may never have requested a codemodel.
+		if idx, indexErr := readReplyIndex(filepath.Join(dir, ".cmake/api/v1/reply")); indexErr == nil {
+			if _, requested := idx.Reply["codemodel-v2"]; requested {
+				c.warn("  module layout: %v (reconfigure the build tree)", err)
+			}
+		}
+		return
+	}
+	if report.ModuleUnits == 0 && len(report.Findings) == 0 {
+		return
+	}
+	if len(report.Findings) == 0 {
+		c.note("  module layout: %d module unit(s) checked across %d target(s); no issues", report.ModuleUnits, report.Targets)
+		return
+	}
+	const maxDoctorFindings = 10
+	for i, f := range report.Findings {
+		if i >= maxDoctorFindings {
+			c.warn("  module layout: ... and %d more (run `cmk modules check` for full output)", len(report.Findings)-maxDoctorFindings)
+			break
+		}
+		loc := f.File
+		if f.Line > 0 {
+			loc = fmt.Sprintf("%s:%d", f.File, f.Line)
+		}
+		c.warn("  module layout: %s: [%s] %s", loc, f.Code, f.Message)
 	}
 }
 
