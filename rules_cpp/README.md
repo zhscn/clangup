@@ -761,11 +761,11 @@ providers and interfaces importing implementation partitions. It skips
 preprocessor directives, so use the actual build to resolve conditional
 imports. Regenerate the manifest after changing sources or configuration.
 
-The rules run locally and assume immutable toolchain paths. Buck2 tracks
+The default local build assumes immutable toolchain paths. Buck2 tracks
 declared sources and optional `cc_toolchain(inputs = ...)` artifacts.
 Changes in place to system packages, tools, or the sysroot can require a
-clean build. These host inputs make the rules unsuitable for shared remote
-caches.
+clean build. Keep host-dependent actions out of shared caches. The remote archive
+test below uses an isolated worker and cache.
 
 Run the unit tests with Python. The integration suite uses the local
 configuration above and runs Buck2 in disposable workspaces. Set `BUCK2` to
@@ -865,6 +865,42 @@ Build the archive subtarget and inspect `buck2 log what-ran` for the
 `cpp_archive` executor and cache status. The local copy step materializes the
 archive. If a tool cannot run on the worker, verify its architecture, loader,
 declared inputs and platform image before enabling shared cache uploads.
+
+Clang normally records the absolute compilation directory in debug
+information. Two checkouts then produce different object digests for the
+same source. With `remote_archive` enabled, Clang records `.` as the
+compilation directory. Run the debugger from the workspace root or configure
+its source search path. Absolute source paths, embedded macros and different
+system headers can still change object bytes. Archive reuse depends on
+the actual object inputs and the execution platform.
+
+### Test remote archiving in a VM
+
+Use a disposable x86-64 Linux guest with GNU ar at `/usr/bin/ar`, a POSIX
+shell and coreutils. Run NativeLink 1.10.2 with its matching
+`nativelink-config/examples/basic_cas.json5` as an unprivileged guest user.
+The example supplies a worker, scheduler, action cache and content store
+for instance `main`. This test trusts the worker image and uses plaintext
+gRPC. Keep the cache private to one image and bind the forwarded port to
+loopback. For QEMU user networking, add this option to the guest command.
+
+```sh
+-nic user,model=virtio-net-pci,restrict=on,hostfwd=tcp:127.0.0.1:55051-:50051
+```
+
+Run the test from the rules_cpp checkout on the host.
+
+```sh
+RULES_CPP_REAPI_PORT=55051 python3 tests/integration.py Project.test_remote_archive
+```
+
+The fixture in `tests/reapi` disables uploads of local action results.
+A generated header supplies a value to a partition that imports `std`.
+The test runs the linked program locally, then checks `buck2 log what-ran`
+for remote archive execution and a cache hit with the same action digest
+from a separate checkout. Editing the header must trigger a fresh remote
+archive and change the program result. Scanning, BMI generation, object
+compilation and linking stay on the client.
 
 ## Reuse verified source downloads
 

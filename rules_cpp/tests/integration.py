@@ -1324,6 +1324,97 @@ cc_toolchain(""",
             if flags:
                 self.assertFalse(any("gen.cc" in a for a in self.actions()))
 
+    @unittest.skipUnless(
+        os.environ.get("RULES_CPP_REAPI_PORT"), "needs isolated NativeLink"
+    )
+    def test_remote_archive(self):
+        port = int(os.environ["RULES_CPP_REAPI_PORT"])
+        address = f"grpc://127.0.0.1:{port}"
+        self.write(
+            "lib/BUCK",
+            """
+            load("@rules_cpp//:defs.bzl", "cpp_module")
+            genrule(name="generate", srcs=["value.in"], out="generated",
+                    cmd='mkdir -p "$OUT" && cp "$SRCS" "$OUT/value.hh"')
+            cpp_module(name="lib", include_dirs=[":generate"], link_style="static",
+                       visibility=["PUBLIC"])
+        """,
+        )
+        self.write("lib/value.in", "#define V 42")
+        self.write("lib/lib.cppm", "export module lib;\nexport import :detail;")
+        self.write(
+            "lib/detail.cppm",
+            """
+            module;
+            #include <value.hh>
+            export module lib:detail;
+            import std;
+            export int answer() { return std::max(V, 0); }
+        """,
+        )
+        self.write(
+            "client/BUCK",
+            """
+            load("@rules_cpp//:defs.bzl", "cpp_binary")
+            cpp_binary(name="app", deps=["//lib:lib"])
+        """,
+        )
+        self.write("client/main.cc", "import lib;\nint main(){return answer();}")
+        self.assert_program("//client:app", 42)
+        self.assertIn("cpp_archive", self.actions())
+
+        shutil.copytree(ROOT / "tests/reapi", self.work / "remote")
+        # Give every run a fresh key, shared only by its two checkouts.
+        self.write(
+            "remote/ar.sh",
+            (self.work / "remote/ar.sh").read_text() + "\n# " + self.work.name,
+        )
+        self.replace(
+            "toolchains/BUCK",
+            "cc_toolchain(",
+            'cc_toolchain(\n    archiver = "root//remote:ar",\n    remote_archive = True,',
+        )
+        self.replace(
+            ".buckconfig",
+            "execution_platforms = prelude//platforms:default",
+            f"""execution_platforms = root//remote:platforms
+
+[buck2_re_client]
+action_cache_address = {address}
+engine_address = {address}
+cas_address = {address}
+tls = false
+instance_name = main""",
+        )
+        with tempfile.TemporaryDirectory(prefix="second-checkout-") as sibling:
+            shutil.copytree(
+                self.work,
+                sibling,
+                dirs_exist_ok=True,
+                ignore=shutil.ignore_patterns("buck-out", ".buckd"),
+            )
+            self.assert_program("//client:app", 42, "--prefer-remote")
+            log = self.buck2("log", "what-ran")
+            digest = re.search(r"\(cpp_archive\)\tre\([^)]*\)\t(\S+)", log)
+            self.assertIsNotNone(digest, log)
+            self.assert_program("//client:app", 42, "--prefer-remote")
+            self.assertNotIn("(cpp_archive)", self.buck2("log", "what-ran"))
+            original = self.work
+            self.work = Path(sibling)
+            try:
+                self.assert_program("//client:app", 42, "--prefer-remote")
+                self.assertIn(
+                    "(cpp_archive)\tcache\t" + digest[1], self.buck2("log", "what-ran")
+                )
+                self.write("lib/value.in", "#define V 43")
+                self.assert_program("//client:app", 43, "--prefer-remote")
+                self.assertIn("(cpp_archive)\tre(", self.buck2("log", "what-ran"))
+            finally:
+                self.work = original
+                subprocess.run(
+                    [self.buck, "kill"], check=False, cwd=sibling, capture_output=True
+                )
+
     def test_archive(self):
         for name, deps, code in [
             ("base", [], "int base(){return 21;}"),
