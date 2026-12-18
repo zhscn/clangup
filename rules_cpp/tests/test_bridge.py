@@ -74,6 +74,15 @@ class FileApi(unittest.TestCase):
                     self.src, self.build, compile_target(), target, self.headers, {}
                 )
 
+    def test_module_compatibility(self):
+        for group, message in [
+            (None, "Missing CMake compile group"),
+            (compile_target("-std=c++20")["compileGroups"][0], "language standard"),
+            (compile_target("-std=c++23 -fno-rtti")["compileGroups"][0], "ABI flags"),
+        ]:
+            with self.assertRaisesRegex(ValueError, message):
+                bridge.module_options(["-std=c++23"], group, "api.cppm")
+
     def test_module_visibility(self):
         public = {"path": "api.cc", "fileSetIndexes": [0, 1]}
         target = {
