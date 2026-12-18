@@ -696,6 +696,49 @@ class Project(unittest.TestCase):
         self.buck2("run", app)
         self.assertFalse(self.actions())
 
+    def test_scan_actions(self):
+        self.replace(
+            "toolchains/BUCK",
+            "cc_toolchain(",
+            """
+cc_args(name = "ordinary", actions = ["cpp_compile_actions"], args = ["-DWITH_CORE", "-Iclient/inc", "-include", "toggle.h"])
+cc_toolchain(""",
+        )
+        self.replace(
+            "toolchains/BUCK", 'args = [":stdlib"', 'args = [":ordinary", ":stdlib"'
+        )
+        self.write(
+            "client/BUCK",
+            'load("@rules_cpp//:defs.bzl", "cpp_binary")\ncpp_binary(name="app")',
+        )
+        self.write("client/inc/toggle.h", "#define ENABLE 1")
+        self.write(
+            "client/core.cppm", "export module core; export constexpr int n = 9;"
+        )
+        self.write(
+            "client/main.cc",
+            """
+            #if defined(WITH_CORE) && ENABLE
+            import core;
+            #else
+            constexpr int n = 3;
+            #endif
+            int main(){return n;}
+        """,
+        )
+        self.write("client/part.cc", "module core:unused;")
+        target = "//client:app"
+        self.assert_program(target, 9)
+        self.assertEqual(self.read(target + "[plan]")["main.cc"]["imports"], ["core"])
+        self.write("client/inc/toggle.h", "#define ENABLE 0")
+        self.assert_program(target, 3)
+        self.assertFalse(self.read(target + "[plan]")["main.cc"]["imports"])
+        self.write(
+            "client/part.cc",
+            "module core:unused;\n#ifdef WITH_CORE\nimport core;\n#endif",
+        )
+        self.buck2("build", target, error="partition imports differ")
+
     def test_custom_toolchain(self):
         # A consumer can use the rules without the example's constraints or aliases.
         (self.work / "PACKAGE").unlink()

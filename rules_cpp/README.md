@@ -350,10 +350,14 @@ action groups for the local Clang build.
 | `c_compile_actions` | C sources in CMake dependencies |
 | `cpp_compile_actions` | Ordinary C++ compilations, including the test runner and object-only partitions |
 | `compile_actions` | Both of the above |
-| `cpp20_module_actions` | P1689 scans of all sources and compilations that emit a BMI, including `std` and `std.compat` |
+| `cpp20_module_actions` | Module discovery and compilations that emit a BMI, including `std` and `std.compat` |
 | `source_compile_actions` | All the above, including scans |
 | `link_actions` | Executable and test links, plus links in the CMake project |
 
+With different C++ action flags Buck2 scans both variants. Ordinary sources
+use the object scan and interfaces use the module scan. A partition can switch
+between these roles based on who imports it, so its imports must agree across
+both scans. The provider identity must also agree. Matching flags need one scan.
 A preprocessor definition can change which modules a file imports. Keep it
 consistent across scanning and compilation by choosing `source_compile_actions`,
 or both C++ groups for C++-only flags. Clang emits the object and BMI together.

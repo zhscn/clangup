@@ -69,7 +69,7 @@ def _usage(actions, spec, manifests, bundle):
             flags.extend([option, tag.tag_inputs(directory)])
     return _Usage(flags = flags + options, link = link, inputs = inputs, tag = tag, modules = modules)
 
-def _scan(actions, spec, manifests, bundle, outputs):
+def _scan(actions, spec, manifests, bundle, outputs, ordinary):
     usage = _usage(actions, spec, manifests, bundle)
     for path, src in spec.sources.items():
         cmd = cmd_args(
@@ -77,6 +77,12 @@ def _scan(actions, spec, manifests, bundle, outputs):
             spec.tc.cxx, spec.tc.module_flags, usage.flags, "-x", "c++", "-c", src, "-o", path + ".o",
         )
         _clang_action(actions, spec, usage, path, "cpp_scan", cmd)
+        if ordinary:
+            cmd = cmd_args(
+                spec.tc.scanner, "-format=p1689", "-o", ordinary[path], "--",
+                spec.tc.cxx, spec.tc.cxxflags, usage.flags, "-x", "c++", "-c", src, "-o", path + ".o",
+            )
+            _clang_action(actions, spec, usage, path, "cpp_scan_object", cmd)
     return [usage]
 
 _scan_actions = dynamic_actions(
@@ -86,10 +92,11 @@ _scan_actions = dynamic_actions(
         "manifests": dynattrs.list(dynattrs.artifact_value()),
         "bundle": dynattrs.value(typing.Any),
         "outputs": dynattrs.dict(str, dynattrs.output()),
+        "ordinary": dynattrs.dict(str, dynattrs.output()),
     },
 )
 
-def _parse(scans, spec, available, owners):
+def _parse(scans, ordinary, spec, available, owners):
     local = {}
     primaries = {spec.owner: True} if spec.owner else {}
     units = {}
@@ -111,6 +118,14 @@ def _parse(scans, spec, available, owners):
             primaries[primary] = True
             local[name] = path
             interface = entry.get("is-interface", True)
+        if ordinary:
+            (obj,) = ordinary[path].read_json()["rules"]
+            if obj.get("provides", []) != rule.get("provides", []):
+                fail("{}: action flags change module identity. Use source_compile_actions".format(path))
+            if name and not interface and obj.get("requires", []) != rule.get("requires", []):
+                fail("{}: partition imports differ between actions. Use source_compile_actions".format(path))
+            if not name:
+                rule = obj
         imports = [r["logical-name"] for r in rule.get("requires", [])]
         for dep in imports:
             needed[dep] = True
@@ -185,7 +200,7 @@ def _link(actions, spec, inputs, output, test):
     cmd.add(inputs, "-o", output)
     actions.run(cmd, category = "cpp_test_link" if test else "cpp_link", local_only = True)
 
-def _graph(actions, spec, scan_info, scans, deps, external, outputs):
+def _graph(actions, spec, scan_info, scans, ordinary, deps, external, outputs):
     usage = scan_info.providers[_Usage]
     modules = dict(spec.tc.stdlib)
     published = {}
@@ -214,7 +229,7 @@ def _graph(actions, spec, scan_info, scans, deps, external, outputs):
         link_flags.update(index.link_flags)
         commands.update(index.commands)
 
-    units, needed, order, primaries = _parse(scans, spec, modules, owners)
+    units, needed, order, primaries = _parse(scans, ordinary, spec, modules, owners)
     exposed = primaries if spec.exported_modules == None else spec.exported_modules
     for name in exposed:
         if name not in primaries:
@@ -266,6 +281,7 @@ _compile_actions = dynamic_actions(
     attrs = {
         "spec": dynattrs.value(typing.Any),
         "scan_info": dynattrs.dynamic_value(),
+        "ordinary": dynattrs.dict(str, dynattrs.artifact_value()),
         "scans": dynattrs.dict(str, dynattrs.artifact_value()),
         "deps": dynattrs.list(dynattrs.dynamic_value()),
         "external": dynattrs.list(dynattrs.dynamic_value()),
@@ -275,16 +291,21 @@ _compile_actions = dynamic_actions(
 
 def compile_units(ctx, spec, bundle, indices, outputs):
     scans = {p: ctx.actions.declare_output(p + ".ddi", has_content_based_path = True) for p in spec.sources}
+    ordinary = {}
+    if spec.tc.module_flags != spec.tc.cxxflags:
+        ordinary = {p: ctx.actions.declare_output(p + ".object.ddi", has_content_based_path = True) for p in spec.sources}
     scan_info = ctx.actions.dynamic_output_new(_scan_actions(
         spec = spec,
         manifests = [bundle.manifest] if bundle else [],
         bundle = bundle,
+        ordinary = {path: f.as_output() for path, f in ordinary.items()},
         outputs = {path: f.as_output() for path, f in scans.items()},
     ))
     return ctx.actions.dynamic_output_new(_compile_actions(
         spec = spec,
         scan_info = scan_info,
         scans = scans,
+        ordinary = ordinary,
         deps = indices,
         external = [bundle.modules] if bundle else [],
         outputs = outputs,
