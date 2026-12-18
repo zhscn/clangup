@@ -60,10 +60,11 @@ def _bind(ctx, children, groups, finish):
     return ctx.actions.anon_targets(tasks).promise.map(ready)
 
 def _emit(ctx, spec, children, project, groups, bundle, indices):
+    impact = ctx.actions.declare_output("impact.json")
     plan = ctx.actions.declare_output("graph.json")
     db = ctx.actions.declare_output("compile_commands.json", has_content_based_path = False)
     out = ctx.actions.declare_output(ctx.label.name if spec.binary else "objects", dir = not spec.binary)
-    outputs = {"plan": plan.as_output(), "default": out.as_output(), "database": db.as_output()}
+    outputs = {"impact": impact.as_output(), "plan": plan.as_output(), "default": out.as_output(), "database": db.as_output()}
     graph = {}
     for child in children:
         graph.update(child[_Library].graph)
@@ -84,6 +85,7 @@ def _emit(ctx, spec, children, project, groups, bundle, indices):
         "sources": spec.sources,
     }, absolute = True)
     sub = {
+        "impact": [DefaultInfo(default_output = impact)],
         "plan": [DefaultInfo(default_output = plan)],
         "module-sources": [DefaultInfo(default_output = sources, other_outputs = [f for node in graph.values() for f in node["sources"].values()])],
         "compilation-database": [DefaultInfo(default_output = db)],

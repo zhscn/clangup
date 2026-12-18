@@ -4,7 +4,7 @@ load("@prelude//utils:graph_utils.bzl", "post_order_traversal")
 load(":cmake.bzl", "CMakeModules", "compile_args", "link_args")
 
 _Usage = provider(fields = ["flags", "link", "inputs", "tag", "modules"])
-_Index = provider(fields = ["primaries", "objects", "commands", "owners", "link_flags"])
+_Index = provider(fields = ["plans", "primaries", "objects", "commands", "owners", "link_flags"])
 
 def _clang_action(actions, spec, usage, path, category, cmd, filter_bmis = False):
     # Macros can change imports, and a value change can leave P1689 identical.
@@ -207,6 +207,7 @@ def _graph(actions, spec, scan_info, scans, ordinary, deps, external, outputs):
     owners = {}
     link = []
     link_flags = {spec.label: spec.link_flags}
+    plans = {}
     commands = {}
     if external:
         cmake = external[0].providers[CMakeModules]
@@ -228,6 +229,7 @@ def _graph(actions, spec, scan_info, scans, ordinary, deps, external, outputs):
         link.extend(index.objects)
         link_flags.update(index.link_flags)
         commands.update(index.commands)
+        plans.update(index.plans)
 
     units, needed, order, primaries = _parse(scans, ordinary, spec, modules, owners)
     exposed = primaries if spec.exported_modules == None else spec.exported_modules
@@ -245,6 +247,13 @@ def _graph(actions, spec, scan_info, scans, ordinary, deps, external, outputs):
         obj, entry, decision = _compile(actions, spec, usage, modules, path, unit, emit)
         objects[path + ".o"] = obj
         commands[spec.label + "/" + path] = entry
+        reason = "no-provider"
+        if unit.interface:
+            reason = "interface"
+        elif unit.name:
+            reason = "imported-partition" if emit else "unused-partition"
+        decision["reason"] = reason
+        decision["indirect"] = [name for name in decision["inputs"] if name not in unit.imports]
         plan[path] = decision
         if outputs:
             actions.run(cmd_args("/bin/cp", obj, outputs["object/" + path]), category = "cpp_object_output", identifier = path, local_only = True)
@@ -267,7 +276,14 @@ def _graph(actions, spec, scan_info, scans, ordinary, deps, external, outputs):
         )
         if outputs:
             actions.run(cmd_args("/bin/cp", archive, outputs["archive"]), category = "cpp_archive_output", local_only = True)
+    plans[spec.label] = plan
     if outputs:
+        importers = {}
+        for label, entries in plans.items():
+            for path, decision in entries.items():
+                for name in decision["imports"]:
+                    importers.setdefault(name, []).append([label, path])
+        actions.write_json(outputs["impact"], {"units": plans, "importers": importers}, pretty = True)
         actions.write_json(outputs["plan"], plan, pretty = True)
         # Serializing artifact paths alone does not build the referenced PCMs.
         # Consume the manifest locally so a fresh checkout is ready for clangd.
@@ -289,6 +305,7 @@ def _graph(actions, spec, scan_info, scans, ordinary, deps, external, outputs):
     owners.update({name: spec.label for name in primaries})
     published.update({name: modules[name] for name in exposed})
     return [_Index(
+        plans = plans,
         primaries = published,
         owners = owners,
         objects = [archive] + link if spec.archive else all_objs,

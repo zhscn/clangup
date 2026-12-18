@@ -587,6 +587,29 @@ buck2 build '//example/app:app[compilation-database]' --show-output
 buck2 run '//example/net:net[test]'
 ```
 
+### Explain a rebuild
+
+Build `//example/app:app[impact]` for the configured native graph. Look up a
+module in `importers` for its direct target and file pairs. The corresponding
+`units` entry records the BMI decision in `reason`, the direct `imports` and
+the additional `indirect` modules Clang must load. These edges describe possible
+impact. An unchanged intermediate BMI can stop propagation.
+
+Capture the build IDs of two invocations of the same target. Inspect the
+actual actions before running another build.
+
+```sh
+buck2 log what-ran --trace-id "$after" --skip-cache-hits
+buck2 log diff action-divergence --trace-id1 "$before" --trace-id2 "$after"
+```
+
+Compare compiler arguments and configuration labels first. A different
+`-fmodule-file` artifact indicates a changed BMI input. Match the first
+changed scan or compile to the source diff and its included headers.
+Divergence reports different outputs for a shared action. A cache miss
+alone cannot identify the changed input. Without both logs, report the
+possible consumers from the graph separately from observed executions.
+
 The plan records each local source's imports and BMI decision. The CMake
 manifest lists request groups, compile usage, visible module names, provider
 settings, imports and ordered link inputs. The compilation database includes

@@ -1089,6 +1089,17 @@ cc_toolchain(""",
             if not flags:
                 expected.append("main.cc")
             self.assert_units(["leaf.cppm"], expected)
+        impact = self.read(app + "[impact]", *opt)
+        self.assertCountEqual(
+            impact["importers"]["leaf"],
+            [["root//mid:mid", "mid.cppm"], ["root//client:app", "both.cc"]],
+        )
+        self.assertEqual(
+            impact["units"]["root//client:app"]["main.cc"]["indirect"], ["leaf"]
+        )
+        self.assertEqual(
+            impact["units"]["root//mid:mid"]["mid.cppm"]["reason"], "interface"
+        )
         entries = self.read(app + "[compilation-database]", *opt)
         main = next(e for e in entries if e["file"].endswith("main.cc"))
         args = [a for a in main["arguments"] if a != "-c"]
