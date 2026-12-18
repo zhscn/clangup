@@ -6,10 +6,11 @@ FeatureInfo = provider(fields = ["feature_name", "args"])
 # The scanner processes every translation unit. Clang emits an object and
 # a BMI together for module providers, so there is no separate codegen step.
 _ACTIONS = {
+    "c_compile_actions": ["c"],
     "cpp_compile_actions": ["cxx"],
-    "compile_actions": ["cxx"],
+    "compile_actions": ["c", "cxx"],
     "cpp20_module_actions": ["module"],
-    "source_compile_actions": ["cxx", "module"],
+    "source_compile_actions": ["c", "cxx", "module"],
     "link_actions": ["link"],
 }
 
@@ -64,8 +65,12 @@ def action_flags(ctx):
         if name in enabled:
             groups.extend(dep[FeatureInfo].args)
 
-    flags = {key: [] for key in ["cxx", "module", "link"]}
+    flags = {key: [] for key in ["c", "cxx", "module", "link", "link_only"]}
     for group in groups:
         for action in group.actions:
             flags[action].extend(group.args)
+        # CMake passes language flags on its own links. Adding -stdlib to
+        # its global linker flags would also send that C++ option to C links.
+        if "link" in group.actions and "c" not in group.actions and "cxx" not in group.actions:
+            flags["link_only"].extend(group.args)
     return struct(**flags)

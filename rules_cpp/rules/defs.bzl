@@ -1,5 +1,6 @@
 """Public entry points for clangup-backed C++ libraries and executables."""
 
+load(":cmake.bzl", "CMakeProject", "resolve_cmake", _cmake = "cmake", _cmake_project = "cmake_project")
 load(":features.bzl", _cc_args = "cc_args", _cc_feature = "cc_feature")
 load(":modules.bzl", "compile_units")
 load(":toolchain.bzl", "ClangInfo", "clang_dep", _cc_toolchain = "cc_toolchain")
@@ -8,10 +9,57 @@ cc_toolchain = _cc_toolchain
 clang_toolchain = _cc_toolchain
 cc_args = _cc_args
 cc_feature = _cc_feature
+cmake = _cmake
+cmake_project = _cmake_project
 
-_Library = provider(fields = ["exported_include_dirs", "index"])
+_Library = provider(fields = ["spec", "children", "project", "groups", "index"])
+_Variant = provider(fields = ["index"])
 
-def _emit(ctx, spec, indices):
+def _specialize(ctx):
+    library = ctx.attrs.library[_Library]
+
+    def resolved(bundle):
+        def finish(indices):
+            index = compile_units(ctx, library.spec, bundle, indices, {})
+            return [DefaultInfo(), _Variant(index = index)]
+
+        return _bind(ctx, library.children, ctx.attrs.groups, finish)
+
+    return resolve_cmake(ctx, library.project, ctx.attrs.groups, resolved)
+
+_variant = rule(
+    impl = _specialize,
+    attrs = {
+        "library": attrs.dep(providers = [_Library]),
+        "groups": attrs.list(attrs.list(attrs.string())),
+    },
+)
+
+def _bind(ctx, children, groups, finish):
+    # A final link can request a larger CMake build than a standalone library.
+    # Bind that library to the selected artifacts once, including in diamonds.
+    indices = {}
+    tasks = []
+    for dep in children:
+        library = dep[_Library]
+        if not library.groups or library.groups == groups:
+            indices[dep.label] = library.index
+        else:
+            tasks.append((_variant, {
+                "library": dep,
+                "groups": groups,
+            }))
+
+    def ready(results):
+        for task, result in zip(tasks, results):
+            indices[task[1]["library"].label] = result[_Variant].index
+        return finish([indices[dep.label] for dep in children])
+
+    if not tasks:
+        return ready([])
+    return ctx.actions.anon_targets(tasks).promise.map(ready)
+
+def _emit(ctx, spec, children, project, groups, bundle, indices):
     plan = ctx.actions.declare_output("graph.json")
     db = ctx.actions.declare_output("compile_commands.json", has_content_based_path = False)
     out = ctx.actions.declare_output(ctx.label.name if spec.binary else "objects", dir = not spec.binary)
@@ -27,18 +75,20 @@ def _emit(ctx, spec, indices):
         "module-sources": [DefaultInfo(default_output = sources, other_outputs = spec.sources.values())],
         "compilation-database": [DefaultInfo(default_output = db)],
     }
+    if bundle:
+        sub["cmake"] = [DefaultInfo(default_output = bundle.manifest)]
     infos = []
     if spec.section_flag:
         test = ctx.actions.declare_output("check", has_content_based_path = True)
         outputs["test"] = test.as_output()
         infos.append(ExternalRunnerTestInfo(type = "custom", command = [cmd_args(test)]))
         sub["test"] = [DefaultInfo(default_output = test), RunInfo(args = cmd_args(test))]
-    index = compile_units(ctx, spec, indices, outputs)
+    index = compile_units(ctx, spec, bundle, indices, outputs)
     infos.append(DefaultInfo(default_output = out, sub_targets = sub))
     if spec.binary:
         infos.append(RunInfo(args = cmd_args(out)))
     else:
-        infos.append(_Library(exported_include_dirs = spec.exported_include_dirs, index = index))
+        infos.append(_Library(spec = spec, children = children, project = project, groups = groups, index = index))
     return infos
 
 def _impl(ctx):
@@ -55,15 +105,40 @@ def _impl(ctx):
         fail("{}: only libraries can publish exported_deps".format(ctx.label))
     if ctx.attrs.exported_modules != None and (ctx.attrs.binary or owner):
         fail("{}: exported_modules applies to cpp_library".format(ctx.label))
-    children = ctx.attrs.deps + ctx.attrs.exported_deps
-    forwarded = {dep.label: True for dep in ctx.attrs.exported_deps}
+    children = []
+    forwarded = {dep.label: True for dep in ctx.attrs.exported_deps if type(dep) != "tuple"}
+    exported_names = [dep[1] for dep in ctx.attrs.exported_deps if type(dep) == "tuple"]
+    projects = {}
+    names = []
+    for dep in ctx.attrs.deps + ctx.attrs.exported_deps:
+        if type(dep) == "tuple":
+            project, name = dep
+            projects[project.label] = project
+            names.append(name)
+        else:
+            children.append(dep)
+            project = dep[_Library].project
+            if project:
+                projects[project.label] = project
+    if len(projects) > 1:
+        fail("{}: use one CMake dependency project per link, got {}".format(ctx.label, projects.keys()))
+    project = projects.values()[0] if projects else None
+    groups = []
     exported = list(ctx.attrs.exported_include_dirs)
     includes = ctx.attrs.include_dirs + exported
     for child in children:
-        dirs = child[_Library].exported_include_dirs
+        child_spec = child[_Library].spec
+        dirs = child_spec.exported_include_dirs
         includes.extend(dirs)
+        names.extend(child_spec.exported_names)
         if child.label in forwarded:
             exported.extend(dirs)
+            exported_names.extend(child_spec.exported_names)
+        for group in child[_Library].groups:
+            if group not in groups:
+                groups.append(group)
+    if names:
+        groups = [names] + [group for group in groups if group != names]
     sources = {s.short_path: s for s in ctx.attrs.srcs}
     if not sources and (ctx.attrs.binary or owner):
         fail("{}: expected non-empty srcs".format(ctx.label))
@@ -76,8 +151,10 @@ def _impl(ctx):
         forward = [child.label in forwarded for child in children],
         exported_modules = ctx.attrs.exported_modules,
         exported_include_dirs = dedupe(exported),
+        exported_names = exported_names,
         root = ctx.label.project_root,
         label = str(ctx.label.raw_target()),
+        names = names,
         section_flag = section_flag,
         runner = ctx.attrs._test_main,
         flags = flags,
@@ -88,7 +165,18 @@ def _impl(ctx):
         link_flags = ctx.attrs.link_flags,
     )
 
-    return _emit(ctx, spec, [dep[_Library].index for dep in children])
+    def resolved(bundle):
+        def finish(indices):
+            return _emit(ctx, spec, children, project, groups, bundle, indices)
+
+        return _bind(ctx, children, groups, finish)
+
+    return resolve_cmake(ctx, project, groups, resolved)
+
+_dep = attrs.one_of(
+    attrs.tuple(attrs.dep(providers = [CMakeProject]), attrs.string()),
+    attrs.dep(providers = [_Library]),
+)
 
 _target = rule(
     impl = _impl,
@@ -97,7 +185,7 @@ _target = rule(
         "headers": attrs.list(attrs.source()),
         "include_dirs": attrs.list(attrs.source(allow_directory = True), default = []),
         "exported_include_dirs": attrs.list(attrs.source(allow_directory = True), default = []),
-        "exported_deps": attrs.list(attrs.dep(providers = [_Library]), default = []),
+        "exported_deps": attrs.list(_dep, default = []),
         "exported_modules": attrs.option(attrs.list(attrs.string()), default = None),
         "inputs": attrs.list(attrs.source(), default = []),
         "module": attrs.string(),
@@ -105,24 +193,30 @@ _target = rule(
         "inline_tests": attrs.bool(default = False),
         "compiler_flags": attrs.list(attrs.string(), default = []),
         "link_flags": attrs.list(attrs.string(), default = []),
-        "deps": attrs.list(attrs.dep(providers = [_Library])),
+        "deps": attrs.list(_dep),
         "_tc": clang_dep(),
         "_test_header": attrs.source(default = "rules_cpp//test:test.h"),
         "_test_main": attrs.source(default = "rules_cpp//test:main.cc"),
     },
 )
 
+def _normalize(dep):
+    if type(dep) == "string" and "::" in dep and "/" not in dep and not dep.startswith(":"):
+        return cmake(dep)
+    return dep
+
 _SOURCES = ["cc", "cpp", "cxx", "c++", "cppm", "ixx", "ccm", "cxxm", "c++m", "mpp", "mxx"]
 _HEADERS = ["h", "hh", "hpp", "hxx", "h++", "inc", "inl", "ipp", "tpp", "tcc"]
 
-def _declare(name, module, deps, srcs, headers, binary = False, **kwargs):
+def _declare(name, module, deps, srcs, headers, binary = False, exported_deps = [], **kwargs):
     _target(
         name = name,
         module = module,
         binary = binary,
         srcs = srcs if srcs != None else glob(["**/*." + ext for ext in _SOURCES]),
         headers = headers if headers != None else glob(["**/*." + ext for ext in _HEADERS]),
-        deps = deps,
+        deps = select_map(deps, lambda items: [_normalize(d) for d in items]),
+        exported_deps = select_map(exported_deps, lambda items: [_normalize(d) for d in items]),
         **kwargs
     )
 
@@ -141,5 +235,5 @@ def cpp_library(name, deps = [], srcs = None, headers = None, exported_deps = []
     )
 
 def cpp_binary(name, deps = [], srcs = None, headers = None, **kwargs):
-    """Link local sources and modules with their libraries."""
+    """Link local sources and modules with native and CMake dependencies."""
     _declare(name, "", deps, srcs, headers, binary = True, inline_tests = False, **kwargs)

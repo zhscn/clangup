@@ -4,9 +4,9 @@ load("@prelude//utils:source_listing.bzl", "SourceListingInfo")
 load(":features.bzl", "ArgsInfo", "FeatureInfo", "action_flags")
 
 ClangInfo = provider(fields = [
-    "cxx", "scanner", "enable_tests", "cxxflags", "module_flags",
-    "ldflags", "stdlib", "inputs", "dep_processor",
-    "experimental_non_cascading",
+    "prefix", "cxx", "scanner", "standard", "cmake_build_type", "enable_tests", "cflags", "cxxflags", "module_flags",
+    "ldflags", "link_only_flags", "stdlib", "inputs", "dep_processor",
+    "experimental_non_cascading", "dep_tools",
 ])
 
 def clang_dep():
@@ -51,14 +51,20 @@ def _toolchain(ctx):
     return [
         DefaultInfo(),
         ClangInfo(
+            prefix = prefix,
             cxx = cxx,
             scanner = prefix + "/bin/clang-scan-deps",
+            dep_tools = processor,
             dep_processor = cmd_args("/usr/bin/python3", "-B", processor.project("depfile.py"), hidden = processor),
+            standard = ctx.attrs.standard,
+            cmake_build_type = ctx.attrs.cmake_build_type,
             enable_tests = ctx.attrs.enable_tests,
             experimental_non_cascading = ctx.attrs.experimental_non_cascading,
+            cflags = options.c + ctx.attrs.compile_flags + ctx.attrs.c_flags,
             cxxflags = standard + options.cxx + extra,
             module_flags = module_flags,
             ldflags = options.link + ctx.attrs.link_flags,
+            link_only_flags = options.link_only + ctx.attrs.link_flags,
             stdlib = _stdlib(ctx, cxx, module_flags),
             inputs = ctx.attrs.inputs,
         ),
@@ -69,12 +75,14 @@ cc_toolchain = rule(
     attrs = {
         "prefix": attrs.string(),
         "standard": attrs.enum(["23", "26"], default = "23"),
+        "cmake_build_type": attrs.string(default = ""),
         "enable_tests": attrs.bool(default = False),
         "experimental_non_cascading": attrs.bool(default = False),
         "args": attrs.list(attrs.dep(providers = [ArgsInfo]), default = []),
         "known_features": attrs.list(attrs.dep(providers = [FeatureInfo]), default = []),
         "enabled_features": attrs.list(attrs.dep(providers = [FeatureInfo]), default = []),
         "compile_flags": attrs.list(attrs.string(), default = []),
+        "c_flags": attrs.list(attrs.string(), default = []),
         "cxx_flags": attrs.list(attrs.string(), default = []),
         "link_flags": attrs.list(attrs.string(), default = []),
         "inputs": attrs.list(attrs.source(), default = []),

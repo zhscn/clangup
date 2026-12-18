@@ -1,7 +1,9 @@
 """Translate P1689 results into per-translation-unit Clang actions."""
 
 load("@prelude//utils:graph_utils.bzl", "post_order_traversal")
+load(":cmake.bzl", "CMakeModules", "compile_args", "link_args")
 
+_Usage = provider(fields = ["flags", "link", "inputs", "tag", "modules"])
 _Index = provider(fields = ["primaries", "objects", "commands", "owners", "link_flags"])
 
 def _clang_action(actions, spec, usage, path, category, cmd, filter_bmis = False):
@@ -27,7 +29,23 @@ def _clang_action(actions, spec, usage, path, category, cmd, filter_bmis = False
         local_only = True,
     )
 
-def _usage(actions, spec):
+def _usage(actions, spec, manifests, bundle):
+    # Resolving the CMake usage requirements before scanning is important for
+    # imports controlled by macros or generated headers.
+    flags = list(spec.flags)
+    options = []
+    link = []
+    modules = []
+    includes = [("-I", directory) for directory in spec.include_dirs]
+    if manifests:
+        data = manifests[0].read_json()
+        if spec.names:
+            group = data["requests"].index(spec.names)
+            dirs, options = compile_args(bundle, data, group)
+            includes.extend(dirs)
+            modules = data["compile"][group]["modules"]
+        link = link_args(bundle, data)
+
     # A newly available file can satisfy __has_include or shadow another header.
     # Track membership independently of the contents filtered by each dep file.
     tag = actions.artifact_tag()
@@ -39,18 +57,37 @@ def _usage(actions, spec):
             use_dep_files_placeholder_for_content_based_paths = True,
         ))
         inputs.append(tag.tag_inputs(cmd_args(spec.headers)))
-    flags = list(spec.flags)
-    if spec.include_dirs:
+    if includes:
         names = actions.declare_output("deps/include-dirs.json", has_content_based_path = True)
         actions.run(
-            cmd_args(spec.tc.dep_processor, "--list", names.as_output(), spec.include_dirs),
+            cmd_args(spec.tc.dep_processor, "--list", names.as_output(), [d for _, d in includes]),
             category = "cpp_header_names",
             local_only = True,
         )
         inputs.append(names)
-        for directory in spec.include_dirs:
-            flags.extend(["-I", tag.tag_inputs(directory)])
-    return struct(flags = flags, inputs = inputs, tag = tag)
+        for option, directory in includes:
+            flags.extend([option, tag.tag_inputs(directory)])
+    return _Usage(flags = flags + options, link = link, inputs = inputs, tag = tag, modules = modules)
+
+def _scan(actions, spec, manifests, bundle, outputs):
+    usage = _usage(actions, spec, manifests, bundle)
+    for path, src in spec.sources.items():
+        cmd = cmd_args(
+            spec.tc.scanner, "-format=p1689", "-o", outputs[path], "--",
+            spec.tc.cxx, spec.tc.module_flags, usage.flags, "-x", "c++", "-c", src, "-o", path + ".o",
+        )
+        _clang_action(actions, spec, usage, path, "cpp_scan", cmd)
+    return [usage]
+
+_scan_actions = dynamic_actions(
+    impl = _scan,
+    attrs = {
+        "spec": dynattrs.value(typing.Any),
+        "manifests": dynattrs.list(dynattrs.artifact_value()),
+        "bundle": dynattrs.value(typing.Any),
+        "outputs": dynattrs.dict(str, dynattrs.output()),
+    },
+)
 
 def _parse(scans, spec, available, owners):
     local = {}
@@ -148,13 +185,22 @@ def _link(actions, spec, inputs, output, test):
     cmd.add(inputs, "-o", output)
     actions.run(cmd, category = "cpp_test_link" if test else "cpp_link", local_only = True)
 
-def _graph(actions, spec, usage, scans, deps, outputs):
+def _graph(actions, spec, scan_info, scans, deps, external, outputs):
+    usage = scan_info.providers[_Usage]
     modules = dict(spec.tc.stdlib)
     published = {}
     owners = {}
     link = []
     link_flags = {spec.label: spec.link_flags}
     commands = {}
+    if external:
+        cmake = external[0].providers[CMakeModules]
+        commands.update(cmake.commands)
+        for name, entry in cmake.entries.items():
+            if ":" not in name:
+                owners[name] = "CMake target " + entry.target
+        for name in usage.modules:
+            modules[name] = cmake.entries[name]
     for dep, forward in zip(deps, spec.forward):
         index = dep.providers[_Index]
         for name, origin in index.owners.items():
@@ -173,9 +219,9 @@ def _graph(actions, spec, usage, scans, deps, outputs):
     for name in exposed:
         if name not in primaries:
             fail("{}: exported_modules must name a local primary interface, got {}".format(spec.label, name))
-    for name, entry in spec.tc.stdlib.items():
+    for name in spec.tc.stdlib.keys() + usage.modules:
         if name in needed:
-            link.extend(entry.objects)
+            link.extend(modules[name].objects)
     objects = {}
     plan = {}
     for path in order:
@@ -186,22 +232,23 @@ def _graph(actions, spec, usage, scans, deps, outputs):
         commands[spec.label + "/" + path] = entry
         plan[path] = decision
     all_objs = dedupe(objects.values() + link)
-    actions.write_json(outputs["plan"], plan, pretty = True)
-    # Serializing artifact paths alone does not build the referenced PCMs.
-    # Consume the manifest locally so a fresh checkout is ready for clangd.
-    entries = actions.write_json("entries.json", commands.values(), absolute = True, pretty = True, with_inputs = True)
-    actions.run(
-        cmd_args("/bin/cp", entries, outputs["database"]),
-        category = "cpp_compilation_database",
-        local_only = True,
-    )
-    link_inputs = all_objs + link_flags.values()
-    if spec.binary:
-        _link(actions, spec, link_inputs, outputs["default"], False)
-    else:
-        actions.symlinked_dir(outputs["default"], objects)
-    if "test" in outputs:
-        _link(actions, spec, link_inputs, outputs["test"], True)
+    if outputs:
+        actions.write_json(outputs["plan"], plan, pretty = True)
+        # Serializing artifact paths alone does not build the referenced PCMs.
+        # Consume the manifest locally so a fresh checkout is ready for clangd.
+        entries = actions.write_json("entries.json", commands.values(), absolute = True, pretty = True, with_inputs = True)
+        actions.run(
+            cmd_args("/bin/cp", entries, outputs["database"]),
+            category = "cpp_compilation_database",
+            local_only = True,
+        )
+        link_inputs = all_objs + usage.link + link_flags.values()
+        if spec.binary:
+            _link(actions, spec, link_inputs, outputs["default"], False)
+        else:
+            actions.symlinked_dir(outputs["default"], objects)
+        if "test" in outputs:
+            _link(actions, spec, link_inputs, outputs["test"], True)
     if spec.binary:
         return []
     owners.update({name: spec.label for name in primaries})
@@ -218,28 +265,27 @@ _compile_actions = dynamic_actions(
     impl = _graph,
     attrs = {
         "spec": dynattrs.value(typing.Any),
-        "usage": dynattrs.value(typing.Any),
+        "scan_info": dynattrs.dynamic_value(),
         "scans": dynattrs.dict(str, dynattrs.artifact_value()),
         "deps": dynattrs.list(dynattrs.dynamic_value()),
+        "external": dynattrs.list(dynattrs.dynamic_value()),
         "outputs": dynattrs.dict(str, dynattrs.output()),
     },
 )
 
-def compile_units(ctx, spec, indices, outputs):
-    usage = _usage(ctx.actions, spec)
-    scans = {}
-    for path, src in spec.sources.items():
-        scan = ctx.actions.declare_output(path + ".ddi", has_content_based_path = True)
-        cmd = cmd_args(
-            spec.tc.scanner, "-format=p1689", "-o", scan.as_output(), "--",
-            spec.tc.cxx, spec.tc.module_flags, usage.flags, "-x", "c++", "-c", src, "-o", path + ".o",
-        )
-        _clang_action(ctx.actions, spec, usage, path, "cpp_scan", cmd)
-        scans[path] = scan
+def compile_units(ctx, spec, bundle, indices, outputs):
+    scans = {p: ctx.actions.declare_output(p + ".ddi", has_content_based_path = True) for p in spec.sources}
+    scan_info = ctx.actions.dynamic_output_new(_scan_actions(
+        spec = spec,
+        manifests = [bundle.manifest] if bundle else [],
+        bundle = bundle,
+        outputs = {path: f.as_output() for path, f in scans.items()},
+    ))
     return ctx.actions.dynamic_output_new(_compile_actions(
         spec = spec,
-        usage = usage,
+        scan_info = scan_info,
         scans = scans,
         deps = indices,
+        external = [bundle.modules] if bundle else [],
         outputs = outputs,
     ))

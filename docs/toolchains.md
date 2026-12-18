@@ -8,7 +8,7 @@ Suppose a library exposes a C++23 API that takes a `std::string`. CMake can prop
 
 `clangup` bakes that choice into the compiler driver and its accompanying `toolchain.cmake`. On Linux, the `libcxx` channel uses the bundled static libc++ and LLD by default, so CMake targets, `FetchContent` subbuilds, and plain Autotools/Make scripts that only read `CC`/`CXX` all agree on the same ABI.
 
-When a build system controls every compiler invocation, it can select the runtime for each build. The [Buck2 example](../rules_cpp/README.md#runtime-selection) uses the `default` channel and passes the selection to the module scanner, compiler and linker. This lets one Clang installation build both libc++ and libstdc++ variants.
+When a build system controls every compiler invocation, it can select the runtime for each build. The [Buck2 example](../rules_cpp/README.md#runtime-selection) uses the `default` channel and passes the selection to the module scanner, compiler, linker and CMake dependencies. This lets one Clang installation build both libc++ and libstdc++ variants.
 
 ## Choosing a channel
 

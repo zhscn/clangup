@@ -2,7 +2,7 @@ load("@rules_cpp//:defs.bzl", "cpp_module")
 
 cpp_module(
     name = "net",
-    link_flags = ["-lz"],
+    deps = ["ZLIB::ZLIB"],
     inline_tests = True,
     visibility = ["PUBLIC"],
 )

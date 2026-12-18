@@ -73,7 +73,7 @@ class Project(unittest.TestCase):
 
     def actions(self):
         log = self.buck2("log", "what-ran")
-        return re.findall(r"\((cpp_.*?)\)\tlocal\t", log)
+        return re.findall(r"\(((?:cpp_|cmake_).*?)\)\tlocal\t", log)
 
     def commands(self):
         for line in self.buck2("log", "what-ran").splitlines():
@@ -275,6 +275,210 @@ class Project(unittest.TestCase):
         self.write("use/local.cc", "module local:orphan;")
         self.buck2("build", target, error="missing primary interface for local")
 
+    def test_cmake_modules(self):
+        self.install_upstream()
+        self.write(
+            "client/BUCK",
+            """
+            load("@rules_cpp//:defs.bzl", "cpp_binary")
+            cpp_binary(name = "app", deps = ["Example::Bundle"])
+            """,
+        )
+        self.write(
+            "client/main.cc",
+            """
+            #if !defined(NUMBERS_API) || defined(PROVIDER_ONLY) || defined(DETAIL_ONLY)
+            #error Wrong CMake usage requirements
+            #endif
+            import vendor.numbers;
+            int main() { return answer(); }
+            """,
+        )
+        target = "//client:app"
+        self.assert_program(target, 42)
+        actions = self.actions()
+        self.assertCountEqual(
+            [a for a in actions if a.startswith("cpp_external_bmi ")],
+            [
+                "cpp_external_bmi vendor.numbers",
+                "cpp_external_bmi vendor.numbers:part",
+                "cpp_external_bmi vendor.detail",
+            ],
+        )
+        self.assert_program(target, 42)
+        self.assertFalse(self.actions())
+        modules = "example/vendor/upstream/modules"
+        self.replace(f"{modules}/impl.cc", "return 16", "return 15")
+        self.assert_program(target, 41)
+        self.assertCountEqual(self.actions(), ["cmake_deps", "cpp_link"])
+        self.replace(f"{modules}/value.h.in", "@CMAKE_CXX_STANDARD@", "24")
+        self.assert_program(target, 42)
+        self.assertIn("cpp_external_bmi vendor.numbers:part", self.actions())
+        self.replace(f"{modules}/local.inc", "LOCAL 1", "LOCAL 2")
+        self.assert_program(target, 43)
+        usage = self.read(target + "[cmake]")
+        self.assertEqual(usage["compile"][0]["modules"], ["vendor.numbers"])
+        self.assertNotIn("vendor.hidden", usage["modules"])
+        self.assertNotIn(str(self.work), json.dumps(usage))
+        plan = self.read(target + "[plan]")["main.cc"]
+        self.assertCountEqual(plan["inputs"], usage["modules"])
+        db = self.read(target + "[compilation-database]")
+        self.assertCountEqual(
+            [Path(e["file"]).name for e in db],
+            ["api.cc", "part.cppm", "detail.cppm", "main.cc"],
+        )
+        for entry in db:
+            self.assertTrue(Path(entry["file"]).is_file())
+            self.assertEqual(Path(entry["directory"]), self.work)
+        self.write("client/main.cc", "import vendor.detail;\nint main(){}")
+        self.buck2(
+            "build",
+            target,
+            error="vendor.detail is provided by CMake target detail but not visible",
+        )
+        self.write("client/main.cc", "import vendor.hidden;\nint main(){}")
+        self.buck2("build", target, error="missing direct dependency for vendor.hidden")
+        self.write("client/main.cc", "export module vendor.numbers;")
+        self.buck2("build", target, error="duplicate provider of vendor.numbers")
+
+    def test_cmake_generated_module(self):
+        self.write(
+            "example/vendor/CMakeLists.txt",
+            """
+            cmake_minimum_required(VERSION 4.5)
+            project(dependencies LANGUAGES CXX)
+            configure_file(generated.in "generated/api.cppm" @ONLY)
+            add_library(generated STATIC)
+            target_sources(generated PUBLIC FILE_SET CXX_MODULES
+              BASE_DIRS "${CMAKE_CURRENT_BINARY_DIR}/generated"
+              FILES "${CMAKE_CURRENT_BINARY_DIR}/generated/api.cppm")
+            target_include_directories(generated INTERFACE empty)
+            add_library(Example::Generated ALIAS generated)
+            """,
+        )
+        self.write("example/vendor/empty/.gitkeep", "")
+        self.write(
+            "example/vendor/generated.in",
+            """
+            export module external.generated;
+            import std;
+            export inline auto value() {
+              return std::array{ @CMAKE_CXX_STANDARD@, 2 };
+            }
+            """,
+        )
+        self.write(
+            "client/BUCK",
+            """
+            load("@rules_cpp//:defs.bzl", "cpp_binary")
+            cpp_binary(name = "app", deps = ["Example::Generated"])
+            """,
+        )
+        self.write(
+            "client/main.cc",
+            """
+            import external.generated;
+            int main() { return value()[0]; }
+            """,
+        )
+        target = "//client:app"
+        self.assert_program(target, 23)
+        plan = self.read(target + "[plan]")["main.cc"]
+        self.assertCountEqual(plan["inputs"], ["std", "external.generated"])
+        self.write(
+            "client/main.cc",
+            """
+            import std;
+            import external.generated;
+            int main() { return std::get<1>(value()); }
+            """,
+        )
+        self.assert_program(target, 2)
+        self.assertNotIn("cmake_deps", self.actions())
+
+    def test_cmake_module_forwarding(self):
+        self.install_upstream()
+        for name in ["left", "right"]:
+            self.write(
+                f"{name}/BUCK",
+                f"""
+                load("@rules_cpp//:defs.bzl", "cpp_module")
+                cpp_module(name = "{name}", deps = ["Example::Bundle"], visibility = ["PUBLIC"])
+                """,
+            )
+            self.write(
+                f"{name}/api.cppm",
+                f"""
+                export module {name};
+                import vendor.numbers;
+                export inline int {name}_answer() {{ return answer(); }}
+                """,
+            )
+        self.replace(
+            "example/app/BUCK",
+            f'"{NET}"',
+            '"//left:left", "//right:right", "ZLIB::ZLIB"',
+        )
+        self.write(
+            "example/app/main.cc",
+            """
+            #ifdef NUMBERS_API
+            #error Private dependency leaked into the consumer
+            #endif
+            import left;
+            import right;
+            int main() { return left_answer() + right_answer(); }
+            """,
+        )
+        self.assert_program(APP, 84)
+        actions = self.actions()
+        self.assertEqual(actions.count("cmake_deps"), 1, actions)
+        self.assertEqual(actions.count("cpp_external_bmi vendor.numbers"), 1, actions)
+        self.write("example/app/main.cc", "import vendor.numbers;\nint main(){}")
+        self.buck2("build", APP, error="but not visible")
+        self.replace("left/BUCK", "deps =", "exported_deps =")
+        self.write(
+            "example/app/main.cc",
+            """
+            #ifndef NUMBERS_API
+            #error Missing usage from the exported dependency
+            #endif
+            import vendor.numbers;
+            import right;
+            int main() { return answer() + right_answer(); }
+            """,
+        )
+        self.assert_program(APP, 84)
+        self.assert_program(APP, 84, *RELEASE)
+
+    def test_cmake_generated_headers(self):
+        self.install_upstream()
+        self.write(
+            "client/BUCK",
+            """
+            load("@rules_cpp//:defs.bzl", "cmake", "cpp_binary")
+            cpp_binary(name = "app", deps = [cmake("features")])
+            """,
+        )
+        self.write("client/main.cc", "import m;\nint main() { return value(); }")
+        self.write("client/m.cppm", "export module m;\nexport int value();")
+        self.write(
+            "client/value.cc",
+            """
+            module;
+            #include <config.h>
+            module m;
+            int value() { return API_STANDARD; }
+            """,
+        )
+        target = "//client:app"
+        self.assert_program(target, 23)
+        self.replace(
+            "example/vendor/upstream/config.h.in", "@CMAKE_CXX_STANDARD@", "26"
+        )
+        self.assert_program(target, 26)
+        self.assert_units(["value.cc"], ["value.cc"])
+
     def test_example(self):
         entries = self.read(APP + "[compilation-database]")
         self.assertEqual(len(entries), 4)
@@ -293,6 +497,7 @@ class Project(unittest.TestCase):
         self.replace("example/net/checksum.cc", "== 0xcbf43926UL", "== 0")
         self.buck2("test", NET, error="check failed")
         changed = self.actions()
+        self.assertNotIn("cmake_deps", changed)
         self.assertEqual(
             [x for x in changed if x.startswith("cpp_compile ")],
             ["cpp_compile root//example/net:net checksum.cc"],
@@ -373,6 +578,68 @@ class Project(unittest.TestCase):
                             any("_LIBCPP_HARDENING_MODE" in arg for arg in args),
                             stdlib == "libc++",
                         )
+
+    def test_cmake_runtime(self):
+        self.write(
+            "example/vendor/CMakeLists.txt",
+            """
+            cmake_minimum_required(VERSION 4.5)
+            project(runtime LANGUAGES C CXX)
+            if(CMAKE_C_FLAGS MATCHES "-stdlib=" OR CMAKE_EXE_LINKER_FLAGS MATCHES "-stdlib=")
+              message(FATAL_ERROR "C++ standard library flag leaked into C links")
+            endif()
+            if(CMAKE_CXX_FLAGS MATCHES "-stdlib=libc[+][+]")
+              set(linker lld)
+              set(rtlib compiler-rt)
+            elseif(CMAKE_CXX_FLAGS MATCHES "-stdlib=libstdc[+][+]")
+              set(linker ld)
+              set(rtlib libgcc)
+            else()
+              message(FATAL_ERROR "Missing explicit C++ runtime")
+            endif()
+            foreach(kind IN ITEMS EXE SHARED MODULE)
+              separate_arguments(flags UNIX_COMMAND "${CMAKE_${kind}_LINKER_FLAGS}")
+              foreach(flag IN ITEMS "-fuse-ld=${linker}" "--rtlib=${rtlib}" "--unwindlib=libgcc")
+                if(NOT flag IN_LIST flags)
+                  message(FATAL_ERROR "Missing ${flag} in ${kind} link flags")
+                endif()
+              endforeach()
+            endforeach()
+            add_library(runtime STATIC runtime.cc)
+            """,
+        )
+        self.write(
+            "example/vendor/runtime.cc",
+            """
+            #include <stdexcept>
+            #include <string>
+            void raise(std::string message) { throw std::runtime_error(message); }
+            """,
+        )
+        self.write(
+            "client/BUCK",
+            """
+            load("@rules_cpp//:defs.bzl", "cmake", "cpp_binary")
+            cpp_binary(name = "app", deps = [cmake("runtime")])
+            """,
+        )
+        self.write(
+            "client/main.cc",
+            """
+            #include <stdexcept>
+            #include <string>
+            void raise(std::string);
+            int main() {
+              try { raise("from CMake"); }
+              catch (const std::runtime_error& e) {
+                return std::string(e.what()) != "from CMake";
+              }
+              return 1;
+            }
+            """,
+        )
+        for runtime in ("llvm_runtime", "system_runtime"):
+            self.buck2("run", "//client:app", "-m", runtime)
 
     def test_modifiers(self):
         self.write(
@@ -455,10 +722,22 @@ class Project(unittest.TestCase):
             """,
         )
         self.write(
+            "example/vendor/CMakeLists.txt",
+            """
+            cmake_minimum_required(VERSION 4.5)
+            project(deps LANGUAGES CXX)
+            if(CMAKE_BUILD_TYPE)
+              message(FATAL_ERROR "Unexpected build type ${CMAKE_BUILD_TYPE}")
+            endif()
+            add_library(value STATIC value.cc)
+            """,
+        )
+        self.write("example/vendor/value.cc", "int value() { return APP_VALUE; }")
+        self.write(
             "client/BUCK",
             """
-            load("@rules_cpp//:defs.bzl", "cpp_binary")
-            cpp_binary(name = "app")
+            load("@rules_cpp//:defs.bzl", "cmake", "cpp_binary")
+            cpp_binary(name = "app", deps = [cmake("value")])
             """,
         )
         self.write(
@@ -475,7 +754,8 @@ class Project(unittest.TestCase):
             #if defined(_LIBCPP_HARDENING_MODE) || defined(CPP_TEST) || defined(NDEBUG) || defined(UNWANTED)
             #error Unexpected project settings
             #endif
-            int main() { return APP_VALUE != 42 || module_value != 17; }
+            int value();
+            int main() { return value() != APP_VALUE || module_value != 17; }
             """,
         )
         self.buck2("run", "//client:app")
@@ -717,7 +997,46 @@ class Project(unittest.TestCase):
         self.write("core/extra.cc", "export module core:part;\nimport core;")
         self.buck2("build", plan, error="cycle detected")
 
+    def test_select(self):
+        self.write(
+            "solo/BUCK",
+            """
+            load("@rules_cpp//:defs.bzl", "cmake", "cpp_binary")
+            cpp_binary(name = "solo", deps = select({
+                "root//platforms:compilation_mode[opt]": ["Missing::Target"],
+                "DEFAULT": [],
+            }))
+            cpp_binary(name = "header", deps = [cmake("features")])
+        """,
+        )
+        self.write("solo/main.cc", "int main() { return 0; }")
+        self.buck2("run", "//solo:solo")
+        self.assertNotIn("cmake_deps", self.actions())
+        self.buck2(
+            "build",
+            "//solo:solo",
+            *RELEASE,
+            error="No such root-visible CMake target: Missing::Target",
+        )
+        self.install_upstream()
+        header = self.read("//solo:header[cmake]")
+        self.assertEqual(header["requests"], [["features"]])
+        self.assertFalse(any("archive" in item for item in header["link"]))
+
+    def install_upstream(self):
+        dest = self.work / "example/vendor"
+        shutil.copytree(ROOT / "tests/upstream", dest / "upstream")
+        with (dest / "CMakeLists.txt").open("a") as file:
+            file.write(
+                textwrap.dedent("""
+                include(FetchContent)
+                FetchContent_Declare(example SOURCE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/upstream")
+                FetchContent_MakeAvailable(example)
+            """)
+            )
+
     def test_diamond(self):
+        self.install_upstream()
         for name in ("left", "right"):
             self.write(
                 f"{name}/BUCK",
@@ -725,7 +1044,7 @@ class Project(unittest.TestCase):
                 load("@rules_cpp//:defs.bzl", "cpp_module")
                 cpp_module(
                     name = "{name}",
-                    deps = ["{NET}"],
+                    deps = ["Example::Probe", "{NET}"],
                     visibility = ["PUBLIC"],
                 )
             """,
@@ -733,21 +1052,29 @@ class Project(unittest.TestCase):
             self.write(
                 f"{name}/api.cppm",
                 f"""
+                module;
+                #include <probe.h>
+                #if defined(CODEC_INTERNAL) || defined(LIBRARY_ONLY)
+                #error Leaked a private compile definition
+                #endif
                 export module {name};
                 import net;
                 export bool {name}_ok() {{
-                  return checksum("123456789") == 0xcbf43926UL;
+                  return library_build() == current() && checksum("123456789") == 0xcbf43926UL;
                 }}
             """,
             )
         self.replace(
             "example/app/BUCK",
             f'"{NET}"',
-            '"//left:left", "//right:right"',
+            '"//left:left", "//right:right", "ZLIB::ZLIB"',
         )
         self.write(
             "example/app/main.cc",
             """
+            #ifdef API_DEBUG
+            #error The dependency of a module leaked into its consumer
+            #endif
             import left;
             import right;
             int main() { return !left_ok() || !right_ok(); }
@@ -761,13 +1088,32 @@ class Project(unittest.TestCase):
         ):
             self.buck2("run", APP, *flags)
             actions = self.actions()
+            self.assertEqual(actions.count("cmake_deps"), 1, actions)
             self.assertEqual(
                 actions.count("cpp_compile root//example/net:net checksum.cc"),
                 1,
                 actions,
             )
+            usage = self.read(APP + "[cmake]", *flags)
+            self.assertEqual(usage["requests"], [["ZLIB::ZLIB"], ["Example::Probe"]])
+            zlib, probe = usage["compile"]
+            self.assertFalse(zlib["defines"])
+            self.assertTrue(any(i["system"] for i in probe["includes"]))
+            archives = [
+                Path(x["archive"]).name for x in usage["link"] if "archive" in x
+            ]
+            self.assertLess(archives.index("libprobe.a"), archives.index("libcodec.a"))
         self.buck2("run", APP)
         self.assertFalse(self.actions())
+        self.replace("example/vendor/upstream/codec.cc", "return 42", "return 41")
+        binary = self.output(APP)
+        self.assertEqual(subprocess.run([binary], check=False).returncode, 1)
+        changed = self.actions()
+        self.assertIn("cmake_deps", changed)
+        self.assertIn("cpp_link", changed)
+        self.assertFalse(
+            any(x.startswith(("cpp_scan", "cpp_compile")) for x in changed), changed
+        )
 
 
 if __name__ == "__main__":
