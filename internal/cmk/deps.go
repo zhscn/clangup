@@ -5,9 +5,9 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
-
+	"io"
 	"maps"
-
+	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -16,8 +16,6 @@ import (
 	"sort"
 	"strings"
 	"time"
-
-	"github.com/zhscn/clangup/internal/sourcecache"
 )
 
 // storeDir is the shared, content-addressed dep store. Entries are
@@ -114,7 +112,22 @@ func (p *Project) depPrefix(name string) (string, error) {
 
 // cacheDir is cmk's shared cache root. Unlike the store this may live
 // in XDG cache: entries are re-downloadable and hash-verified.
-func cacheDir() string { return sourcecache.Root() }
+func cacheDir() string {
+	if d := os.Getenv("CMK_CACHE_DIR"); d != "" {
+		if abs, err := filepath.Abs(d); err == nil {
+			return abs
+		}
+		return d
+	}
+	if d := os.Getenv("XDG_CACHE_HOME"); d != "" {
+		return filepath.Join(d, "cmk")
+	}
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return ".cmk-cache"
+	}
+	return filepath.Join(home, ".cache", "cmk")
+}
 
 // downloadsDir caches tarballs by sha256 under cacheDir.
 func downloadsDir() string {
@@ -420,8 +433,48 @@ func fetchTarball(url, sha string) (string, error) {
 // mismatch is an error; an empty want means "whatever it hashes to"
 // (`cmk add` computing the sha256 of a new source). An already-present
 // file with the wanted digest is reused without a request.
-func download(url, want string) (string, string, error) {
-	return sourcecache.Download(url, want, false)
+func download(url, want string) (path, sha string, err error) {
+	dir := downloadsDir()
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return "", "", err
+	}
+	if want != "" {
+		if dest := filepath.Join(dir, want); fileExists(dest) {
+			return dest, want, nil
+		}
+	}
+	fmt.Fprintf(os.Stderr, "cmk: downloading %s\n", url)
+	client := &http.Client{Timeout: 30 * time.Minute}
+	resp, err := client.Get(url)
+	if err != nil {
+		return "", "", err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return "", "", fmt.Errorf("GET %s: %s", url, resp.Status)
+	}
+	tmp, err := os.CreateTemp(dir, ".partial-*")
+	if err != nil {
+		return "", "", err
+	}
+	defer os.Remove(tmp.Name())
+	digest := sha256.New()
+	if _, err := io.Copy(io.MultiWriter(tmp, digest), resp.Body); err != nil {
+		tmp.Close()
+		return "", "", err
+	}
+	if err := tmp.Close(); err != nil {
+		return "", "", err
+	}
+	sha = hex.EncodeToString(digest.Sum(nil))
+	if want != "" && sha != want {
+		return "", "", fmt.Errorf("sha256 mismatch for %s\n  expected %s\n  got      %s", url, want, sha)
+	}
+	dest := filepath.Join(dir, sha)
+	if fileExists(dest) {
+		return dest, sha, nil // raced with another cmk, or already had it
+	}
+	return dest, sha, os.Rename(tmp.Name(), dest)
 }
 
 // prepareSrc materializes the dep source under <entry>/src, applies the
@@ -468,7 +521,7 @@ func prepareSrc(entry, root, name string, d *DepCfg, ld *LockDep, patches []stri
 			return "", fmt.Errorf("extracting %s: %w", tarball, err)
 		}
 	} else {
-		if err := sourcecache.Checkout(srcDir, d.Source.Git, d.Source.Ref, ld.Commit, false); err != nil {
+		if err := gitCheckout(srcDir, d.Source.Git, d.Source.Ref, ld.Commit); err != nil {
 			return "", err
 		}
 	}
@@ -505,6 +558,39 @@ func recipeBaseEnv() []string {
 		}
 	}
 	return env
+}
+
+// gitCheckout produces a shallow checkout of exactly commit. It first
+// tries fetching the commit directly (works on GitHub), falling back to
+// a shallow branch/tag clone verified against the pinned commit.
+func gitCheckout(dir, url, ref, commit string) error {
+	fmt.Fprintf(os.Stderr, "cmk: cloning %s@%s (%s)\n", url, ref, commit[:12])
+	run := func(args ...string) error {
+		cmd := exec.Command("git", args...)
+		cmd.Stderr = os.Stderr
+		return cmd.Run()
+	}
+	if run("init", "-q", dir) == nil &&
+		run("-C", dir, "fetch", "-q", "--depth", "1", url, commit) == nil &&
+		run("-C", dir, "checkout", "-q", "--detach", "FETCH_HEAD") == nil {
+		return nil
+	}
+	// fallback: shallow clone of the ref, then verify
+	if err := os.RemoveAll(dir); err != nil {
+		return err
+	}
+	if err := run("clone", "-q", "--depth", "1", "--branch", ref, url, dir); err != nil {
+		return fmt.Errorf("git clone %s@%s failed", url, ref)
+	}
+	out, err := exec.Command("git", "-C", dir, "rev-parse", "HEAD").Output()
+	if err != nil {
+		return err
+	}
+	if head := strings.TrimSpace(string(out)); head != commit {
+		return fmt.Errorf("%s@%s now resolves to %s but cmk.lock pins %s; run `cmk update <dep>` to accept",
+			url, ref, head[:12], commit[:12])
+	}
+	return nil
 }
 
 // recipeEnv is the environment a dep recipe runs in, shared by pinned

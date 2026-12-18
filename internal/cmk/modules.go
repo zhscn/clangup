@@ -12,8 +12,7 @@ import (
 	"strings"
 
 	"github.com/spf13/cobra"
-
-	"github.com/zhscn/clangup/internal/cxxmodules"
+	"github.com/zhscn/cxxmodules"
 )
 
 //go:embed cmake/CmkModules.cmake
