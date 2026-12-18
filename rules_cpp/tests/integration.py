@@ -823,6 +823,65 @@ cc_toolchain(""",
         )
         self.buck2("build", "//client:app", error="must be in known_features")
 
+    def test_public_requirements(self):
+        self.write(
+            "api/BUCK",
+            """
+            load("@rules_cpp//:defs.bzl", "cpp_library")
+            cpp_library(name="api", exported_include_dirs=["inc"], exported_defines=["ENABLE=1"],
+                defines=["PRIVATE"], exported_preprocessor_flags=["-D", "FEATURE"], visibility=["PUBLIC"])
+        """,
+        )
+        self.write(
+            "api/inc/feature.h",
+            """
+            #if ENABLE && defined(FEATURE)
+            #define LOAD 1
+            #endif
+        """,
+        )
+        for name in ("left", "right"):
+            self.write(
+                f"{name}/BUCK",
+                f"""
+                load("@rules_cpp//:defs.bzl", "cpp_library")
+                cpp_library(name="{name}", exported_deps=["//api:api"], visibility=["PUBLIC"])
+            """,
+            )
+        self.write(
+            "client/BUCK",
+            """
+            load("@rules_cpp//:defs.bzl", "cpp_binary")
+            cpp_binary(name="app", deps=["//left:left", "//right:right"])
+        """,
+        )
+        self.write(
+            "client/core.cppm", "export module core; export constexpr int value = 23;"
+        )
+        self.write(
+            "client/main.cc",
+            """
+            #include <feature.h>
+            #ifdef PRIVATE
+            #error leaked
+            #endif
+            #if LOAD
+            import core;
+            #endif
+            int main(){return value;}
+        """,
+        )
+        self.assert_program("//client:app", 23)
+        for entry in self.read("//client:app[compilation-database]"):
+            self.assertEqual(entry["arguments"].count("FEATURE"), 1)
+            self.assertEqual(entry["arguments"].count("-DENABLE=1"), 1)
+        self.replace(
+            "right/BUCK",
+            "exported_deps=",
+            'exported_defines=["ENABLE=0"], exported_deps=',
+        )
+        self.buck2("build", "//client:app", error="conflicting definitions")
+
     def test_exports(self):
         self.write(
             "base/BUCK",

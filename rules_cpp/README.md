@@ -150,6 +150,20 @@ It needs its own dependency to import a module from `storage`.
   the dependency in `deps`. Only move it to `exported_deps` if consumers
   should also be able to import its modules by name or use its headers.
 
+### Compile requirements
+
+Use `defines = ["LOCAL", "SIZE=4"]` for private definitions. On a header-only
+library or a module, publish required macros with `exported_defines` and other
+preprocessing arguments with `exported_preprocessor_flags`. Supply macro names
+without `-D`. Both the target and its direct consumers receive these arguments.
+Only `exported_deps` forwards them further.
+
+Scans and compilations apply local definitions first, then those of dependencies
+in declaration order. Identical definitions collapse and conflicting values for
+one name fail analysis. Raw option lists follow the definitions, once per
+declaring target in first encounter order. Keep warnings and optimization in
+private `compiler_flags` and runtime policy on the toolchain.
+
 ### Imports and BMI generation
 
 The [module planner](rules/modules.bzl) uses the P1689 `provides` and
