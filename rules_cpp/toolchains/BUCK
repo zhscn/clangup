@@ -1,0 +1,10 @@
+load("@prelude//toolchains:genrule.bzl", "system_genrule_toolchain")
+load("@rules_cpp//:defs.bzl", "clang_toolchain")
+
+system_genrule_toolchain(name = "genrule", visibility = ["PUBLIC"])
+
+clang_toolchain(
+    name = "clang",
+    prefix = read_root_config("clangup", "prefix", ""),
+    visibility = ["PUBLIC"],
+)

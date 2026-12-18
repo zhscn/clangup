@@ -1,0 +1,224 @@
+"""Translate P1689 results into per-translation-unit Clang actions."""
+
+load("@prelude//utils:graph_utils.bzl", "post_order_traversal")
+
+_Index = provider(fields = ["primaries", "objects", "commands", "owners", "link_flags"])
+
+def _clang_action(actions, spec, usage, path, category, cmd):
+    # Macros can change imports, and a value change can leave P1689 identical.
+    # Give the scanner and the compiler independent header dependencies.
+    tag = usage.tag
+    base = "deps/" + category + "/" + path
+    depfile = actions.declare_output(base + ".d", has_content_based_path = True)
+    actions.run(
+        cmd_args(
+            spec.tc.dep_processor,
+            tag.tag_artifacts(depfile.as_output()),
+            cmd,
+            hidden = usage.inputs,
+        ),
+        category = category,
+        identifier = spec.label + " " + path,
+        dep_files = {"headers": tag},
+        metadata_env_var = "CPP_INPUTS",
+        metadata_path = base + ".json",
+        local_only = True,
+    )
+
+def _usage(actions, spec):
+    # A newly available file can satisfy __has_include or shadow another header.
+    # Track membership independently of the contents filtered by each dep file.
+    tag = actions.artifact_tag()
+    inputs = list(spec.inputs)
+    if spec.headers:
+        inputs.append(actions.write(
+            "deps/headers",
+            spec.headers,
+            use_dep_files_placeholder_for_content_based_paths = True,
+        ))
+        inputs.append(tag.tag_inputs(cmd_args(spec.headers)))
+    flags = list(spec.flags)
+    if spec.include_dirs:
+        names = actions.declare_output("deps/include-dirs.json", has_content_based_path = True)
+        actions.run(
+            cmd_args(spec.tc.dep_processor, "--list", names.as_output(), spec.include_dirs),
+            category = "cpp_header_names",
+            local_only = True,
+        )
+        inputs.append(names)
+        for directory in spec.include_dirs:
+            flags.extend(["-I", tag.tag_inputs(directory)])
+    return struct(flags = flags, inputs = inputs, tag = tag)
+
+def _parse(scans, spec, available, owners):
+    local = {}
+    primaries = {spec.owner: True} if spec.owner else {}
+    units = {}
+    needed = {}
+    for path, scan in scans.items():
+        rules = scan.read_json()["rules"]
+        if len(rules) != 1 or len(rules[0].get("provides", [])) > 1:
+            fail("{}: expected one P1689 rule with at most one provider".format(path))
+        rule = rules[0]
+        name = None
+        interface = False
+        for entry in rule.get("provides", []):
+            name = entry["logical-name"]
+            primary = name.split(":")[0]
+            if spec.owner and primary != spec.owner:
+                fail("{}: unexpected provider {} in {}".format(path, name, spec.label))
+            if name in local or name in available or primary in owners:
+                fail("{}: duplicate provider of {} at {}".format(spec.label, name, path))
+            primaries[primary] = True
+            local[name] = path
+            interface = entry.get("is-interface", True)
+        imports = [r["logical-name"] for r in rule.get("requires", [])]
+        for dep in imports:
+            needed[dep] = True
+        units[path] = struct(name = name, interface = interface, imports = imports)
+    for primary in primaries:
+        if primary not in local or not units[local[primary]].interface:
+            fail("{}: missing primary interface for {}".format(spec.label, primary))
+
+    edges = {}
+    for path, unit in units.items():
+        edges[path] = []
+        for name in unit.imports:
+            if name in local:
+                if unit.interface and not units[local[name]].interface:
+                    fail("{}: interface imports implementation partition {}".format(path, name))
+                edges[path].append(local[name])
+            elif name not in available:
+                fail("{}: missing direct dependency for {} in {}".format(path, name, spec.label))
+    return units, needed, post_order_traversal(edges), primaries.keys()
+
+def _compile(actions, spec, usage, modules, path, unit, emit):
+    # Only the primary name is visible across a module boundary. Clang still
+    # needs the transitive closure of PCM artifacts for each imported name.
+    inputs = {}
+    for name in unit.imports:
+        inputs.update(modules[name].inputs)
+        inputs[name] = modules[name].pcm
+
+    src = spec.sources[path]
+    obj = actions.declare_output(path + ".o", has_content_based_path = True)
+    args = cmd_args(spec.tc.cxx, usage.flags, "-x", "c++-module" if emit else "c++")
+    for name, pcm in inputs.items():
+        args.add(cmd_args(pcm, format = "-fmodule-file=" + name + "={}"))
+    args.add("-c", src)
+    cmd = cmd_args(args, "-o", obj.as_output())
+    if emit:
+        pcm = actions.declare_output(path + ".pcm", has_content_based_path = True)
+        cmd.add(cmd_args(pcm.as_output(), format = "-fmodule-output={}"))
+        modules[unit.name] = struct(pcm = pcm, inputs = inputs)
+    _clang_action(actions, spec, usage, path, "cpp_compile", cmd)
+    entry = {
+        "file": src,
+        "directory": cmd_args(spec.root, delimiter = ""),
+        "arguments": cmd_args(args, hidden = usage.inputs),
+    }
+    plan = {"provides": unit.name, "bmi": emit, "imports": unit.imports, "inputs": inputs.keys()}
+    return obj, entry, plan
+
+def _link(actions, spec, inputs, output, test):
+    tc = spec.tc
+    cmd = cmd_args(tc.cxx, tc.ldflags, "-Wl,--gc-sections", hidden = tc.inputs)
+    if test:
+        runner = actions.declare_output("test_main.o", has_content_based_path = True)
+        actions.run(
+            cmd_args(tc.cxx, tc.cxxflags, spec.section_flag, "-c", spec.runner, "-o", runner.as_output(), hidden = tc.inputs),
+            category = "cpp_test_main",
+            local_only = True,
+        )
+        # LLD otherwise collects the test section even with __start/__stop references.
+        cmd.add("-Wl,-z,nostart-stop-gc", runner)
+    cmd.add(inputs, "-o", output)
+    actions.run(cmd, category = "cpp_test_link" if test else "cpp_link", local_only = True)
+
+def _graph(actions, spec, usage, scans, deps, outputs):
+    modules = dict(spec.tc.stdlib)
+    owners = {}
+    link = []
+    link_flags = {spec.label: spec.link_flags}
+    commands = {}
+    for dep in deps:
+        index = dep.providers[_Index]
+        for name, origin in index.owners.items():
+            if name in owners and owners[name] != origin:
+                fail("Two providers of {}: {} and {}".format(name, owners[name], origin))
+            owners[name] = origin
+        modules.update(index.primaries)
+        link.extend(index.objects)
+        link_flags.update(index.link_flags)
+        commands.update(index.commands)
+
+    units, needed, order, primaries = _parse(scans, spec, modules, owners)
+    for name, entry in spec.tc.stdlib.items():
+        if name in needed:
+            link.extend(entry.objects)
+    objects = {}
+    plan = {}
+    for path in order:
+        unit = units[path]
+        emit = unit.interface or unit.name in needed
+        obj, entry, decision = _compile(actions, spec, usage, modules, path, unit, emit)
+        objects[path + ".o"] = obj
+        commands[spec.label + "/" + path] = entry
+        plan[path] = decision
+    all_objs = dedupe(objects.values() + link)
+    actions.write_json(outputs["plan"], plan, pretty = True)
+    # Serializing artifact paths alone does not build the referenced PCMs.
+    # Consume the manifest locally so a fresh checkout is ready for clangd.
+    entries = actions.write_json("entries.json", commands.values(), absolute = True, pretty = True, with_inputs = True)
+    actions.run(
+        cmd_args("/bin/cp", entries, outputs["database"]),
+        category = "cpp_compilation_database",
+        local_only = True,
+    )
+    link_inputs = all_objs + link_flags.values()
+    if spec.binary:
+        _link(actions, spec, link_inputs, outputs["default"], False)
+    else:
+        actions.symlinked_dir(outputs["default"], objects)
+    if "test" in outputs:
+        _link(actions, spec, link_inputs, outputs["test"], True)
+    if spec.binary:
+        return []
+    owners.update({name: spec.label for name in primaries})
+    return [_Index(
+        primaries = {name: modules[name] for name in primaries},
+        owners = owners,
+        objects = all_objs,
+        commands = commands,
+        link_flags = link_flags,
+    )]
+
+_compile_actions = dynamic_actions(
+    impl = _graph,
+    attrs = {
+        "spec": dynattrs.value(typing.Any),
+        "usage": dynattrs.value(typing.Any),
+        "scans": dynattrs.dict(str, dynattrs.artifact_value()),
+        "deps": dynattrs.list(dynattrs.dynamic_value()),
+        "outputs": dynattrs.dict(str, dynattrs.output()),
+    },
+)
+
+def compile_units(ctx, spec, indices, outputs):
+    usage = _usage(ctx.actions, spec)
+    scans = {}
+    for path, src in spec.sources.items():
+        scan = ctx.actions.declare_output(path + ".ddi", has_content_based_path = True)
+        cmd = cmd_args(
+            spec.tc.scanner, "-format=p1689", "-o", scan.as_output(), "--",
+            spec.tc.cxx, usage.flags, "-x", "c++", "-c", src, "-o", path + ".o",
+        )
+        _clang_action(ctx.actions, spec, usage, path, "cpp_scan", cmd)
+        scans[path] = scan
+    return ctx.actions.dynamic_output_new(_compile_actions(
+        spec = spec,
+        usage = usage,
+        scans = scans,
+        deps = indices,
+        outputs = outputs,
+    ))

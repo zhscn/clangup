@@ -1,0 +1,407 @@
+"""Build disposable consumers of the rules_cpp cell using a local Buck2 daemon."""
+
+import json
+import os
+import re
+import shutil
+import subprocess
+import tempfile
+import textwrap
+import unittest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+RELEASE = ("--target-platforms", "rules_cpp//:release")
+ASAN = ("--target-platforms", "rules_cpp//:asan")
+APP = "//example/app:app"
+NET = "//example/net:net"
+
+
+class Project(unittest.TestCase):
+    def setUp(self):
+        self.buck = shutil.which(os.environ.get("BUCK2", "buck2"))
+        if not self.buck:
+            self.fail("Set BUCK2 to a Buck2 executable")
+        self.buck = Path(self.buck).resolve()
+        temp = tempfile.TemporaryDirectory(prefix="rules-cpp-")
+        self.addCleanup(temp.cleanup)
+        self.work = Path(temp.name)
+        for name in ("example", "toolchains"):
+            src = ROOT / name
+            if src.is_dir():
+                shutil.copytree(src, self.work / name)
+            else:
+                shutil.copy(src, self.work / name)
+        self.write(
+            ".clangup/tools.buckconfig",
+            (ROOT / ".clangup/tools.buckconfig").read_text(),
+        )
+        shutil.copytree(ROOT / "rules", self.work / "external/rules_cpp")
+        config = (ROOT / ".buckconfig").read_text()
+        self.write(".buckconfig", config.replace("= rules\n", "= external/rules_cpp\n"))
+        self.addCleanup(
+            subprocess.run, [self.buck, "kill"], cwd=self.work, capture_output=True
+        )
+
+    def write(self, path, content):
+        dest = self.work / path
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        dest.write_text(textwrap.dedent(content).strip() + "\n")
+
+    def replace(self, path, old, new):
+        file = self.work / path
+        text = file.read_text()
+        self.assertIn(old, text)
+        file.write_text(text.replace(old, new))
+
+    def buck2(self, *args, error=None):
+        run = subprocess.run(
+            [self.buck, *args],
+            check=False,
+            cwd=self.work,
+            text=True,
+            capture_output=True,
+        )
+        log = run.stdout + run.stderr
+        if error is None:
+            self.assertEqual(run.returncode, 0, log)
+        else:
+            self.assertNotEqual(run.returncode, 0, log)
+            self.assertIn(error, log)
+        return run.stdout
+
+    def actions(self):
+        log = self.buck2("log", "what-ran")
+        return re.findall(r"\((cpp_.*?)\)\tlocal\t", log)
+
+    def output(self, target, *flags):
+        line = self.buck2("build", target, "--show-output", *flags)
+        return self.work / line.split()[1]
+
+    def read(self, target, *flags):
+        return json.loads(self.output(target, *flags).read_text())
+
+    def assert_units(self, scans, compilations):
+        actions = self.actions()
+        for kind, expected in [("cpp_scan", scans), ("cpp_compile", compilations)]:
+            actual = [a.split(" ", 2)[2] for a in actions if a.startswith(kind + " ")]
+            self.assertCountEqual(actual, expected, actions)
+
+    def assert_program(self, target, expected, *flags):
+        exe = self.output(target, *flags)
+        self.assertEqual(subprocess.run([exe], check=False).returncode, expected)
+
+    def test_header_dependencies(self):
+        self.write(
+            "local/BUCK",
+            """
+            load("@rules_cpp//:defs.bzl", "cpp_binary")
+            cpp_binary(name = "app")
+            """,
+        )
+        self.write("local/main.cc", "import m;\nint main() { return value(); }")
+        self.write("local/m.cppm", "export module m;\nexport import :api;")
+        self.write("local/api.ccm", "export module m:api;\nexport int value();")
+        self.write("local/unused.hh", "#define UNUSED 0")
+        self.write("local/local.h", '#include "detail value.hh"')
+        self.write("local/detail value.hh", "#define V 1\n#define USE_EXTRA 0")
+        self.write("local/extra.cc", "module m:extra;\nint extra() { return 10; }")
+        self.write(
+            "local/a.cc",
+            """
+            module;
+            #include "local.h"
+            module m:impl;
+            import m;
+            #if USE_EXTRA
+            import :extra;
+            int value() { return V + extra(); }
+            #else
+            int value() { return V; }
+            #endif
+            """,
+        )
+        target = "//local:app"
+
+        def build(expected):
+            self.assert_program(target, expected, "--eager-dep-files")
+
+        build(1)
+        plan = self.read(target + "[plan]")
+        self.assertFalse(plan["extra.cc"]["bmi"])
+        self.assertCountEqual(plan["main.cc"]["inputs"], ["m", "m:api"])
+        self.write("local/unused.hh", "#define UNUSED 1")
+        build(1)
+        self.assert_units([], [])
+        self.replace("local/detail value.hh", "V 1", "V 2")
+        build(2)
+        self.assert_units(["a.cc"], ["a.cc"])
+        self.replace("local/detail value.hh", "USE_EXTRA 0", "USE_EXTRA 1")
+        build(12)
+        self.assert_units(["a.cc"], ["a.cc", "extra.cc"])
+        self.assertTrue(self.read(target + "[plan]")["extra.cc"]["bmi"])
+        self.replace("local/extra.cc", "return 10", "return 20")
+        build(22)
+        self.assert_units(["extra.cc"], ["a.cc", "extra.cc"])
+        self.replace("local/detail value.hh", "USE_EXTRA 1", "USE_EXTRA 0")
+        build(2)
+        self.assertFalse(self.read(target + "[plan]")["extra.cc"]["bmi"])
+        self.replace(
+            "local/BUCK", 'name = "app"', 'name = "app", headers = ["local.h"]'
+        )
+        self.buck2(
+            "build", target, error="Undeclared C++ input 'local/detail value.hh'"
+        )
+
+    def test_include_directories(self):
+        self.write(
+            "client/BUCK",
+            """
+            load("@rules_cpp//:defs.bzl", "cpp_binary")
+            genrule(
+                name = "generated",
+                srcs = ["value.in"],
+                out = "generated",
+                cmd = 'mkdir -p "$OUT" && cp "$SRCS" "$OUT/value.hh"',
+            )
+            cpp_binary(name = "app", include_dirs = ["include", ":generated"], headers = [])
+            """,
+        )
+        self.write("client/main.cc", "int value();\nint main() { return value(); }")
+        self.write("client/value.cc", "#include <value.hh>\nint value() { return V; }")
+        self.write("client/value.in", "#define V 5")
+        self.write("client/include/other.hh", "#pragma once")
+        target = "//client:app"
+        self.assert_program(target, 5)
+        self.write("client/include/other.hh", "#define UNUSED 1")
+        self.output(target)
+        self.assert_units([], [])
+        self.write("client/value.in", "#define V 6")
+        self.assert_program(target, 6)
+        self.assert_units(["value.cc"], ["value.cc"])
+        self.write("client/include/value.hh", "#define V 7")
+        self.assert_program(target, 7)
+
+    def test_optional_header(self):
+        self.write(
+            "optional/BUCK",
+            """
+            load("@rules_cpp//:defs.bzl", "cpp_binary")
+            cpp_binary(name = "app")
+            """,
+        )
+        self.write(
+            "optional/main.cc",
+            """
+            #if __has_include("config.hh")
+            #include "config.hh"
+            #else
+            #define RESULT 0
+            #endif
+            int main() { return RESULT; }
+            """,
+        )
+        self.write("optional/other.hh", "#pragma once")
+        target = "//optional:app"
+        self.buck2("run", target)
+        self.write("optional/config.hh", "#define RESULT 9")
+        self.assert_program(target, 9)
+        (self.work / "optional/config.hh").unlink()
+        self.buck2("run", target)
+
+    def test_library(self):
+        self.write(
+            "config/BUCK",
+            """
+            load("@rules_cpp//:defs.bzl", "cpp_library")
+            cpp_library(name = "config", exported_include_dirs = ["include"], visibility = ["PUBLIC"])
+            """,
+        )
+        self.write("config/include/options.hh", "#define OFFSET 1")
+        self.write(
+            "lib/BUCK",
+            """
+            load("@rules_cpp//:defs.bzl", "cpp_library")
+            cpp_library(name = "lib", deps = ["//config:config"], visibility = ["PUBLIC"])
+            """,
+        )
+        self.write("lib/a.cppm", "export module a;\nexport import :part;")
+        self.write("lib/part.cppm", "export module a:part;\nexport int f();")
+        self.write(
+            "lib/impl.cc",
+            """
+            module;
+            #include <options.hh>
+            module a;
+            int f() { return OFFSET; }
+            """,
+        )
+        self.write("lib/b.cppm", "export module b;\nexport import a;")
+        self.write("lib/c.cppm", "export module c;\nexport int g() { return 2; }")
+        self.write(
+            "use/BUCK",
+            """
+            load("@rules_cpp//:defs.bzl", "cpp_binary")
+            cpp_binary(name = "app", deps = ["//lib:lib"])
+            """,
+        )
+        self.write(
+            "use/main.cc",
+            """
+            #include <options.hh>
+            import b;
+            import c;
+            int main() { return OFFSET + f() + g(); }
+            """,
+        )
+        self.output("//config:config")
+        target = "//use:app"
+        self.assert_program(target, 4)
+        self.assertCountEqual(
+            self.read(target + "[plan]")["main.cc"]["inputs"], ["a", "a:part", "b", "c"]
+        )
+        self.write("config/include/options.hh", "#define OFFSET 2")
+        self.assert_program(target, 6)
+        self.assert_units(["impl.cc", "main.cc"], ["impl.cc", "main.cc"])
+        self.write("use/local.cc", "export module a;")
+        self.buck2("build", target, error="duplicate provider of a")
+        self.write("use/local.cc", "module local:orphan;")
+        self.buck2("build", target, error="missing primary interface for local")
+
+    def test_example(self):
+        entries = self.read(APP + "[compilation-database]")
+        self.assertEqual(len(entries), 4)
+        for entry in entries:
+            self.assertEqual(Path(entry["directory"]), self.work)
+            args = [a for a in entry["arguments"] if a != "-c"]
+            subprocess.run([*args, "-fsyntax-only"], cwd=entry["directory"], check=True)
+        self.assertEqual(self.buck2("run", APP).strip(), "cbf43926")
+        self.buck2("test", NET)
+        self.assertCountEqual(self.actions(), ["cpp_test_main", "cpp_test_link"])
+        self.replace("example/net/checksum.cc", "== 0xcbf43926UL", "== 0")
+        self.buck2("test", NET, error="check failed")
+        changed = self.actions()
+        self.assertEqual(
+            [x for x in changed if x.startswith("cpp_compile ")],
+            ["cpp_compile root//example/net:net checksum.cc"],
+        )
+        self.assertEqual(self.buck2("run", APP).strip(), "cbf43926")
+        release = self.read(NET + "[compilation-database]", *RELEASE)
+        self.assertFalse(any("-DCPP_TEST=1" in e["arguments"] for e in release))
+
+    def test_partitions(self):
+        self.write(
+            "core/BUCK",
+            """
+            load("@rules_cpp//:defs.bzl", "cpp_module")
+            cpp_module(name = "core", inline_tests = True)
+        """,
+        )
+        self.write("core/api.cc", "export module core;\nexport int value();")
+        self.write(
+            "core/detail.cppm", "module core:detail;\nint secret() { return 42; }"
+        )
+        self.write("core/local.h", "#define USE_DETAIL 0")
+        self.write(
+            "core/value.cc",
+            """
+            module;
+            #include "local.h"
+            module core;
+            #if USE_DETAIL
+            import :detail;
+            #endif
+            import std.compat;
+            int value() {
+            #if USE_DETAIL
+              return secret();
+            #else
+              return 0;
+            #endif
+            }
+            #ifdef CPP_TEST
+            CPP_TEST_CASE("private value") { CPP_CHECK(value() == 42 * USE_DETAIL); }
+            #endif
+        """,
+        )
+        plan = "//core:core[plan]"
+        for enabled in (False, True):
+            if enabled:
+                self.write("core/local.h", "#define USE_DETAIL 1")
+            self.buck2("test", "//core:core")
+            data = self.read(plan)
+            self.assertTrue(data["api.cc"]["bmi"])
+            self.assertEqual(data["detail.cppm"]["bmi"], enabled)
+            self.assertFalse(data["value.cc"]["bmi"])
+            self.assertIn("core", data["value.cc"]["imports"])
+            self.assertIn("std", data["value.cc"]["inputs"])
+            self.assertEqual("core:detail" in data["value.cc"]["inputs"], enabled)
+        self.write("core/api.cc", "export module core;\nimport :detail;")
+        self.buck2(
+            "build",
+            plan,
+            error="interface imports implementation partition core:detail",
+        )
+        self.write("core/api.cc", "export module core;\nimport missing;")
+        self.buck2("build", plan, error="missing direct dependency for missing")
+        self.write("core/extra.cc", "export module core;")
+        self.buck2("build", plan, error="duplicate provider of core")
+        self.write("core/extra.cc", "module different:part;")
+        self.buck2("build", plan, error="unexpected provider different:part")
+        self.write("core/extra.cc", "module core:part;")
+        self.write("core/api.cc", "export module core:api;")
+        self.buck2("build", plan, error="missing primary interface for core")
+        self.write("core/api.cc", "export module core;\nexport import :part;")
+        self.write("core/extra.cc", "export module core:part;\nimport core;")
+        self.buck2("build", plan, error="cycle detected")
+
+    def test_diamond(self):
+        for name in ("left", "right"):
+            self.write(
+                f"{name}/BUCK",
+                f"""
+                load("@rules_cpp//:defs.bzl", "cpp_module")
+                cpp_module(
+                    name = "{name}",
+                    deps = ["{NET}"],
+                    visibility = ["PUBLIC"],
+                )
+            """,
+            )
+            self.write(
+                f"{name}/api.cppm",
+                f"""
+                export module {name};
+                import net;
+                export bool {name}_ok() {{
+                  return checksum("123456789") == 0xcbf43926UL;
+                }}
+            """,
+            )
+        self.replace(
+            "example/app/BUCK",
+            f'"{NET}"',
+            '"//left:left", "//right:right"',
+        )
+        self.write(
+            "example/app/main.cc",
+            """
+            import left;
+            import right;
+            int main() { return !left_ok() || !right_ok(); }
+        """,
+        )
+        for flags in ((), RELEASE, ASAN):
+            self.buck2("run", APP, *flags)
+            actions = self.actions()
+            self.assertEqual(
+                actions.count("cpp_compile root//example/net:net checksum.cc"),
+                1,
+                actions,
+            )
+        self.buck2("run", APP)
+        self.assertFalse(self.actions())
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=2)

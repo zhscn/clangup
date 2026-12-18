@@ -1,0 +1,6 @@
+load("@rules_cpp//:defs.bzl", "cpp_binary")
+
+cpp_binary(
+    name = "app",
+    deps = ["//example/net:net"],
+)

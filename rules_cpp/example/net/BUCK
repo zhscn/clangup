@@ -1,0 +1,8 @@
+load("@rules_cpp//:defs.bzl", "cpp_module")
+
+cpp_module(
+    name = "net",
+    link_flags = ["-lz"],
+    inline_tests = True,
+    visibility = ["PUBLIC"],
+)
