@@ -1236,7 +1236,7 @@ cc_toolchain(""",
         self.write("app/main.cc", "import math;\nint main(){return value();}")
         app = "//app:app"
         exe = self.output(app)
-        self.assertEqual(subprocess.run([exe], env={}).returncode, 42)
+        self.assertEqual(subprocess.run([exe], check=False, env={}).returncode, 42)
         self.buck2("test", "//app:check")
         self.replace("lib/base.cc", "41", "42")
         self.assert_program(app, 43)
@@ -1295,6 +1295,34 @@ cc_toolchain(""",
         self.replace("sdk/inc/sdk.h", "*SDK_ABI", "+SDK_ABI")
         self.assert_program("//client:app", 24)
         self.assert_program("//client:app", 24, *RELEASE)
+
+    def test_execution_platform(self):
+        self.replace(
+            "toolchains/BUCK",
+            '    name = "clang",',
+            """    name = "clang",
+    target_triple = select({"root//platforms:compilation_mode[opt]":"i686-unknown-linux-gnu","DEFAULT":""}),""",
+        )
+        self.write(
+            "client/BUCK",
+            """
+            load("@rules_cpp//:defs.bzl","cpp_binary","cpp_library")
+            cpp_binary(name="generator",srcs=["gen.cc"])
+            genrule(name="generate",out="value.cc",cmd='$(exe :generator) > "$OUT"')
+            cpp_library(name="lib",srcs=[":generate"])
+        """,
+        )
+        self.write(
+            "client/gen.cc",
+            'extern "C" int puts(const char*); int main(){puts("int answer(){return 42;}");}',
+        )
+        for flags, arch in [((), "X86-64"), ((*RELEASE, "-m", "no_lto"), "80386")]:
+            obj = self.output("//client:lib[object][value.cc]", *flags)
+            self.assertIn(
+                arch, subprocess.check_output(["readelf", "-h", obj], text=True)
+            )
+            if flags:
+                self.assertFalse(any("gen.cc" in a for a in self.actions()))
 
     def test_archive(self):
         for name, deps, code in [

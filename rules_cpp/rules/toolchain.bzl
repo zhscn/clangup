@@ -4,6 +4,7 @@ load("@prelude//utils:source_listing.bzl", "SourceListingInfo")
 load(":features.bzl", "ArgsInfo", "FeatureInfo", "action_flags")
 
 ClangInfo = provider(fields = [
+    "target_triple", "sysroot", "archiver", "remote_archive",
     "prefix", "cxx", "scanner", "standard", "compilation_mode", "enable_tests", "cflags", "cxxflags", "module_flags",
     "ldflags", "action_groups", "extra_link_flags", "stdlib", "inputs", "dep_processor",
     "experimental_non_cascading", "dep_tools",
@@ -39,7 +40,14 @@ def _toolchain(ctx):
     if ctx.attrs.identity:
         inputs.append(ctx.actions.write("llvm.identity", ctx.attrs.identity))
     options = action_flags(ctx)
-    standard = ["-std=c++" + ctx.attrs.standard]
+    target = []
+    if ctx.attrs.target_triple:
+        target.append("--target=" + ctx.attrs.target_triple)
+    if ctx.attrs.sysroot:
+        target.append("--sysroot=" + ctx.attrs.sysroot)
+    if ctx.attrs.remote_archive and not ctx.attrs.archiver:
+        fail("Remote archives require a declared execution-platform archiver")
+    standard = target + ["-std=c++" + ctx.attrs.standard]
     extra = ctx.attrs.compile_flags + ctx.attrs.cxx_flags
     module_flags = standard + options.module + extra
 
@@ -63,10 +71,14 @@ def _toolchain(ctx):
             compilation_mode = ctx.attrs.compilation_mode,
             enable_tests = ctx.attrs.enable_tests,
             experimental_non_cascading = ctx.attrs.experimental_non_cascading,
-            cflags = options.c + ctx.attrs.compile_flags + ctx.attrs.c_flags,
+            target_triple = ctx.attrs.target_triple,
+            sysroot = ctx.attrs.sysroot,
+            archiver = ctx.attrs.archiver[RunInfo] if ctx.attrs.archiver else prefix + "/bin/llvm-ar",
+            remote_archive = ctx.attrs.remote_archive,
+            cflags = target + options.c + ctx.attrs.compile_flags + ctx.attrs.c_flags,
             cxxflags = standard + options.cxx + extra,
             module_flags = module_flags,
-            ldflags = options.link + ctx.attrs.link_flags,
+            ldflags = target + options.link + ctx.attrs.link_flags,
             action_groups = options.groups,
             extra_link_flags = ctx.attrs.link_flags,
             stdlib = _stdlib(ctx, cxx, module_flags, inputs),
@@ -78,6 +90,10 @@ cc_toolchain = rule(
     impl = _toolchain,
     attrs = {
         "prefix": attrs.string(),
+        "target_triple": attrs.string(default = ""),
+        "sysroot": attrs.string(default = ""),
+        "archiver": attrs.option(attrs.exec_dep(providers = [RunInfo]), default = None),
+        "remote_archive": attrs.bool(default = False),
         "identity": attrs.string(default = ""),
         "standard": attrs.enum(["23", "26"], default = "23"),
         "compilation_mode": attrs.string(default = ""),
