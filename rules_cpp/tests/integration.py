@@ -1163,6 +1163,46 @@ cc_toolchain(""",
         self.buck2("test", NET)
         self.buck2("run", APP)
 
+    def test_generated_units(self):
+        self.write(
+            "client/BUCK",
+            """
+            load("@rules_cpp//:defs.bzl", "cpp_binary")
+            genrule(name="generate",srcs=["part.in"],
+                outs={"part":["api/part.cppm"],"main":["run/main.cc"]},
+                cmd='mkdir -p "$OUT/api" "$OUT/run" && grep -q "export module" "$SRCS" && cp "$SRCS" "$OUT/api/part.cppm" && echo "import core;" > "$OUT/run/main.cc" && echo "int main(){return value;}" >> "$OUT/run/main.cc"')
+            cpp_binary(name="app",srcs=["core.cc","extra.cc",":generate[part]",":generate[main]"])
+        """,
+        )
+        self.write("client/core.cc", "export module core;\nexport import :part;")
+        self.write("client/extra.cc", "export module extra;\nexport constexpr int k=6;")
+        self.write(
+            "client/part.in", "export module core:part;\nexport constexpr int value=4;"
+        )
+        target = "//client:app"
+        self.assert_program(target, 4)
+        self.write(
+            "client/part.in",
+            "export module core:part;\nimport extra;\nexport constexpr int value=k;",
+        )
+        self.assert_program(target, 6)
+        self.assert_units(
+            ["api/part.cppm"], ["api/part.cppm", "core.cc", "run/main.cc"]
+        )
+        plan = self.read(target + "[plan]")
+        self.assertEqual(plan["api/part.cppm"]["imports"], ["extra"])
+        manifest = self.read(target + "[module-sources]")
+        db = self.read(target + "[compilation-database]")
+        self.assertCountEqual(manifest["sources"], plan)
+        self.assertCountEqual(manifest["sources"].values(), [e["file"] for e in db])
+        self.assertTrue(self.output(target + "[bmi][api/part.cppm]").is_file())
+        self.write("client/part.in", "broken")
+        self.buck2("build", target, error="generate")
+        self.write(
+            "client/part.in", "export module core:part;\nexport constexpr int value=7;"
+        )
+        self.assert_program(target, 7)
+
     def test_prepare(self):
         self.write(
             "client/BUCK",
