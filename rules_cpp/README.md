@@ -150,6 +150,19 @@ It needs its own dependency to import a module from `storage`.
   the dependency in `deps`. Only move it to `exported_deps` if consumers
   should also be able to import its modules by name or use its headers.
 
+### Static libraries
+
+Build `//lib:net[archive]` for a deterministic archive of the target's own
+objects. A consumer links those objects directly by default. Set
+`link_style = "static"` on the supplying library to link the archive instead.
+Use `select` to choose by configuration. Dependencies follow their dependents
+and remain separate from the archive. Inline tests link the tested library's
+objects directly so registration-only objects survive archive extraction.
+
+Set `pic = True` on each library that needs position-independent code. Both
+link styles reuse that configured compilation, including its module settings
+and LTO mode.
+
 ### Compile requirements
 
 Use `defines = ["LOCAL", "SIZE=4"]` for private definitions. On a header-only

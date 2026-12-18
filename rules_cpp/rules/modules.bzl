@@ -255,7 +255,18 @@ def _graph(actions, spec, scan_info, scans, ordinary, deps, external, outputs):
                 # Only a request for this subtarget should fail.
                 cmd = cmd_args("/bin/sh", "-c", 'echo "$1 does not emit a BMI. See the plan subtarget." >&2; exit 1', "bmi", path, bmi)
             actions.run(cmd, category = "cpp_bmi_output", identifier = path, local_only = True)
-    all_objs = dedupe(objects.values() + link)
+    # The last occurrence of a shared dependency follows every dependent.
+    link = list(reversed(dedupe(list(reversed(link)))))
+    all_objs = objects.values() + link
+    if not spec.binary:
+        archive = actions.declare_output("static/library.a", has_content_based_path = True)
+        actions.run(
+            cmd_args(spec.tc.prefix + "/bin/llvm-ar", "rcsD", archive.as_output(), objects.values(), hidden = spec.tc.inputs),
+            category = "cpp_archive",
+            local_only = True,
+        )
+        if outputs:
+            actions.run(cmd_args("/bin/cp", archive, outputs["archive"]), category = "cpp_archive_output", local_only = True)
     if outputs:
         actions.write_json(outputs["plan"], plan, pretty = True)
         # Serializing artifact paths alone does not build the referenced PCMs.
@@ -280,7 +291,7 @@ def _graph(actions, spec, scan_info, scans, ordinary, deps, external, outputs):
     return [_Index(
         primaries = published,
         owners = owners,
-        objects = all_objs,
+        objects = [archive] + link if spec.archive else all_objs,
         commands = commands,
         link_flags = link_flags,
     )]

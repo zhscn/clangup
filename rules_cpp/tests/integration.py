@@ -1033,6 +1033,49 @@ cc_toolchain(""",
             ["leaf.cppm"], ["leaf.cppm", "mid.cppm", "both.cc", "main.cc"]
         )
 
+    def test_archive(self):
+        for name, deps, code in [
+            ("base", [], "int base(){return 21;}"),
+            ("left", ["//base:base"], "int base(); int left(){return base();}"),
+            ("right", ["//base:base"], "int base(); int right(){return base();}"),
+        ]:
+            self.write(
+                f"{name}/BUCK",
+                f"""
+                load("@rules_cpp//:defs.bzl", "cpp_library")
+                cpp_library(name="{name}", deps={deps!r}, link_style="static", pic=True, visibility=["PUBLIC"])
+            """,
+            )
+            self.write(f"{name}/{name}.cc", code)
+        self.write(
+            "client/BUCK",
+            """
+            load("@rules_cpp//:defs.bzl", "cpp_binary")
+            cpp_binary(name="app", deps=["//left:left", "//right:right"])
+        """,
+        )
+        self.write(
+            "client/main.cc", "int left(), right(); int main(){return left()+right();}"
+        )
+        for flags in [(), ("-m", "thin_lto")]:
+            self.assert_program("//client:app", 42, *flags)
+            link = dict(self.commands())["cpp_link"]
+            archives = [a for a in link if a.endswith("library.a")]
+            self.assertEqual(len(archives), 3)
+            self.assertIn("base", archives[-1])
+        archive = self.output("//left:left[archive]")
+        self.assertEqual(
+            subprocess.check_output(["ar", "t", archive], text=True).strip(),
+            "left.cc.o",
+        )
+        self.replace(
+            "example/net/BUCK",
+            "inline_tests = True",
+            'inline_tests = True, link_style = "static"',
+        )
+        self.buck2("test", NET)
+        self.buck2("run", APP)
+
     def test_unit_outputs(self):
         self.write(
             "client/BUCK",

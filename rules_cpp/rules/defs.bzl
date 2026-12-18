@@ -84,6 +84,10 @@ def _emit(ctx, spec, children, project, groups, bundle, indices):
         sub[kind] = [DefaultInfo(sub_targets = units)]
     if bundle:
         sub["cmake"] = [DefaultInfo(default_output = bundle.manifest)]
+    if not spec.binary:
+        archive = ctx.actions.declare_output("lib" + ctx.label.name + ".a")
+        outputs["archive"] = archive.as_output()
+        sub["archive"] = [DefaultInfo(default_output = archive)]
     infos = []
     if spec.section_flag:
         test = ctx.actions.declare_output("check", has_content_based_path = True)
@@ -111,12 +115,16 @@ def _impl(ctx):
     tc = ctx.attrs._tc[ClangInfo]
     owner = ctx.attrs.module
     flags = list(ctx.attrs.compiler_flags)
+    if ctx.attrs.pic:
+        flags.append("-fPIC")
     section_flag = None
     if ctx.attrs.inline_tests and tc.enable_tests:
         section = "rules_cpp_" + owner.replace("_", "_u").replace(".", "_d")
         section_flag = '-DRULES_CPP_SECTION="' + section + '"'
         flags += ["-DCPP_TEST=1", section_flag, "-include", ctx.attrs._test_header]
 
+    if ctx.attrs.binary and ctx.attrs.link_style != "objects":
+        fail("Set link_style on the library supplying the archive")
     if ctx.attrs.binary and ctx.attrs.exported_deps:
         fail("{}: only libraries can publish exported_deps".format(ctx.label))
     if ctx.attrs.exported_modules != None and (ctx.attrs.binary or owner):
@@ -178,6 +186,7 @@ def _impl(ctx):
         tc = tc,
         owner = owner,
         binary = ctx.attrs.binary,
+        archive = ctx.attrs.link_style == "static",
         forward = [child.label in forwarded for child in children],
         exported_modules = ctx.attrs.exported_modules,
         exported_include_dirs = dedupe(exported),
@@ -220,6 +229,8 @@ _target = rule(
         "inputs": attrs.list(attrs.source(), default = []),
         "module": attrs.string(),
         "binary": attrs.bool(),
+        "link_style": attrs.enum(["objects", "static"], default = "objects"),
+        "pic": attrs.bool(default = False),
         "inline_tests": attrs.bool(default = False),
         "defines": attrs.list(attrs.string(), default = []),
         "exported_defines": attrs.list(attrs.string(), default = []),
