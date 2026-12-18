@@ -151,7 +151,7 @@ func TestDevOverrideSync(t *testing.T) {
 	// Both stamps are quarantined: cmk.lock stays clean, cmk.dev.yaml
 	// holds b's stamp.
 	platform := hostPlatform(runtime.GOOS, runtime.GOARCH)
-	if s := p.Lock.Deps["b"].StampFor(runtime.GOOS, runtime.GOARCH); s != "" {
+	if s := p.Lock.Deps["b"].stampFor(runtime.GOOS, runtime.GOARCH); s != "" {
 		t.Fatalf("dev-affected stamp leaked into cmk.lock: %q", s)
 	}
 	if p.Dev.stampFor(platform, "b") == "" {
@@ -192,7 +192,7 @@ func TestDevOverrideSync(t *testing.T) {
 	p.Dev.dirty = true
 	p.computeDevAffected()
 	mustSync(t, p)
-	if p.Lock.Deps["b"].StampFor(runtime.GOOS, runtime.GOARCH) == "" {
+	if p.Lock.Deps["b"].stampFor(runtime.GOOS, runtime.GOARCH) == "" {
 		t.Fatal("pinned stamp not restored to cmk.lock after drop")
 	}
 	if p.Dev.stampFor(platform, "b") != "" {

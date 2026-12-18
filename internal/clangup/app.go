@@ -111,7 +111,7 @@ func newRootCommand(version string) *cobra.Command {
 	root.SetFlagErrorFunc(func(_ *cobra.Command, err error) error {
 		return invalidRequest(err)
 	})
-	root.AddCommand(newToolCommand(), newSyncCommand(), newExecCommand(), newSchemaCommand())
+	root.AddCommand(newToolCommand())
 	root.AddCommand(newUpdateCommand())
 	root.AddCommand(newInstallCommand())
 	root.AddCommand(newUninstallCommand())

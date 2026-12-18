@@ -299,13 +299,16 @@ func completeTargetFlag(options *treeOptions, executablesOnly bool) func(*cobra.
 	}
 }
 
-func completeDepNames() func(*cobra.Command, []string, string) ([]string, cobra.ShellCompDirective) {
+func completeDepNames(includeToolchain bool) func(*cobra.Command, []string, string) ([]string, cobra.ShellCompDirective) {
 	return func(_ *cobra.Command, args []string, _ string) ([]string, cobra.ShellCompDirective) {
 		p, err := openProject()
 		if err != nil {
 			return nil, cobra.ShellCompDirectiveNoFileComp
 		}
 		names := sortedDepNames(p.Cfg.Deps)
+		if includeToolchain {
+			names = append([]string{"toolchain"}, names...)
+		}
 		return excludeSeen(names, args), cobra.ShellCompDirectiveNoFileComp
 	}
 }

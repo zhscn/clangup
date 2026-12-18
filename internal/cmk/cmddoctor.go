@@ -12,7 +12,6 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/zhscn/clangup/internal/clangup"
 	"github.com/zhscn/clangup/internal/clangup/tools"
 )
 
@@ -50,22 +49,19 @@ func cmdDoctor(out io.Writer) error {
 		c.note("cmk.yaml present; cmk.lock appears on first sync/config")
 	}
 
-	if p.Host != nil {
-		c.ok("%s", clangup.ProjectFile)
-	}
 	fmt.Fprintln(c.out, "toolchain:")
-	if err := p.resolveHost(clangup.SyncOptions{Inspect: true}); err != nil {
-		c.fail("%v", err)
-		p.hostEnv = &clangup.ProjectEnvironment{}
-	}
 	tc := doctorToolchain(c, p)
 
 	fmt.Fprintln(c.out, "build tools:")
 	var doctorTools *BuildTools
 	if p.Managed {
-		doctorTools, _ = p.buildTools()
-		doctorBuildTool(c, "cmake", doctorTools.CMakeVersion, doctorTools.CMakeBin, doctorTools.CMakeBinDir != "")
-		needNinja := doctorTools.NinjaVersion != ""
+		doctorTools, _, err = buildToolPaths(p.Cfg, p.Lock, false)
+		if err != nil {
+			c.fail("%v", err)
+		}
+		p.tools = doctorTools
+		doctorBuildTool(c, "cmake", p.Cfg.Configure.Version, doctorTools.CMakeBin, doctorTools.CMakeBinDir != "")
+		needNinja := p.Cfg.Configure.Ninja != ""
 		if !needNinja {
 			for _, preset := range p.Cfg.Configure.Presets {
 				if strings.HasPrefix(strings.ToLower(effectiveGenerator(p.Cfg, preset)), "ninja") {
@@ -75,7 +71,7 @@ func cmdDoctor(out io.Writer) error {
 			}
 		}
 		if needNinja {
-			doctorBuildTool(c, "ninja", doctorTools.NinjaVersion, doctorTools.NinjaBin, doctorTools.NinjaBinDir != "")
+			doctorBuildTool(c, "ninja", p.Cfg.Configure.Ninja, doctorTools.NinjaBin, doctorTools.NinjaBinDir != "")
 		}
 	} else {
 		checkTool(c, "cmake")
@@ -179,19 +175,13 @@ func doctorToolchain(c *doctorChecker, p *Project) *Toolchain {
 		c.fail("clangup toolchains are unavailable on %s", runtime.GOOS)
 		return nil
 	}
-	var tc *Toolchain
-	var err error
-	if selector == "" {
-		tc, err = systemToolchain()
-	} else if p.hostEnv != nil && p.hostEnv.Toolchain != nil {
-		tc, err = toolchainFromResult(p.hostEnv.Toolchain)
-	}
+	tc, err := locateToolchain(selector, p.Lock)
 	if err != nil {
 		c.fail("%v", err)
 		return nil
 	}
 	if tc == nil {
-		c.fail("clangup %s is missing. Run clangup sync or cmk config", selector)
+		c.fail("clangup %s not installed (cmk config installs it, or run: clangup ensure %s)", selector, selector)
 		return nil
 	}
 	if selector == "" {
@@ -199,7 +189,7 @@ func doctorToolchain(c *doctorChecker, p *Project) *Toolchain {
 	} else {
 		c.ok("clangup %s", tc.Selector)
 		if tc.DeletedUpstream {
-			c.warn("this release was deleted upstream. Run `clangup update --project toolchain` before setting up a new machine")
+			c.warn("this release was deleted upstream. Run `cmk update toolchain` before setting up a new machine")
 		}
 	}
 	for _, compiler := range []string{tc.CC, tc.CXX} {

@@ -9,9 +9,7 @@
 
 | Owner | Responsibility |
 | --- | --- |
-| `clangup.yaml` | Compiler and build tools shared by recipes and the main build. |
-| `cmk.yaml` | Source declarations, patches and prerequisites (`needs`). |
-| `cmk.lock` | Resolved sources, host tool pins and dependency cache stamps. |
+| `cmk.yaml` + `cmk.lock` | Source revision, patches, toolchain identity, prerequisites (`needs`), and cache stamp. |
 | Project-owned Bash recipe (`cmk/deps/*.sh`) | How to build the dependency and which CMake variables expose its outputs. |
 | Consuming `CMakeLists.txt` | Standard `find_package(...)` or imported targets—no `cmk`-specific CMake commands. |
 
@@ -48,7 +46,7 @@ cmk sync
 cmk config
 ```
 
-Commit `clangup.yaml`, `cmk.yaml`, `cmk.lock`, and `cmk/deps/*.sh`. Refresh floating Git refs later with `cmk update fmt && cmk sync`.
+Commit `cmk.yaml`, `cmk.lock`, and `cmk/deps/*.sh`. Refresh floating Git refs later with `cmk update fmt && cmk sync`.
 
 ### Source patches
 

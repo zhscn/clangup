@@ -84,12 +84,12 @@ func TestHelpHidesConsumerCommands(t *testing.T) {
 		t.Fatalf("exit code = %d, stderr = %s", exitCode, stderr.String())
 	}
 	help := stdout.String()
-	for _, hidden := range []string{"\n  ensure ", "\n  path ", "\n  channel ", "\n  toolchain "} {
+	for _, hidden := range []string{"\n  resolve ", "\n  ensure ", "\n  path ", "\n  channel ", "\n  toolchain "} {
 		if strings.Contains(help, hidden) {
 			t.Errorf("help still exposes %q:\n%s", strings.TrimSpace(hidden), help)
 		}
 	}
-	for _, visible := range []string{"sync", "exec", "resolve", "schema", "update", "install", "uninstall", "list", "default", "env", "doctor", "gc"} {
+	for _, visible := range []string{"update", "install", "uninstall", "list", "default", "env", "doctor", "gc"} {
 		if !strings.Contains(help, visible) {
 			t.Errorf("help missing %q:\n%s", visible, help)
 		}

@@ -1,6 +1,7 @@
 package cmk
 
 import (
+	"bytes"
 	"fmt"
 	"maps"
 	"os"
@@ -10,7 +11,10 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/zhscn/clangup/internal/projectfile"
+	"go.yaml.in/yaml/v3"
+
+	"github.com/zhscn/clangup/internal/clangup/tools"
+	"github.com/zhscn/clangup/internal/platform"
 )
 
 const configFileName = "cmk.yaml"
@@ -20,6 +24,7 @@ const configFileName = "cmk.yaml"
 // multi-config tree.
 type Config struct {
 	Version   int                          `yaml:"version"`
+	Toolchain ToolchainCfg                 `yaml:"toolchain"`
 	Deps      map[string]*DepCfg           `yaml:"dependencies"`
 	Rust      map[string]*RustCrateCfg     `yaml:"rust"`
 	Configure ConfigureCfg                 `yaml:"cmake"`
@@ -28,6 +33,24 @@ type Config struct {
 	TargetEnv map[string]map[string]string `yaml:"target-env"`
 	Fmt       FmtCfg                       `yaml:"format"`
 	Lint      LintCfg                      `yaml:"lint"`
+}
+
+// ToolchainCfg maps platform names to clangup selectors. Exact
+// OS-architecture keys override OS keys, then default is used.
+type ToolchainCfg map[string]string
+
+func (cfg ToolchainCfg) selectorFor(goos, goarch string) string {
+	return cfg[cfg.keyFor(goos, goarch)]
+}
+
+func (cfg ToolchainCfg) keyFor(goos, goarch string) string {
+	if key := hostPlatform(goos, goarch); cfg[key] != "" {
+		return key
+	}
+	if key := platform.OS(goos); cfg[key] != "" {
+		return key
+	}
+	return "default"
 }
 
 type SourceCfg struct {
@@ -58,6 +81,8 @@ type PresetCfg struct {
 }
 
 type ConfigureCfg struct {
+	Version              string                `yaml:"version"`
+	Ninja                string                `yaml:"ninja"`
 	Generator            string                `yaml:"generator"`
 	DefaultPreset        string                `yaml:"default-preset"`
 	DefaultConfiguration string                `yaml:"default-configuration"`
@@ -110,10 +135,23 @@ type LintCfg struct {
 var depNameRe = regexp.MustCompile(`^[A-Za-z0-9_.-]+$`)
 var presetNameRe = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9_.-]*$`)
 var cmakeCacheNameRe = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
+var toolchainPlatformRe = regexp.MustCompile(`^(linux|macos)-(x86_64|aarch64)$`)
 var sha256Re = regexp.MustCompile(`^[0-9a-f]{64}$`)
+
+func mappingValue(mapping *yaml.Node, key string) *yaml.Node {
+	if mapping != nil && mapping.Kind == yaml.MappingNode {
+		for i := 0; i < len(mapping.Content); i += 2 {
+			if mapping.Content[i].Value == key {
+				return mapping.Content[i+1]
+			}
+		}
+	}
+	return nil
+}
 
 func loadConfig(root string) (*Config, bool, error) {
 	cfg := &Config{
+		Toolchain: ToolchainCfg{},
 		Deps:      map[string]*DepCfg{},
 		Rust:      map[string]*RustCrateCfg{},
 		Env:       map[string]string{},
@@ -127,7 +165,9 @@ func loadConfig(root string) (*Config, bool, error) {
 		}
 		return nil, false, err
 	}
-	if err := projectfile.Decode(data, cfg); err != nil {
+	decoder := yaml.NewDecoder(bytes.NewReader(data))
+	decoder.KnownFields(true)
+	if err := decoder.Decode(cfg); err != nil {
 		return nil, false, fmt.Errorf("%s: %w", path, err)
 	}
 	if cfg.Version != 1 {
@@ -143,6 +183,9 @@ func loadConfig(root string) (*Config, bool, error) {
 }
 
 func normalizeConfig(cfg *Config) error {
+	if cfg.Toolchain == nil {
+		cfg.Toolchain = ToolchainCfg{}
+	}
 	if cfg.Deps == nil {
 		cfg.Deps = map[string]*DepCfg{}
 	}
@@ -301,6 +344,20 @@ func mergePresetVariables(parent, child map[string]any) map[string]any {
 }
 
 func validateConfig(cfg *Config, root string) error {
+	for platform, selector := range cfg.Toolchain {
+		if platform != "default" && platform != "linux" && platform != "macos" && !toolchainPlatformRe.MatchString(platform) {
+			return fmt.Errorf("toolchain.%s: unsupported platform", platform)
+		}
+		if selector == "" {
+			return fmt.Errorf("toolchain.%s: selector is empty", platform)
+		}
+	}
+	if cfg.Configure.Version != "" && tools.Validate("cmake", cfg.Configure.Version) != nil {
+		return fmt.Errorf("cmake.version: invalid version %q (expected a version like 4.5.1 or 4.5.1-clangup.1)", cfg.Configure.Version)
+	}
+	if cfg.Configure.Ninja != "" && tools.Validate("ninja", cfg.Configure.Ninja) != nil {
+		return fmt.Errorf("cmake.ninja: invalid version %q (expected dotted numbers like 1.13.2)", cfg.Configure.Ninja)
+	}
 	if err := validateDeps(cfg); err != nil {
 		return err
 	}

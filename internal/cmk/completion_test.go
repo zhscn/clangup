@@ -120,8 +120,8 @@ dependencies:
 	if got := runComplete(t, "sync", ""); !eqStrings(got, []string{"fmt", "zlib"}) {
 		t.Fatalf("sync completion = %v, want [fmt zlib]", got)
 	}
-	if got := runComplete(t, "update", ""); !eqStrings(got, []string{"fmt", "zlib"}) {
-		t.Fatalf("update completion = %v, want [fmt zlib]", got)
+	if got := runComplete(t, "update", ""); !eqStrings(got, []string{"toolchain", "fmt", "zlib"}) {
+		t.Fatalf("update completion = %v, want [toolchain fmt zlib]", got)
 	}
 	if got := runComplete(t, "dev", "--drop", ""); !eqStrings(got, []string{"fmt"}) {
 		t.Fatalf("dev --drop completion = %v, want [fmt]", got)

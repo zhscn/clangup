@@ -1,19 +1,18 @@
 # Daily CMake Workflow with `cmk`
 
-`cmk` drives CMake builds using the [project tools](toolchains.md#project-tools) selected by `clangup`.
+`cmk` is a general-purpose CMake project runner. Keep targets, sources, and link requirements in `CMakeLists.txt`; keep compiler selection, multi-config build modes, and tooling settings in `cmk.yaml`.
 
 | Decision | Where it lives |
 | --- | --- |
 | Targets, sources, and usage requirements | `CMakeLists.txt` |
-| Compiler and tool versions | `clangup.yaml` |
-| Resolved toolchains, tools and dependency inputs | `cmk.lock` |
+| Compiler toolchain and pinned tool versions (`cmake`, `ninja`) | `cmk.yaml` + `cmk.lock` |
 | Build configurations (`Debug`, `Release`, `Asan`, …) | `cmk.yaml` |
 
 ## 1. Creating or adopting a project
 
 ### Create a new C++23 project
 
-`cmk new` scaffolds `CMakeLists.txt`, `clangup.yaml`, `cmk.yaml`, `src/main.cc`, `.clang-format`, `.clang-tidy`, `.gitignore`, and a Git repository, detecting installed `clangup` toolchains and `ccache`/`sccache` automatically (with an `Asan` configuration enabled by default):
+`cmk new` scaffolds `CMakeLists.txt`, `cmk.yaml`, `src/main.cc`, `.clang-format`, `.clang-tidy`, `.gitignore`, and a Git repository, detecting installed `clangup` toolchains and `ccache`/`sccache` automatically (with an `Asan` configuration enabled by default):
 
 ```sh
 cmk new myapp
@@ -35,19 +34,18 @@ cmk new myapp --toolchain libcxx --launcher ccache --asan=false
 
 ### Adopt an existing CMake repository
 
-Run `cmk init` from the project root to generate `cmk.yaml` and `clangup.yaml` with host and repository detection (installed toolchains, `ccache`/`sccache`, vendor directories like `third_party/`, and `.gitignore` entries):
+Run `cmk init` from the project root to generate `cmk.yaml` with host and repository detection (installed toolchains, `ccache`/`sccache`, vendor directories like `third_party/`, and `.gitignore` entries):
 
 ```sh
 cmk init
 cmk init -y --toolchain libcxx --launcher ccache --asan --gitignore
-cmk init --force  # replace cmk.yaml and keep an existing clangup.yaml
+cmk init --toolchain system --force
 ```
 
 Generated `cmk.yaml` files begin with a `# yaml-language-server: $schema=...` header for autocompletion and validation in VS Code, Neovim/Helix, Zed, and CLion. For offline setups, export the embedded schema locally:
 
 ```sh
 cmk schema -o .cache/cmk.schema.json
-clangup schema -o .cache/clangup.schema.json
 ```
 
 ### Use `cmk` without `cmk.yaml` (foreign CMake projects)
@@ -141,11 +139,9 @@ cmk install -c Release --component runtime --strip
 ### Updating pinned toolchains and build tools
 
 ```sh
-clangup update --project            # refresh channel and package pins
-clangup update --project toolchain  # also advance an exact compiler selector
-clangup update --project cmake ninja
-clangup sync                        # refresh local paths after a targeted update
-cmk update                          # refresh dependency sources
+cmk update                  # refresh floating toolchains, managed cmake/ninja, and Git pins in cmk.lock
+cmk update toolchain        # upgrade host toolchain (also updates exact selector in cmk.yaml)
+cmk update cmake ninja      # refresh managed cmake and ninja pins in cmk.lock
 ```
 
 ### Cross-worktree `ccache` reuse

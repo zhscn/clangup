@@ -322,7 +322,7 @@ func buildDevDep(p *Project, name, srcPath string, tc *Toolchain, needOut map[st
 	if err != nil {
 		return "", false, fmt.Errorf("dependencies.%s: %w", name, err)
 	}
-	toolKey := hashStrings("cmk-dev-tc-v1", p.tools.dependencyID(tc.ID))
+	toolKey := hashStrings("cmk-dev-tc-v1", tc.ID)
 	cfgParts := []string{"cmk-dev-cfg-v1", name, string(script)}
 	for _, k := range slices.Sorted(maps.Keys(d.Env)) {
 		cfgParts = append(cfgParts, "env", k, d.Env[k])

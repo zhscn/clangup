@@ -47,73 +47,7 @@ clangup uninstall default@23.1.8-1
 clangup gc
 ```
 
-## Project tools
-
-A project can use the same compiler and build tools from CMake, Buck2 and
-a shell. Put `clangup.yaml` at the project root so each entry point can
-select the same releases, even when the host has several versions installed.
-
-```yaml
-version: 1
-toolchain:
-  default: libcxx
-  linux-aarch64: gcc
-  macos: default
-tools:
-  cmake: "4.5.1-clangup.1"
-  ninja: "1.13.2"
-  buck2: "2026-12-15"
-```
-
-The compiler selector may be a channel or an exact release such as
-`libcxx@23.1.8-1`. The host lookup checks the OS and architecture first,
-then the OS, then `default`. Valid OS names are `linux` and `macos`, and
-architectures are `x86_64` and `aarch64`. Each entry under `tools` needs
-an [exact package version](#installing-build-tools). Declare just the tools
-the project needs.
-
-```sh
-clangup sync
-clangup exec -- cmake --version
-clangup resolve --project --format json
-eval "$(clangup env --project)"
-```
-
-`clangup sync` installs missing packages and records the compiler release,
-target and digests in `cmk.lock` under `toolchains`. The `tools` section records
-each package version, URL and SHA256. Both sections are keyed by host, so a
-new host can add its own pins while preserving the others. A channel resolves
-to the recorded release until you request an update. Commit `clangup.yaml`
-and `cmk.lock` even in a Buck2 workspace that has no `cmk.yaml`.
-
-`clangup exec` syncs before running the command with the selected tool
-directories first on `PATH`. It sets `CC` and `CXX` for a selected toolchain.
-`clangup env --project` prints shell exports for installed tools. To inspect
-the local subset before installing anything, use `clangup resolve --project`.
-Sync writes absolute paths to `.clangup/environment.json` and the `[clangup]`
-section of `.clangup/tools.buckconfig`. Ignore `.clangup/` in Git. To make
-the paths available during Buck2 analysis, add
-`<file:.clangup/tools.buckconfig>` to the root `.buckconfig`.
-
-For CI, run `clangup sync --locked` to require matching host pins before
-installing anything. Add `--offline` to require local installations too.
-Both flags also work with `clangup exec`. To change a tool version, edit
-`tools` and run `clangup sync`. To advance a compiler channel, run
-`clangup update --project`. Naming `toolchain` explicitly also advances an
-exact compiler selector in the matching host entry of `clangup.yaml`.
-
-### Using cmk
-
-Place `cmk.yaml` alongside `clangup.yaml`. Running `cmk config` or `cmk build`
-directly resolves the compiler, CMake with CTest, and Ninja through the same
-installer. This leaves the running `cmk` executable in place. Use
-`clangup exec -- cmk build` to select a pinned `cmk` executable too.
-For omitted tools, cmk uses `PATH`. When no compiler selector matches, it
-uses `CC` and `CXX` or discovers a system compiler.
-
-`cmk sync` builds dependencies. `cmk update` refreshes their source pins.
-Both preserve the tool pins in `cmk.lock`, and `clangup` preserves the
-`dependencies` section.
+> `cmk` resolves project toolchains directly from `cmk.yaml` and `cmk.lock` without requiring `eval "$(clangup env)"`. If a declared release is not yet installed, `cmk config` / `cmk build` installs it automatically.
 
 ## Installing build tools
 
@@ -150,6 +84,11 @@ Concurrent requests for the same version share the download. A completed
 installation records its package URL and digest so the same version can be
 reused offline.
 
+Projects declaring `cmake.version` or `cmake.ninja` in `cmk.yaml` use this
+same installer and store. A cached package must match the digest recorded in
+`cmk.lock`. An installation alone does not select the version for a project
+that searches `PATH`.
+
 Use `clangup tool uninstall cmake@4.5.1` to remove one version for the
 current host. Projects that pin it will need to install it again.
 
@@ -175,10 +114,10 @@ Run `clangup update` followed by `clangup list` to compare local installations a
 | `deleted upstream` | Removed by the publisher; local copy stays usable. |
 | `unknown` | No index record (for example, a direct local import). |
 
-`clangup doctor` and `cmk doctor` warn about deleted releases that are still installed. Before onboarding a new machine, install from a saved archive or run `clangup update --project toolchain` to move the project onto the current channel release.
+`clangup doctor` and `cmk doctor` warn about deleted releases that are still installed. Before onboarding a new machine, install from a saved archive or run `cmk update toolchain` to move the project onto the current channel release.
 
 ## Related documentation
 
-- [Daily CMake workflow (`cmk`)](workflow.md) — Pin toolchains per platform in `clangup.yaml` and `cmk.lock`.
+- [Daily CMake workflow (`cmk`)](workflow.md) — Pin toolchains per platform in `cmk.yaml` and `cmk.lock`.
 - [Reference Manual](reference.md#clangup-commands-and-consumer-json-interface) — CLI flags, index refresh rules, environment variables, and build-system JSON interface.
 - [Building toolchains](../channels/README.md) — Upstream versions, patches, and release assembly.

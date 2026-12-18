@@ -10,13 +10,9 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-
-	"github.com/zhscn/clangup/internal/clangup"
 )
 
 type Project struct {
-	Host    *clangup.Project
-	hostEnv *clangup.ProjectEnvironment
 	Root    string
 	Managed bool
 	Cfg     *Config
@@ -94,7 +90,7 @@ func (p *Project) depStampFor(name string) string {
 	if p.devAffected[name] {
 		return p.Dev.stampFor(hostPlatform(runtime.GOOS, runtime.GOARCH), name)
 	}
-	return p.Lock.Deps[name].StampFor(runtime.GOOS, runtime.GOARCH)
+	return p.Lock.Deps[name].stampFor(runtime.GOOS, runtime.GOARCH)
 }
 
 // setDepStamp records a freshly computed stamp, reporting whether
@@ -110,8 +106,8 @@ func (p *Project) setDepStamp(name, stamp string) (lockChanged bool) {
 		ld = &LockDep{}
 		p.Lock.Deps[name] = ld
 	}
-	if ld.StampFor(runtime.GOOS, runtime.GOARCH) != stamp {
-		ld.SetStampFor(runtime.GOOS, runtime.GOARCH, stamp)
+	if ld.stampFor(runtime.GOOS, runtime.GOARCH) != stamp {
+		ld.setStampFor(runtime.GOOS, runtime.GOARCH, stamp)
 		return true
 	}
 	return false
@@ -124,51 +120,57 @@ func (p *Project) saveDevState() error {
 	return saveDevFile(p.Root, p.Dev)
 }
 
-// Resolve once so the compiler, build tools and dependency recipes all see
-// the same host pins even if another command updates cmk.lock.
-func (p *Project) resolveHost(opts clangup.SyncOptions) error {
-	if p.hostEnv != nil {
-		return nil
-	}
-	if p.Host == nil {
-		p.hostEnv = &clangup.ProjectEnvironment{}
-		return nil
-	}
-	opts.CMakeOnly = true
-	env, err := p.Host.Sync(opts)
-	if err != nil {
-		return err
-	}
-	p.hostEnv = env
-	return nil
-}
-
+// toolchain resolves the pinned toolchain once per invocation, persisting
+// a changed lock pin on first resolution. Every consumer goes through
+// here, so one cmk command can never see two different resolutions and
+// the resolve+save boilerplate lives in one place.
 func (p *Project) toolchain() (*Toolchain, error) {
 	if p.tc != nil {
 		return p.tc, nil
 	}
-	var err error
-	if p.toolchainSelector() == "" {
-		p.tc, err = systemToolchain()
-	} else {
-		if err = p.resolveHost(clangup.SyncOptions{}); err != nil {
+	tc, dirty, err := resolveToolchain(p.toolchainSelector(), p.Lock)
+	if err != nil {
+		return nil, err
+	}
+	if dirty {
+		if err := saveLock(p.Root, p.Lock); err != nil {
 			return nil, err
 		}
-		p.tc, err = toolchainFromResult(p.hostEnv.Toolchain)
 	}
-	return p.tc, err
+	p.tc = tc
+	return tc, nil
 }
 
-func (p *Project) toolchainSelector() string { return p.Host.Selector() }
+func (p *Project) toolchainSelector() string {
+	return p.Cfg.Toolchain.selectorFor(runtime.GOOS, runtime.GOARCH)
+}
 
+// buildTools resolves the project's managed cmake/ninja once per invocation,
+// persisting any updated lock pin on first resolution. Foreign projects or
+// projects without cmake.version/cmake.ninja resolve tools from PATH.
 func (p *Project) buildTools() (*BuildTools, error) {
-	if p.tools == nil {
-		if err := p.resolveHost(clangup.SyncOptions{}); err != nil {
+	if p.tools != nil {
+		return p.tools, nil
+	}
+	if !p.Managed {
+		bt, _, err := resolveBuildTools(nil, nil)
+		if err != nil {
 			return nil, err
 		}
-		p.tools = buildToolsFromEnvironment(p.Host, p.hostEnv)
+		p.tools = bt
+		return bt, nil
 	}
-	return p.tools, nil
+	bt, dirty, err := resolveBuildTools(p.Cfg, p.Lock)
+	if err != nil {
+		return nil, err
+	}
+	if dirty {
+		if err := saveLock(p.Root, p.Lock); err != nil {
+			return nil, err
+		}
+	}
+	p.tools = bt
+	return bt, nil
 }
 
 func (p *Project) cmakeBin() string {
@@ -248,12 +250,6 @@ func openProject() (*Project, error) {
 		return nil, err
 	}
 	p := &Project{Root: root, Managed: managed, Cfg: cfg, Lock: lk, Dev: dev, BuildDirs: map[string]string{}}
-	if managed {
-		p.Host, err = clangup.LoadProject(root)
-		if err != nil {
-			return nil, err
-		}
-	}
 	p.computeDevAffected()
 	p.scanBuildDirs()
 	p.registerManagedBuildDirs()
@@ -531,9 +527,7 @@ func (p *Project) symbolizerEnv() map[string]string {
 	}
 	tc := p.tc
 	if tc == nil && p.toolchainSelector() != "" {
-		if env, err := p.Host.Sync(clangup.SyncOptions{CMakeOnly: true, Inspect: true}); err == nil {
-			tc, _ = toolchainFromResult(env.Toolchain)
-		}
+		tc, _ = locateToolchain(p.toolchainSelector(), p.Lock)
 	}
 	if sym := tc.symbolizer(); sym != "" {
 		return map[string]string{"LLVM_SYMBOLIZER_PATH": sym}

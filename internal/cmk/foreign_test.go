@@ -5,8 +5,6 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
-
-	"github.com/zhscn/clangup/internal/clangup"
 )
 
 // foreignTree scaffolds a project without cmk.yaml holding one existing
@@ -187,7 +185,7 @@ func TestConfiguredToolOverridesToolchainAndResolvesFromProjectRoot(t *testing.T
 	if err := os.WriteFile(tool, []byte("#!/bin/sh\n"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	p := &Project{Root: root, Cfg: &Config{}, Host: &clangup.Project{Config: clangup.ProjectConfig{Toolchain: clangup.ToolchainSelectors{"default": "unavailable"}}}}
+	p := &Project{Root: root, Cfg: &Config{Toolchain: ToolchainCfg{"default": "unavailable"}}}
 
 	got, err := p.configuredTool("clang-format", "${PROJECT_ROOT}/tools/clang-format")
 	if err != nil || got != tool {

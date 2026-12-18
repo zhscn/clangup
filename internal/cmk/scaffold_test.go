@@ -62,8 +62,8 @@ func TestInitDetectsEnvironmentAndLoadsCleanly(t *testing.T) {
 	if err != nil || !managed {
 		t.Fatalf("loadConfig failed: managed=%v err=%v", managed, err)
 	}
-	if generatedSelectors(t, root)["default"] != "libcxx" {
-		t.Fatalf("toolchain.default = %q, want libcxx", generatedSelectors(t, root)["default"])
+	if cfg.Toolchain["default"] != "libcxx" {
+		t.Fatalf("toolchain.default = %q, want libcxx", cfg.Toolchain["default"])
 	}
 	if cfg.Configure.CompilerLauncher != "ccache" {
 		t.Fatalf("cmake.launcher = %q, want ccache", cfg.Configure.CompilerLauncher)
@@ -94,8 +94,8 @@ func TestInitFlagsAsanLibcxxAndGitignoreUpdate(t *testing.T) {
 	if err != nil {
 		t.Fatalf("loadConfig failed: %v", err)
 	}
-	if generatedSelectors(t, root)["default"] != "libcxx" || generatedSelectors(t, root)["linux"] != "" {
-		t.Fatalf("unexpected toolchain map: %v", generatedSelectors(t, root))
+	if cfg.Toolchain["default"] != "libcxx" || cfg.Toolchain["linux"] != "" {
+		t.Fatalf("unexpected toolchain map: %v", cfg.Toolchain)
 	}
 	if cfg.Configure.CompilerLauncher != "" {
 		t.Fatalf("expected empty launcher, got %q", cfg.Configure.CompilerLauncher)
@@ -145,8 +145,8 @@ func TestInitInteractiveWizard(t *testing.T) {
 	if err != nil {
 		t.Fatalf("loadConfig failed: %v", err)
 	}
-	if generatedSelectors(t, root)["default"] != "libcxx@23.1.7-1" {
-		t.Fatalf("toolchain.default = %q, want libcxx@23.1.7-1", generatedSelectors(t, root)["default"])
+	if cfg.Toolchain["default"] != "libcxx@23.1.7-1" {
+		t.Fatalf("toolchain.default = %q, want libcxx@23.1.7-1", cfg.Toolchain["default"])
 	}
 	if cfg.Configure.CompilerLauncher != "" {
 		t.Fatalf("launcher = %q, want empty", cfg.Configure.CompilerLauncher)
@@ -181,7 +181,7 @@ func TestNewDetectsEnvironmentAndScaffoldsModernTemplate(t *testing.T) {
 	}
 
 	projDir := filepath.Join(root, "sub", "my-app")
-	for _, rel := range []string{"CMakeLists.txt", "cmk.yaml", "clangup.yaml", "src/main.cc", ".gitignore", ".clang-format", ".clang-tidy"} {
+	for _, rel := range []string{"CMakeLists.txt", "cmk.yaml", "src/main.cc", ".gitignore", ".clang-format", ".clang-tidy"} {
 		if _, err := os.Stat(filepath.Join(projDir, rel)); err != nil {
 			t.Fatalf("expected %s to exist: %v", rel, err)
 		}
@@ -210,12 +210,10 @@ func TestNewDetectsEnvironmentAndScaffoldsModernTemplate(t *testing.T) {
 		t.Fatal(err)
 	}
 	cmkYAMLText := string(cmkYAMLData)
-	data, err := os.ReadFile(filepath.Join(projDir, clangup.ProjectFile))
-	if err != nil || !strings.Contains(string(data), `#   cmake: "4.5.1"`) || !strings.Contains(string(data), `#   ninja: "1.13.2"`) || strings.Contains(cmkYAMLText, "toolchain:") {
-		t.Fatalf("bad scaffold: %s, %v", data, err)
-	}
 	for _, want := range []string{
 		schemaModeline,
+		"# version: \"4.5.1\"  # Use \"4.5.1-clangup.1\" for the patched build.",
+		"# ninja: \"1.13.2\"",
 		"# rust:",
 		"# install:",
 	} {
@@ -228,8 +226,8 @@ func TestNewDetectsEnvironmentAndScaffoldsModernTemplate(t *testing.T) {
 	if err != nil || !managed {
 		t.Fatalf("loadConfig failed: managed=%v err=%v", managed, err)
 	}
-	if generatedSelectors(t, projDir)["default"] != "libcxx" {
-		t.Fatalf("toolchain.default = %q, want libcxx", generatedSelectors(t, projDir)["default"])
+	if cfg.Toolchain["default"] != "libcxx" {
+		t.Fatalf("toolchain.default = %q, want libcxx", cfg.Toolchain["default"])
 	}
 	if cfg.Configure.CompilerLauncher != "ccache" {
 		t.Fatalf("cmake.launcher = %q, want ccache", cfg.Configure.CompilerLauncher)
@@ -267,8 +265,8 @@ func TestNewFlagsAndInteractiveWizard(t *testing.T) {
 	if err != nil {
 		t.Fatalf("loadConfig failed: %v", err)
 	}
-	if generatedSelectors(t, filepath.Join(root, "app-flags"))["default"] != "gcc" || generatedSelectors(t, filepath.Join(root, "app-flags"))["linux"] != "" {
-		t.Fatalf("unexpected toolchain map for gcc: %v", generatedSelectors(t, filepath.Join(root, "app-flags")))
+	if cfg.Toolchain["default"] != "gcc" || cfg.Toolchain["linux"] != "" {
+		t.Fatalf("unexpected toolchain map for gcc: %v", cfg.Toolchain)
 	}
 	if cfg.Configure.CompilerLauncher != "" {
 		t.Fatalf("expected empty launcher, got %q", cfg.Configure.CompilerLauncher)
@@ -288,8 +286,8 @@ func TestNewFlagsAndInteractiveWizard(t *testing.T) {
 	if err != nil {
 		t.Fatalf("loadConfig failed: %v", err)
 	}
-	if generatedSelectors(t, filepath.Join(root, "app-interactive"))["default"] != "gcc" {
-		t.Fatalf("interactive toolchain.default = %q, want gcc", generatedSelectors(t, filepath.Join(root, "app-interactive"))["default"])
+	if cfg2.Toolchain["default"] != "gcc" {
+		t.Fatalf("interactive toolchain.default = %q, want gcc", cfg2.Toolchain["default"])
 	}
 	if cfg2.Configure.CompilerLauncher != "" {
 		t.Fatalf("interactive launcher = %q, want empty", cfg2.Configure.CompilerLauncher)
@@ -472,35 +470,5 @@ func TestInitSkipsDeletedDefault(t *testing.T) {
 	env := detectHostEnv()
 	if len(env.Toolchains) != 2 || env.DefaultToolchain != "libcxx" || env.Toolchains[1].PreferredSelector() != "libcxx@22.1.8-1" {
 		t.Fatalf("unexpected choices: %+v", env)
-	}
-}
-
-func generatedSelectors(t *testing.T, root string) clangup.ToolchainSelectors {
-	t.Helper()
-	p, err := clangup.LoadProject(root)
-	if err != nil || p == nil {
-		t.Fatalf("missing project: %v", err)
-	}
-	return p.Config.Toolchain
-}
-
-func TestInitPreservesExistingToolSelection(t *testing.T) {
-	root := t.TempDir()
-	stubInitDetection(t, nil, "")
-	path := filepath.Join(root, clangup.ProjectFile)
-	const host = "version: 1\ntoolchain: {default: libcxx}\ntools: {ninja: 1.13.2}\n"
-	if err := os.WriteFile(path, []byte(host), 0644); err != nil {
-		t.Fatal(err)
-	}
-	for _, o := range []initOptions{{}, {Force: true}} {
-		if err := runInit(root, o, nil, &bytes.Buffer{}, false); err != nil {
-			t.Fatal(err)
-		}
-	}
-	if err := runInit(root, initOptions{Force: true, ToolchainSet: true, Toolchain: "gcc"}, nil, &bytes.Buffer{}, false); err == nil {
-		t.Fatal("expected a conflict with the existing toolchain")
-	}
-	if got, err := os.ReadFile(path); err != nil || string(got) != host {
-		t.Fatalf("unexpected tool selection: %s (%v)", got, err)
 	}
 }

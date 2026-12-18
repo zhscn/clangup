@@ -17,7 +17,7 @@ Use `cmk add --help` for scaffolding options.
   Patch and extra-input paths are project-relative globs; their contents
   participate in the dependency identity. Patches apply with `patch -p1`.
 - `cmk sync [name...]` builds dependencies; `--force` rebuilds them.
-  `cmk update [dependency...]` refreshes dependency pins.
+  `cmk update [dependency|toolchain...]` re-resolves pins.
 
 ## Recipe contract
 
@@ -45,7 +45,7 @@ build-tree consumption, for example exporting a package path in `$CMK_WORK`.
 ## Cache and shared dependencies
 
 Pinned builds use immutable store entries keyed by the recipe, source,
-toolchain, managed CMake and Ninja versions and digests, installed outputs of `needs`, `env`, patches, and extra inputs.
+toolchain, installed outputs of `needs`, `env`, patches, and extra inputs.
 Identical inputs share entries across checkouts; dependent rebuilds track
 changes to prerequisites' installed outputs. `$CMK_STORE_DIR` overrides the
 store location.

@@ -201,7 +201,7 @@ func newInitCommand() *cobra.Command {
 	var options initOptions
 	command := &cobra.Command{
 		Use:   "init",
-		Short: "Scaffold cmk.yaml and clangup.yaml in the current project",
+		Short: "Scaffold cmk.yaml in the current project",
 		Args:  cobra.NoArgs,
 		RunE: func(command *cobra.Command, _ []string) error {
 			flags := command.Flags()
@@ -230,7 +230,7 @@ func newSyncCommand() *cobra.Command {
 		Aliases:           []string{"s"},
 		Short:             "Build external dependencies",
 		Args:              cobra.ArbitraryArgs,
-		ValidArgsFunction: completeDepNames(),
+		ValidArgsFunction: completeDepNames(false),
 		RunE: func(_ *cobra.Command, args []string) error {
 			return cmdSync(args, force)
 		},
@@ -241,10 +241,15 @@ func newSyncCommand() *cobra.Command {
 
 func newUpdateCommand() *cobra.Command {
 	return &cobra.Command{
-		Use:               "update [dependency...]",
-		Short:             "Refresh dependency sources in cmk.lock",
+		Use:   "update [dependency|toolchain|cmake|ninja...]",
+		Short: "Refresh locked versions or upgrade the project toolchain",
+		Long: `Run cmk update to refresh cmk.lock while keeping exact versions in cmk.yaml.
+
+Run cmk update toolchain to install the current release of the host's channel.
+If cmk.yaml pins an exact release, cmk also updates the matching selector.
+A floating channel stays floating. Only the host's toolchain pin changes in cmk.lock.`,
 		Args:              cobra.ArbitraryArgs,
-		ValidArgsFunction: completeDepNames(),
+		ValidArgsFunction: completeDepNames(true),
 		RunE: func(_ *cobra.Command, args []string) error {
 			return cmdUpdate(args)
 		},

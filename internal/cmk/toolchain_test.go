@@ -50,14 +50,24 @@ func TestResolveToolchainUsesClangupInProcess(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	host := &clangup.Project{Root: t.TempDir(), Config: clangup.ProjectConfig{Version: 1, Toolchain: clangup.ToolchainSelectors{"default": "libcxx@23.1.0-1"}}}
-	p := &Project{Host: host}
-	tc, err := p.toolchain()
+	var calls []string
+	prevEnsure := clangupEnsure
+	clangupEnsure = func(selector, requestedTarget string) (*clangup.ResolveResult, error) {
+		calls = append(calls, selector+"#"+requestedTarget)
+		if selector == "libcxx" {
+			selector = "libcxx@23.1.0-1"
+		}
+		return clangup.Ensure(selector, requestedTarget)
+	}
+	t.Cleanup(func() { clangupEnsure = prevEnsure })
+
+	lock := &Lock{}
+	tc, dirty, err := resolveToolchain("libcxx", lock)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if tc.Selector != "libcxx@23.1.0-1" || tc.CXXStdlib != "libc++" || tc.File != toolchainFile {
-		t.Fatalf("unexpected toolchain: %#v", tc)
+	if !dirty || tc.Selector != "libcxx@23.1.0-1" || tc.CXXStdlib != "libc++" || tc.File != toolchainFile {
+		t.Fatalf("unexpected toolchain: %#v, dirty=%v", tc, dirty)
 	}
 	scanner := tc.bundledTool("clang-scan-deps")
 	if scanner != filepath.Join(prefix, "bin", "clang-scan-deps") || tc.StdlibModulesJSON != modulesJSON {
@@ -78,13 +88,12 @@ func TestResolveToolchainUsesClangupInProcess(t *testing.T) {
 			t.Fatalf("cmakeArgs overrode explicit user CMAKE_CXX_STDLIB_MODULES_JSON: %v", overridden)
 		}
 	}
-	lock, err := loadLock(host.Root)
-	if err != nil {
-		t.Fatal(err)
-	}
 	pin := lock.Toolchains[hostPlatform(runtime.GOOS, runtime.GOARCH)]
 	if pin == nil || pin.Selector != "libcxx@23.1.0-1" || pin.Target != target {
 		t.Fatalf("unexpected lock: %#v", lock.Toolchains)
+	}
+	if len(calls) != 1 || calls[0] != "libcxx#"+target {
+		t.Fatalf("first resolve calls = %v", calls)
 	}
 	if tidy, err := tc.command("clang-tidy"); err != nil || tidy != filepath.Join(prefix, "bin", "clang-tidy") {
 		t.Fatalf("clang-tidy = %q, %v", tidy, err)
@@ -93,14 +102,45 @@ func TestResolveToolchainUsesClangupInProcess(t *testing.T) {
 	// Second resolve uses the exact pinned selector directly from CLANGUP_HOME
 	// without requiring a clangup binary on PATH or network access.
 	t.Setenv("PATH", t.TempDir())
-	host.Config.Toolchain["default"] = "libcxx"
-	env, err := host.Sync(clangup.SyncOptions{Locked: true, Offline: true})
-	if err != nil {
-		t.Fatal(err)
+	if _, dirty, err := resolveToolchain("libcxx", lock); err != nil || dirty {
+		t.Fatalf("pinned resolve: dirty=%v, err=%v", dirty, err)
 	}
-	located, err := toolchainFromResult(env.Toolchain)
-	if err != nil || located.Root != prefix || located.File != toolchainFile {
-		t.Fatalf("pinned toolchain: %#v, %v", located, err)
+	if len(calls) != 2 || calls[1] != "libcxx@23.1.0-1#"+target {
+		t.Fatalf("pinned resolve calls = %v", calls)
+	}
+
+	located, err := locateToolchain("libcxx", lock)
+	if err != nil || located == nil || located.Root != prefix || located.File != toolchainFile {
+		t.Fatalf("locateToolchain = %#v, %v", located, err)
+	}
+}
+
+func TestEffectiveSelectorUsesMatchingChannelPin(t *testing.T) {
+	pin := &LockToolchain{Selector: "libcxx@23.1.0-1"}
+	if got := effectiveSelector("libcxx", pin); got != "libcxx@23.1.0-1" {
+		t.Fatalf("effectiveSelector() = %q", got)
+	}
+	if got := effectiveSelector("default", pin); got != "default" {
+		t.Fatalf("effectiveSelector() crossed channels: %q", got)
+	}
+}
+
+func TestToolchainSelectorUsesHostPlatform(t *testing.T) {
+	cfg := ToolchainCfg{
+		"default": "fallback", "linux": "libcxx", "macos": "default",
+		"linux-aarch64": "gcc",
+	}
+	if got := cfg.selectorFor("linux", "amd64"); got != "libcxx" {
+		t.Fatalf("linux selector = %q", got)
+	}
+	if got := cfg.selectorFor("linux", "arm64"); got != "gcc" {
+		t.Fatalf("Linux aarch64 selector = %q", got)
+	}
+	if got := cfg.selectorFor("darwin", "arm64"); got != "default" {
+		t.Fatalf("macOS selector = %q", got)
+	}
+	if got := cfg.selectorFor("freebsd", "amd64"); got != "fallback" {
+		t.Fatalf("fallback selector = %q", got)
 	}
 }
 

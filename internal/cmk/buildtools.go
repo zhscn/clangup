@@ -6,20 +6,22 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 
-	"github.com/zhscn/clangup/internal/clangup"
+	"github.com/zhscn/clangup/internal/clangup/tools"
 )
 
-// BuildTools keeps CMake and CTest together when the project pins CMake.
+// BuildTools holds the resolved cmake, ctest, and ninja executables for a
+// project. When cmake.version or cmake.ninja is set in cmk.yaml, the tool is
+// downloaded into the shared tools directory and pinned in cmk.lock; otherwise
+// it resolves from PATH.
 type BuildTools struct {
-	CMakeSHA256  string
 	CMakeVersion string
 	CMakeBin     string
 	CTestBin     string
 	CMakeBinDir  string // non-empty only when managed by clangup
 
-	NinjaSHA256  string
 	NinjaVersion string
 	NinjaBin     string
 	NinjaBinDir  string // non-empty only when managed by clangup
@@ -68,51 +70,98 @@ func (bt *BuildTools) stampEntries() []string {
 	}
 	var out []string
 	if bt.CMakeVersion != "" {
-		out = append(out, "cmake:"+bt.CMakeVersion+":"+bt.CMakeBin+":"+bt.CMakeSHA256)
+		out = append(out, "cmake:"+bt.CMakeVersion+":"+bt.CMakeBin)
 	}
 	if bt.NinjaVersion != "" {
-		out = append(out, "ninja:"+bt.NinjaVersion+":"+bt.NinjaBin+":"+bt.NinjaSHA256)
+		out = append(out, "ninja:"+bt.NinjaVersion+":"+bt.NinjaBin)
 	}
 	return out
 }
 
-func buildToolsFromEnvironment(project *clangup.Project, env *clangup.ProjectEnvironment) *BuildTools {
-	bt := &BuildTools{}
-	if project != nil {
-		bt.CMakeVersion = project.Config.Tools["cmake"]
-		bt.NinjaVersion = project.Config.Tools["ninja"]
-	}
-	if bt.CMakeVersion == "" {
-		bt.CMakeBin, _ = exec.LookPath("cmake")
-		bt.CTestBin, _ = exec.LookPath("ctest")
-	} else if t := env.Tools["cmake"]; t != nil {
-		bt.CMakeBin = t.Path
-		bt.CMakeBinDir = filepath.Dir(t.Path)
-		bt.CTestBin = filepath.Join(bt.CMakeBinDir, "ctest")
-		bt.CMakeSHA256 = t.SHA256
-	}
-	if bt.NinjaVersion == "" {
-		bt.NinjaBin, _ = exec.LookPath("ninja")
-	} else if t := env.Tools["ninja"]; t != nil {
-		bt.NinjaBin = t.Path
-		bt.NinjaBinDir = filepath.Dir(t.Path)
-		bt.NinjaSHA256 = t.SHA256
-	}
-	return bt
+type buildTool struct {
+	name, version, field string
 }
 
-// dependencyID excludes machine-specific installation paths from store keys.
-func (bt *BuildTools) dependencyID(id string) string {
-	if bt == nil {
-		return id
+func requestedTools(cfg *Config) []buildTool {
+	if cfg == nil {
+		cfg = &Config{}
 	}
-	if bt.CMakeVersion != "" {
-		id += "|cmake:" + bt.CMakeVersion + ":" + bt.CMakeSHA256
+	return []buildTool{
+		{"cmake", cfg.Configure.Version, "cmake.version"},
+		{"ninja", cfg.Configure.Ninja, "cmake.ninja"},
 	}
-	if bt.NinjaVersion != "" {
-		id += "|ninja:" + bt.NinjaVersion + ":" + bt.NinjaSHA256
+}
+
+func resolveBuildTools(cfg *Config, lock *Lock) (*BuildTools, bool, error) {
+	return buildToolPaths(cfg, lock, true)
+}
+
+// Doctor uses the same path selection without installing tools or changing pins.
+func buildToolPaths(cfg *Config, lock *Lock, install bool) (*BuildTools, bool, error) {
+	bt := &BuildTools{}
+	dirty := false
+	for _, tool := range requestedTools(cfg) {
+		if tool.version == "" {
+			if tool.name == "cmake" {
+				bt.CMakeBin, _ = exec.LookPath("cmake")
+				bt.CTestBin, _ = exec.LookPath("ctest")
+			} else {
+				bt.NinjaBin, _ = exec.LookPath("ninja")
+			}
+			continue
+		}
+		pin := lock.toolPin(tool.name, runtime.GOOS, runtime.GOARCH)
+		if pin != nil && !pin.Matches(tool.version) {
+			pin = nil
+		}
+		var found *tools.Installation
+		var err error
+		if install {
+			found, err = tools.Ensure(tool.name, tool.version, pin)
+		} else {
+			found, err = tools.Locate(tool.name, tool.version)
+		}
+		if err != nil {
+			return bt, dirty, err
+		}
+		if tool.name == "cmake" {
+			bt.CMakeVersion = tool.version
+		} else {
+			bt.NinjaVersion = tool.version
+		}
+		if found == nil {
+			continue
+		}
+		if pin != nil && pin.SHA256 != found.SHA256 {
+			return bt, dirty, fmt.Errorf("installed %s@%s does not match cmk.lock", tool.name, tool.version)
+		}
+		if install && lock != nil && pin == nil {
+			*lock.toolFor(tool.name, runtime.GOOS, runtime.GOARCH) = found.Pin
+			dirty = true
+		}
+		if tool.name == "cmake" {
+			bt.CMakeBin = found.Path
+			bt.CMakeBinDir = filepath.Dir(found.Path)
+			bt.CTestBin = filepath.Join(bt.CMakeBinDir, "ctest")
+		} else {
+			bt.NinjaBin = found.Path
+			bt.NinjaBinDir = filepath.Dir(found.Path)
+		}
 	}
-	return id
+	return bt, dirty, nil
+}
+
+func verifyLockedTools(cfg *Config, lock *Lock) error {
+	for _, tool := range requestedTools(cfg) {
+		if tool.version == "" {
+			continue
+		}
+		pin := lock.toolPin(tool.name, runtime.GOOS, runtime.GOARCH)
+		if pin == nil || !pin.Matches(tool.version) {
+			return fmt.Errorf("--locked: cmk.lock does not match %s in cmk.yaml; run `cmk config` (or `cmk update %s`) and commit the lock", tool.field, tool.name)
+		}
+	}
+	return nil
 }
 
 // prependPath prepends dirs ahead of existingPath without duplicates.

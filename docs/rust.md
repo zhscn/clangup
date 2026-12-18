@@ -4,10 +4,13 @@
 
 ## 1. Declaring a crate in `cmk.yaml`
 
-Select the C++ compiler in [`clangup.yaml`](toolchains.md#project-tools). Declare each `staticlib` crate under `rust:` (requires CMake 3.20+):
+Declare each `staticlib` crate under `rust:` (requires CMake 3.20+):
 
 ```yaml
 version: 1
+
+toolchain:
+  default: libcxx
 
 rust:
   rust_cli:

@@ -129,19 +129,12 @@ Use the SHA-256 digest of the exact file contents as the filename and regenerate
 Use this when the two columns of the graph can be built separately. With Ninja Multi-Config, [`cmake.configurations`](reference.md#cmakeconfigurations) gives each configuration its own outputs in the same tree. Select one with `cmk build -c Debug` or `cmk build -c Asan`. In this example Debug enables libc++ checks, Asan instruments C and C++ code, and Release keeps its usual defaults.
 
 ```yaml
-# clangup.yaml
 version: 1
 toolchain:
   default: libcxx
-tools:
-  cmake: "4.5.1"
-  ninja: "1.13.2"
-```
-
-```yaml
-# cmk.yaml
-version: 1
 cmake:
+  version: "4.5.1"
+  ninja: "1.13.2"
   generator: Ninja Multi-Config
   configurations:
     - name: Debug
