@@ -641,6 +641,36 @@ class Project(unittest.TestCase):
         for runtime in ("llvm_runtime", "system_runtime"):
             self.buck2("run", "//client:app", "-m", runtime)
 
+    def test_adapter_configurations(self):
+        self.install_upstream()
+        self.write(
+            "client/BUCK",
+            """
+            load("@rules_cpp//:defs.bzl","cpp_binary")
+            cpp_binary(name="app",srcs=["main.cc"],deps=["Example::Bundle"])
+            cpp_binary(name="local",srcs=["local.cc"])
+        """,
+        )
+        self.write(
+            "client/main.cc", "import vendor.numbers;\nint main(){return answer()!=42;}"
+        )
+        self.write("client/local.cc", "int main(){}")
+        self.buck2("build", "//client:app", "//client:app?release")
+        self.assertEqual(self.actions().count("cmake_deps"), 2)
+        self.write(
+            ".clangup/tools.buckconfig",
+            "".join(
+                line
+                for line in (self.work / ".clangup/tools.buckconfig")
+                .read_text()
+                .splitlines(True)
+                if not line.startswith(("cmake =", "ninja ="))
+            )
+            + "cmake = /missing/cmake\nninja = /missing/ninja",
+        )
+        self.buck2("run", "//client:local")
+        self.assertNotIn("cmake_deps", self.actions())
+
     def test_modifiers(self):
         self.write(
             "client/BUCK",
