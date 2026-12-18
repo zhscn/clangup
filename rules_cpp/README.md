@@ -426,7 +426,7 @@ Its `link_flags` follow its objects into the final link.
 CMake uses language flags for both compilation and driver links. The bridge
 passes C and C++ flags separately and adds link-only options to the executable,
 shared library and module linker flags. This keeps `-stdlib` off C links.
-The toolchain's `cmake_build_type` defaults to an empty string. Prebuilt
+The adapter maps `compilation_mode` values `dbg` and `opt` to Debug and Release. Other modes leave the build type empty. Prebuilt
 archives retain their original instrumentation and ABI.
 
 ### Inline tests

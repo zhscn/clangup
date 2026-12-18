@@ -106,6 +106,15 @@ _interfaces = dynamic_actions(
     },
 )
 
+def _link_flags(tc):
+    # CMake passes language flags to the driver on links. Avoid adding them
+    # twice and keep C++ runtime selection off C-only links.
+    flags = []
+    for group in tc.action_groups:
+        if "link" in group.actions and "c" not in group.actions and "cxx" not in group.actions:
+            flags.extend(group.args)
+    return flags + tc.extra_link_flags
+
 def _resolve(ctx):
     project = ctx.attrs.project[CMakeProject]
     tc = project.tc
@@ -118,11 +127,11 @@ def _resolve(ctx):
         "ninja": project.ninja,
         "prefix": tc.prefix,
         "standard": tc.standard,
-        "mode": tc.cmake_build_type,
+        "mode": {"dbg": "Debug", "opt": "Release"}.get(tc.compilation_mode, ""),
         "cflags": tc.cflags,
         "cxxflags": tc.cxxflags,
         "module_flags": tc.module_flags,
-        "ldflags": tc.link_only_flags,
+        "ldflags": _link_flags(tc),
         "groups": ctx.attrs.groups,
         "offline": project.offline,
     })

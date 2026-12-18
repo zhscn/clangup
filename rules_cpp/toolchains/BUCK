@@ -105,9 +105,9 @@ cc_toolchain(
         "root//platforms:lto[full]": [":full_lto"],
         "DEFAULT": [],
     }),
-    cmake_build_type = select({
-        "root//platforms:compilation_mode[dbg]": "Debug",
-        "root//platforms:compilation_mode[opt]": "Release",
+    compilation_mode = select({
+        "root//platforms:compilation_mode[dbg]": "dbg",
+        "root//platforms:compilation_mode[opt]": "opt",
         "root//platforms:compilation_mode[fastbuild]": "",
     }),
     enable_tests = select({
