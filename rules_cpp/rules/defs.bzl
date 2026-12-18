@@ -164,6 +164,8 @@ def _impl(ctx):
     project = projects.values()[0] if projects else None
     groups = []
     exported = list(ctx.attrs.exported_include_dirs)
+    public_headers = list(ctx.attrs.exported_headers)
+    headers = ctx.attrs.headers + public_headers
     public = list(ctx.attrs.exported_defines)
     definitions = ctx.attrs.defines + public
     # Retain ordered flag groups intact, even when two options share an operand.
@@ -174,11 +176,13 @@ def _impl(ctx):
         child_spec = child[_Library].spec
         dirs = child_spec.exported_include_dirs
         includes.extend(dirs)
+        headers.extend(child_spec.public_headers)
         definitions.extend(child_spec.public)
         preprocessor.update(child_spec.public_flags)
         names.extend(child_spec.exported_names)
         if child.label in forwarded:
             exported.extend(dirs)
+            public_headers.extend(child_spec.public_headers)
             public.extend(child_spec.public)
             public_flags.update(child_spec.public_flags)
             exported_names.extend(child_spec.exported_names)
@@ -188,6 +192,8 @@ def _impl(ctx):
     if names:
         groups = [names] + [group for group in groups if group != names]
     sources = {s.short_path: s for s in ctx.attrs.srcs}
+    if ctx.attrs.static_lib and (sources or ctx.attrs.binary):
+        fail("A prebuilt archive requires a source-free library")
     if not sources and (ctx.attrs.binary or owner):
         fail("{}: expected non-empty srcs".format(ctx.label))
     if len(sources) != len(ctx.attrs.srcs):
@@ -214,7 +220,9 @@ def _impl(ctx):
         flags = flags,
         sources = sources,
         inputs = tc.inputs + ctx.attrs.inputs,
-        headers = ctx.attrs.headers,
+        headers = dedupe(headers),
+        public_headers = dedupe(public_headers),
+        prebuilt = ctx.attrs.static_lib,
         include_dirs = dedupe(includes),
         link_flags = ctx.attrs.link_flags,
     )
@@ -236,6 +244,8 @@ _target = rule(
     impl = _impl,
     attrs = {
         "srcs": attrs.list(attrs.source()),
+        "static_lib": attrs.option(attrs.source(), default = None),
+        "exported_headers": attrs.list(attrs.source(), default = []),
         "headers": attrs.list(attrs.source()),
         "include_dirs": attrs.list(attrs.source(allow_directory = True), default = []),
         "exported_include_dirs": attrs.list(attrs.source(allow_directory = True), default = []),
@@ -290,6 +300,17 @@ def cpp_library(name, deps = [], srcs = None, headers = None, exported_deps = []
         exported_deps = exported_deps,
         exported_modules = exported_modules,
         inline_tests = False,
+        **kwargs
+    )
+
+def cpp_prebuilt_library(name, static_lib, deps = [], headers = [], include_dirs = [], **kwargs):
+    """Publish an SDK archive and its consumer requirements."""
+    _declare(
+        name, "", deps, [], [],
+        static_lib = static_lib,
+        link_style = "static",
+        exported_headers = headers,
+        exported_include_dirs = include_dirs,
         **kwargs
     )
 

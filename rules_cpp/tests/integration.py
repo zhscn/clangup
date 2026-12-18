@@ -1120,6 +1120,40 @@ cc_toolchain(""",
             ["leaf.cppm"], ["leaf.cppm", "mid.cppm", "both.cc", "main.cc"]
         )
 
+    def test_sdk(self):
+        self.write(
+            "sdk/BUCK",
+            """
+            load("@rules_cpp//:defs.bzl","cpp_prebuilt_library","cpp_library")
+            cpp_library(name="producer",srcs=["sdk.cc"],headers=[])
+            cpp_library(name="support",srcs=["support.cc"],headers=[],link_style="static")
+            cpp_prebuilt_library(name="sdk", static_lib=":producer[archive]", include_dirs=["inc"],
+                exported_defines=["SDK_ABI=2"],deps=[":support"])
+            cpp_library(name="left",srcs=[],exported_deps=[":sdk"],visibility=["PUBLIC"])
+            cpp_library(name="right",srcs=[],exported_deps=[":sdk"],visibility=["PUBLIC"])
+        """,
+        )
+        self.write("sdk/sdk.cc", "int support(); int value(){return support()+1;}")
+        self.write("sdk/support.cc", "int support(){return 20;}")
+        self.write(
+            "sdk/inc/sdk.h", "int value(); inline int answer(){return value()*SDK_ABI;}"
+        )
+        self.write(
+            "client/BUCK",
+            """
+            load("@rules_cpp//:defs.bzl","cpp_binary")
+            cpp_binary(name="app", deps=["//sdk:left","//sdk:right"])
+        """,
+        )
+        self.write("client/main.cc", "#include <sdk.h>\nint main(){return answer();}")
+        self.assert_program("//client:app", 42)
+        self.replace("sdk/sdk.cc", "+1", "+2")
+        self.assert_program("//client:app", 44)
+        self.assertFalse(any("main.cc" in a for a in self.actions()))
+        self.replace("sdk/inc/sdk.h", "*SDK_ABI", "+SDK_ABI")
+        self.assert_program("//client:app", 24)
+        self.assert_program("//client:app", 24, *RELEASE)
+
     def test_archive(self):
         for name, deps, code in [
             ("base", [], "int base(){return 21;}"),
