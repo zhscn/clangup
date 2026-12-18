@@ -30,3 +30,24 @@ func TestConfiguredGraph(t *testing.T) {
 		t.Fatal(issues)
 	}
 }
+
+func TestReviewVisibility(t *testing.T) {
+	unit := func(s string) File { return File{Unit: Parse([]byte(s))} }
+	graph := map[string]Target{
+		"app": {Name: "app", Direct: []string{"lib"}, Files: []File{unit("import lib;")}},
+		"lib": {Name: "lib", Forward: []string{"dep"}, Files: []File{unit("export module lib;\nexport import dep;"), unit("export module extra;")}},
+		"dep": {Name: "dep", Files: []File{unit("export module dep;")}},
+	}
+	if got := ReviewVisibility(graph); len(got) != 2 || got[0].Code != "review-public-module" || got[1].Code != "review-forwarded-edge" {
+		t.Fatal(got)
+	}
+	graph["client"] = Target{Direct: []string{"app"}, Files: []File{unit("import dep;\nimport extra;")}}
+	graph["app"] = Target{Name: "app", Forward: []string{"lib"}, Files: graph["app"].Files}
+	if got := ReviewVisibility(graph); len(got) != 0 {
+		t.Fatal(got)
+	}
+	graph["client"] = Target{Incomplete: true}
+	if got := ReviewVisibility(graph); len(got) != 0 {
+		t.Fatal(got)
+	}
+}

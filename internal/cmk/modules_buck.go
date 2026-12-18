@@ -97,5 +97,9 @@ func checkBuckModules(path, cwd string, opts moduleCheckOptions) (*moduleCheckRe
 	for name := range graph {
 		report.Findings = append(report.Findings, cxxmodules.CheckGraph(graph, name, opts.Advisory)...)
 	}
+	if opts.Advisory {
+		report.Findings = append(report.Findings, cxxmodules.ReviewVisibility(graph)...)
+	}
+
 	return report, nil
 }
