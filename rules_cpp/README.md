@@ -190,6 +190,22 @@ Use `select` for ABI-specific archives or pass a generated artifact such as
 Its link dependencies travel with the archive. Use `exported_deps` for dependencies
 whose headers or modules must also be accessible to the SDK consumer.
 
+### Linux shared libraries
+
+Set `link_style = "shared"` on a library. Its own objects use `-fPIC` and
+also back the archive subtarget. Set `pic = True` on any static or object
+libraries embedded into it. The SONAME is `lib<target>.so`. Clang's default
+symbol visibility applies unless the target supplies visibility flags.
+
+The `[shared]` directory contains the library and its transitive shared
+dependencies. Libraries use an origin-relative search path. Executables and
+inline test runners load dependencies from `$ORIGIN/runtime`. Copy that
+directory with the executable when staging it elsewhere. A
+`cpp_prebuilt_library` accepts `shared_lib` instead of `static_lib` for a
+Linux shared object whose SONAME matches its basename. Declare its runtime
+dependencies in `deps` and ensure it searches its own directory. Conflicting
+runtime file names fail analysis.
+
 ### Static libraries
 
 Build `//lib:net[archive]` for a deterministic archive of the target's own

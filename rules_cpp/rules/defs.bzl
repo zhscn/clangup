@@ -63,7 +63,7 @@ def _emit(ctx, spec, children, project, groups, bundle, indices):
     impact = ctx.actions.declare_output("impact.json")
     plan = ctx.actions.declare_output("graph.json")
     db = ctx.actions.declare_output("compile_commands.json", has_content_based_path = False)
-    out = ctx.actions.declare_output(ctx.label.name if spec.binary else "objects", dir = not spec.binary)
+    out = ctx.actions.declare_output(ctx.label.name if spec.binary else "objects", dir = not spec.binary, has_content_based_path = False)
     outputs = {"impact": impact.as_output(), "plan": plan.as_output(), "default": out.as_output(), "database": db.as_output()}
     graph = {}
     for child in children:
@@ -99,20 +99,29 @@ def _emit(ctx, spec, children, project, groups, bundle, indices):
         sub[kind] = [DefaultInfo(sub_targets = units)]
     if bundle:
         sub["cmake"] = [DefaultInfo(default_output = bundle.manifest)]
-    if not spec.binary:
+    if not spec.binary and not spec.shared_lib:
         archive = ctx.actions.declare_output("lib" + ctx.label.name + ".a")
         outputs["archive"] = archive.as_output()
         sub["archive"] = [DefaultInfo(default_output = archive)]
+    if spec.shared:
+        shared = ctx.actions.declare_output("shared", dir = True)
+        outputs["shared"] = shared.as_output()
+        sub["shared"] = [DefaultInfo(default_output = shared)]
+    runtime = []
+    if spec.runtime and (spec.binary or spec.section_flag):
+        libs = ctx.actions.declare_output("runtime", dir = True, has_content_based_path = False)
+        outputs["runtime"] = libs.as_output()
+        runtime.append(libs)
     infos = []
     if spec.section_flag:
-        test = ctx.actions.declare_output("check", has_content_based_path = True)
+        test = ctx.actions.declare_output("check", has_content_based_path = not runtime)
         outputs["test"] = test.as_output()
-        infos.append(ExternalRunnerTestInfo(type = "custom", command = [cmd_args(test)]))
-        sub["test"] = [DefaultInfo(default_output = test), RunInfo(args = cmd_args(test))]
+        infos.append(ExternalRunnerTestInfo(type = "custom", command = [cmd_args(test, hidden = runtime)]))
+        sub["test"] = [DefaultInfo(default_output = test, other_outputs = runtime), RunInfo(args = cmd_args(test, hidden = runtime))]
     index = compile_units(ctx, spec, bundle, indices, outputs)
-    infos.append(DefaultInfo(default_output = out, sub_targets = sub))
+    infos.append(DefaultInfo(default_output = out, sub_targets = sub, other_outputs = runtime if spec.binary else []))
     if spec.binary:
-        infos.append(RunInfo(args = cmd_args(out)))
+        infos.append(RunInfo(args = cmd_args(out, hidden = runtime)))
     else:
         infos.append(_Library(spec = spec, graph = graph, children = children, project = project, groups = groups, index = index))
     return infos
@@ -130,7 +139,8 @@ def _impl(ctx):
     tc = ctx.attrs._tc[ClangInfo]
     owner = ctx.attrs.module
     flags = list(ctx.attrs.compiler_flags)
-    if ctx.attrs.pic:
+    shared = ctx.attrs.link_style == "shared"
+    if shared or ctx.attrs.pic:
         flags.append("-fPIC")
     section_flag = None
     if ctx.attrs.inline_tests and tc.enable_tests:
@@ -208,6 +218,10 @@ def _impl(ctx):
         owner = owner,
         binary = ctx.attrs.binary,
         archive = ctx.attrs.link_style == "static",
+        shared = shared,
+        soname = ctx.attrs.shared_lib.basename if ctx.attrs.shared_lib else "lib" + ctx.label.name + ".so",
+        shared_lib = ctx.attrs.shared_lib,
+        runtime = any([c[_Library].spec.runtime or c[_Library].spec.shared for c in children]),
         forward = [child.label in forwarded for child in children],
         exported_modules = ctx.attrs.exported_modules,
         exported_include_dirs = dedupe(exported),
@@ -244,6 +258,7 @@ _target = rule(
     impl = _impl,
     attrs = {
         "srcs": attrs.list(attrs.source()),
+        "shared_lib": attrs.option(attrs.source(), default = None),
         "static_lib": attrs.option(attrs.source(), default = None),
         "exported_headers": attrs.list(attrs.source(), default = []),
         "headers": attrs.list(attrs.source()),
@@ -254,7 +269,7 @@ _target = rule(
         "inputs": attrs.list(attrs.source(), default = []),
         "module": attrs.string(),
         "binary": attrs.bool(),
-        "link_style": attrs.enum(["objects", "static"], default = "objects"),
+        "link_style": attrs.enum(["objects", "static", "shared"], default = "objects"),
         "pic": attrs.bool(default = False),
         "inline_tests": attrs.bool(default = False),
         "defines": attrs.list(attrs.string(), default = []),
@@ -303,12 +318,15 @@ def cpp_library(name, deps = [], srcs = None, headers = None, exported_deps = []
         **kwargs
     )
 
-def cpp_prebuilt_library(name, static_lib, deps = [], headers = [], include_dirs = [], **kwargs):
-    """Publish an SDK archive and its consumer requirements."""
+def cpp_prebuilt_library(name, static_lib = None, shared_lib = None, deps = [], headers = [], include_dirs = [], **kwargs):
+    """Publish an SDK library and its consumer requirements."""
+    if (shared_lib == None) == (static_lib == None):
+        fail("Supply exactly one of static_lib and shared_lib")
     _declare(
         name, "", deps, [], [],
         static_lib = static_lib,
-        link_style = "static",
+        shared_lib = shared_lib,
+        link_style = "shared" if shared_lib != None else "static",
         exported_headers = headers,
         exported_include_dirs = include_dirs,
         **kwargs

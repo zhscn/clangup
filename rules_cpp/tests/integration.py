@@ -1150,6 +1150,61 @@ cc_toolchain(""",
             ["leaf.cppm"], ["leaf.cppm", "mid.cppm", "both.cc", "main.cc"]
         )
 
+    def test_shared(self):
+        self.write(
+            "lib/BUCK",
+            """
+            load("@rules_cpp//:defs.bzl","cpp_library","cpp_module")
+            cpp_library(name="base",srcs=["base.cc"],link_style="shared")
+            cpp_module(name="math",srcs=["math.cppm"],deps=[":base"],link_style="shared",visibility=["PUBLIC"])
+        """,
+        )
+        self.write("lib/base.cc", "int base(){return 41;}")
+        self.write(
+            "lib/math.cppm",
+            "module;\nint base();\nexport module math;\nexport int value(){return base()+1;}",
+        )
+        self.write(
+            "app/BUCK",
+            """
+            load("@rules_cpp//:defs.bzl","cpp_binary","cpp_module")
+            cpp_module(name="check",srcs=["check.cc"],deps=["//lib:math"],inline_tests=True)
+            cpp_binary(name="app",srcs=["main.cc"],deps=["//lib:math"])
+        """,
+        )
+        self.write(
+            "app/check.cc",
+            'export module check;\nimport math;\n#ifdef CPP_TEST\nCPP_TEST_CASE("shared"){CPP_CHECK(value()==42); }\n#endif',
+        )
+        self.write("app/main.cc", "import math;\nint main(){return value();}")
+        app = "//app:app"
+        exe = self.output(app)
+        self.assertEqual(subprocess.run([exe], env={}).returncode, 42)
+        self.buck2("test", "//app:check")
+        self.replace("lib/base.cc", "41", "42")
+        self.assert_program(app, 43)
+        self.assertFalse(any("main.cc" in a for a in self.actions()))
+        self.assertCountEqual(
+            [f.name for f in self.output("//lib:math[shared]").iterdir()],
+            ["libbase.so", "libmath.so"],
+        )
+
+        shutil.copyfile(
+            self.output("//lib:math[shared]") / "libbase.so",
+            self.work / "lib/libbase.so",
+        )
+        self.replace(
+            "lib/BUCK",
+            '"cpp_library","cpp_module"',
+            '"cpp_prebuilt_library","cpp_module"',
+        )
+        self.replace(
+            "lib/BUCK",
+            'cpp_library(name="base",srcs=["base.cc"],link_style="shared")',
+            'cpp_prebuilt_library(name="base",shared_lib="libbase.so")',
+        )
+        self.assert_program(app, 43)
+
     def test_sdk(self):
         self.write(
             "sdk/BUCK",
