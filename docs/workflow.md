@@ -22,6 +22,8 @@ cmk test
 cmk run -c Asan
 ```
 
+The generated `cmake.version` and `cmake.ninja` select managed tools. The first configure installs missing packages and pins their checksums in `cmk.lock`. Commit the lockfile with `cmk.yaml`. Remove either field to use that tool from `PATH`.
+
 For non-interactive scripts, pass `-y` and explicit flags (use `--configs` to compose `asan`, `ubsan`, `tsan`, `fuzz`, `hardening`, or `none`):
 
 ```sh
@@ -33,6 +35,8 @@ cmk new myapp --toolchain libcxx --launcher ccache --asan=false
 > To scaffold a C++23 module library with an application and a test, pass `--modules`. See [C++20 and C++23 modules](cxx-modules.md).
 
 ### Adopt an existing CMake repository
+
+`cmk init` leaves CMake and Ninja on `PATH` so the project keeps its existing tool selection. Uncomment the version fields to opt into managed tools.
 
 Run `cmk init` from the project root to generate `cmk.yaml` with host and repository detection (installed toolchains, `ccache`/`sccache`, vendor directories like `third_party/`, and `.gitignore` entries):
 

@@ -1,0 +1,60 @@
+name: cmk integration
+
+on:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  integration:
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-24.04, ubuntu-24.04-arm, macos-15]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6
+        with:
+          go-version-file: go.mod
+      - name: Build CLIs and install the test toolchain
+        run: |
+          export PATH="$RUNNER_TEMP/bin:$PATH"
+          mkdir -p "$RUNNER_TEMP/bin"
+          CGO_ENABLED=0 go build -trimpath -o "$RUNNER_TEMP/bin/" ./cmd/...
+          clangup install libcxx
+          clangup default libcxx
+          echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
+          echo "$(clangup path libcxx)/bin" >> "$GITHUB_PATH"
+          for tool in cmake@4.5.1 ninja@1.13.2; do
+            exe="$(clangup tool install "$tool")"
+            "$exe" --version
+            dirname "$exe" >> "$GITHUB_PATH"
+          done
+      - name: Exercise native builds and module checks
+        run: |
+          clang++ --version
+          clang-scan-deps --version
+          if [[ "$RUNNER_OS" == Linux && "$RUNNER_ARCH" == X64 ]]; then
+            tests='^TestIntegration'
+          else
+            tests='^TestIntegration(NewModules|CmkModules|ModuleRoot)'
+          fi
+          go test -tags integration ./internal/cmk -run "$tests" -count=1 -v | tee "$RUNNER_TEMP/integration.log"
+          grep -q '^--- PASS: TestIntegrationNewModulesScaffoldLifecycle' "$RUNNER_TEMP/integration.log"
+          if grep '^--- SKIP: TestIntegration' "$RUNNER_TEMP/integration.log"; then
+            exit 1
+          fi
+      - name: Run the quickstart
+        working-directory: ${{ runner.temp }}
+        run: |
+          cmk new hello -y --toolchain libcxx --launcher none --asan
+          cd hello
+          cmk run hello
+          cmk test --locked
+          cmk run -c Asan hello

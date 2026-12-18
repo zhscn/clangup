@@ -6,6 +6,11 @@ on:
       - v*
 
 jobs:
+  integration:
+    permissions:
+      contents: read
+    uses: ./.github/workflows/cmk-integration.yml
+
   build:
     strategy:
       matrix:
@@ -72,10 +77,12 @@ jobs:
           if-no-files-found: error
 
   release:
-    needs: [build, clion-plugin]
+    needs: [integration, build, clion-plugin]
     runs-on: ubuntu-24.04
     permissions:
       contents: write
+      attestations: write
+      id-token: write
     steps:
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
         with:
@@ -92,7 +99,48 @@ jobs:
       - name: Write checksums
         working-directory: dist
         run: sha256sum clangup-* cmk-* > SHA256SUMS
+      - name: Attest release artifacts
+        uses: actions/attest-build-provenance@977bb373ede98d70efdf65b84cb5f73e068dcc2a # v3
+        with:
+          subject-path: dist/*
       - name: Publish GitHub Release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: gh release create "$GITHUB_REF_NAME" dist/* --verify-tag --generate-notes
+        run: |
+          flags=()
+          if [[ "$GITHUB_REF_NAME" == *-* ]]; then flags+=(--prerelease); fi
+          gh release create "$GITHUB_REF_NAME" dist/* --verify-tag --generate-notes "${flags[@]}"
+
+  publish-public-files:
+    needs: release
+    if: ${{ !contains(github.ref_name, '-') }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    concurrency: clangup-public-files
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+      - name: Synchronize the latest stable installer and schema
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          UPLOAD_ENDPOINT: ${{ vars.CLANGUP_UPLOAD_ENDPOINT }}
+        run: |
+          latest="$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)"
+          if [[ "$latest" != "$GITHUB_REF_NAME" ]]; then
+            echo "Keeping the public files for $latest"
+            exit 0
+          fi
+          token="$(curl -fsS -H "Authorization: bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=clangup-r2-uploader" | jq -er .value)"
+          echo "::add-mask::$token"
+          curl -fsS --retry 4 -X POST -H "Authorization: Bearer $token" "${UPLOAD_ENDPOINT%/}/v1/cli:publish"
+          for file in install.sh schemas/cmk.schema.json; do
+            curl -fsS --retry 4 "https://dl.clangup.dev/$file?rev=$GITHUB_SHA" -o "$RUNNER_TEMP/${file##*/}"
+          done
+          cmp install.sh "$RUNNER_TEMP/install.sh"
+          cmp internal/cmk/schema/cmk.schema.json "$RUNNER_TEMP/cmk.schema.json"
+          sh "$RUNNER_TEMP/install.sh" --bin-dir "$RUNNER_TEMP/bin"
+          for cli in clangup cmk; do
+            test "$("$RUNNER_TEMP/bin/$cli" version)" = "$cli ${GITHUB_REF_NAME#v}"
+          done

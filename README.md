@@ -9,17 +9,21 @@ Keep targets and usage requirements in `CMakeLists.txt`. Keep toolchain selectio
 
 ## Installation
 
-Install prebuilt `clangup` and `cmk` binaries on Linux or macOS (`x86_64` / `aarch64`):
+Install prebuilt `clangup` and `cmk` binaries on Linux (x86-64 or ARM64) or macOS (Apple Silicon):
 
 ```sh
 curl -fsSL https://dl.clangup.dev/install.sh | sh
 ```
 
-The installer writes to `~/.local/bin` by default (override with `CLANGUP_BIN_DIR` or `--bin-dir`). You can also install from source with Go or download archives from [GitHub Releases](https://github.com/zhscn/clangup/releases):
+Run the installer again to update both commands to the latest stable release. Replace `| sh` with `| sh -s -- --completion bash` to install shell completions for both commands. Fish and Zsh users can select `fish` or `zsh`. For Zsh, add the printed directory to `fpath` before running `compinit`.
+
+The installer writes to `~/.local/bin` by default (override with `CLANGUP_BIN_DIR` or `--bin-dir`). You can also install from source with Go or download binaries from [GitHub Releases](https://github.com/zhscn/clangup/releases):
 
 ```sh
 go install ./cmd/clangup ./cmd/cmk
 ```
+
+Add the installation directory to `PATH` if needed. With the default directory, run `export PATH="$HOME/.local/bin:$PATH"` in your shell.
 
 ## Quickstart
 
@@ -30,7 +34,7 @@ clangup install libcxx    # bundled static libc++ + LLD on Linux (x86-64-v3); Ap
 clangup default libcxx
 ```
 
-See [Managing toolchains](docs/toolchains.md) for the `default`, `libcxx`, and `gcc` channel matrix.
+On older x86-64 Linux CPUs, select `default` in place of `libcxx` throughout the quickstart. See [Managing toolchains](docs/toolchains.md) for the `default`, `libcxx`, and `gcc` channel matrix.
 
 ### 2. Create and run a project
 
@@ -41,6 +45,8 @@ cmk run
 cmk run -c Asan
 cmk test
 ```
+
+New projects pin CMake 4.5.1 and Ninja 1.13.2 in `cmk.yaml`. The first build downloads both tools, checks their SHA256 digests and records the selected packages in `cmk.lock`. Commit both project files.
 
 For an existing CMake project, generate `cmk.yaml` with `cmk init`, or run `cmk build`, `run`, `test`, `tu`, `fmt`, and `lint` directly against an already-configured build directory without `cmk.yaml`.
 
@@ -79,8 +85,13 @@ Documentation is split into **core tools** (for every C/C++ project), **speciali
 
 ### Reference & internals
 
+- **[Release policy](docs/releases.md)** — Stable interfaces, distribution checks and release verification.
 - **[Reference manual](docs/reference.md)** — Complete `cmk.yaml` specification, CMake injection & staleness rules, recipe environment contract, CLI flags, `clangup` consumer JSON protocol, and environment variables.
 - **[CLion integration](integrations/clion-cmk/README.md)** — JetBrains CLion plugin delegating `cmk-*` presets to `cmk config --if-stale`.
 - **[Building toolchains](channels/README.md)** — Upstream versions, patches, and the channel release pipeline.
 - **[Linux libc++ module manifest](docs/linux-libcxx-module-manifest.md)** — How `clangup` pairs its static libc++ with its module manifest on Linux.
 - **[Build configurations across C++ dependencies](docs/cxx-build-configurations.md)** — Design notes comparing multi-configuration dependency graphs across Bazel, Cargo, CMake 4.5, and `cmk`.
+
+## License
+
+The project is licensed under the [MIT License](LICENSE). Third-party components and distributed toolchains retain their own licenses.

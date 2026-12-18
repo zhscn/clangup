@@ -12,6 +12,9 @@ on:
       - .github/scripts/*.sh
       - docker/clangup-seed/version.env
       - .github/workflows/clangup-release.yml
+      - .github/workflows/cmk-integration.yml
+      - install.sh
+      - tools/*.py
       - cmd/**
       - internal/**
       - channels/**
@@ -30,6 +33,9 @@ on:
       - .github/scripts/*.sh
       - docker/clangup-seed/version.env
       - .github/workflows/clangup-release.yml
+      - .github/workflows/cmk-integration.yml
+      - install.sh
+      - tools/*.py
       - cmd/**
       - internal/**
       - channels/**
@@ -41,6 +47,11 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  integration:
+    permissions:
+      contents: read
+    uses: ./.github/workflows/cmk-integration.yml
+
   check:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
@@ -66,6 +77,8 @@ jobs:
 
       - name: Check build scripts
         run: |
+          sh -n install.sh
+          python3 -m unittest discover -s tools -p 'test_*.py'
           python3 -m py_compile channels/build/*.py
           python3 -m unittest discover -s channels/build -p 'test_*.py'
           python3 -m unittest discover -s channels/llvm -p 'test_*.py'

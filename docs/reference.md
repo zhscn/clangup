@@ -14,6 +14,8 @@ For task-oriented guides, see:
 
 `cmk.yaml` resides at the project root, declares `version: 1`, and rejects unknown fields (`KnownFields` strict decoding).
 
+`cmk new` pins CMake 4.5.1 and Ninja 1.13.2. `cmk init` leaves both versions unset. The defaults in the tables below apply when a field is omitted.
+
 ### Editor JSON Schema
 
 `cmk init` and `cmk new` emit a `yaml-language-server` modeline on line 1:
@@ -422,7 +424,7 @@ cmk collects exports in dependency name order before appending project, preset, 
 - **`cmk install [--prefix <dir>] [--component <name>] [--strip] [--no-build]`** — Build and install via `cmake --install`.
 - **[`cmk prepare [source...]`](cxx-modules.md#4-preparing-module-dependencies-for-tools-cmk-prepare)** — Prepare generated Rust headers, Ninja module maps and required BMIs. Omit the source list to cover the selected configuration. Existing unmanaged trees must export `compile_commands.json`.
 - **`cmk modules cmake [-o|--output <file>]`** — Print or write the embedded standalone `CmkModules.cmake` helper (`cmk_module_library` and `cmk_module_executable`). All discovered files enter `CXX_MODULES`. See [declaring targets and ordinary sources](cxx-modules.md#declaring-targets-and-ordinary-sources).
-- **`cmk modules check [dir...] [-b|-p|-c] [--strict-names] [--module <name>] [--interface-ext <ext>]... [--source-ext <ext>]... [--private-dir <name>] [--platform-dir <name>] [--json]`** — Check C++ module file-set membership, `PUBLIC`/`PRIVATE` visibility, imports of implementation partitions by interfaces, missing interface partition re-exports, duplicates, and optional path-to-module naming consistency. `--module` sets the root name for `--strict-names`. Use `--interface-ext` and `--source-ext` to override the interface and implementation partition suffixes for directory discovery and naming checks. Exits `0` when clean, `1` on findings, and `2` on usage or operational errors.
+- **`cmk modules check [dir...] [-b <dir>|-p <preset>] [-c <config>] [--advisory] [--strict-names] [--module <name>] [--interface-ext <ext>]... [--source-ext <ext>]... [--private-dir <name>] [--platform-dir <name>] [--json]`** — Check C++ module file-set membership, `PUBLIC`/`PRIVATE` visibility, imports of implementation partitions by interfaces, missing interface partition re-exports, duplicates, and optional path-to-module naming consistency. `--module` sets the root name for `--strict-names`. Use `--interface-ext` and `--source-ext` to override the interface and implementation partition suffixes for directory discovery and naming checks. `--advisory` requests a review of module dependencies and visibility in the configured graph. Exits `0` when clean or when all findings are advisory, `1` on layout errors, and `2` on usage or operational errors.
 - **`cmk build-tu [source-or-target...]`** (`tu`) — Build Ninja object targets resolved from source paths, exact object target names, or unambiguous substrings.
 - **`cmk fmt [path...] [-a|--all | -s|--staged | -u|--unstaged | --commit <rev> | --branch[=<base>]] [-j|--jobs <n>] [-d|--dry-run | --check] [--diff] [--json] [-v|--verbose]`** (`f`) — Run `clang-format` on selected files or directories (directories are walked recursively, skipping hidden directories, CMake/Ninja build trees, and `format.ignore`). Exits `0` when clean/formatted, `1` when check/diff finds unformatted files, and `2` on configuration or tool errors.
 - **`cmk lint [path...] [-b|-p|-c] [-i|--interactive | -a|--all | -s|--staged | -u|--unstaged | --commit <rev> | --branch[=<base>]] [-j|--jobs <n>] [--fix] [-W|--warnings-as-errors] [--json] [-v|--verbose]`** (`l`) — Run `clang-tidy`, deduplicating identical diagnostics across translation units (such as shared headers). With `--fix` and multiple files/jobs, exports fixes in parallel and applies them via `clang-apply-replacements` (falling back to serial `--fix` when unavailable). Exits `0` when clean (or warnings only without `-W`), `1` on lint errors/warnings-as-errors, and `2` on configuration or tool errors.
@@ -507,10 +509,6 @@ index. See [when an upstream release is removed](toolchains.md#when-an-upstream-
 | `CLANGUP_CMAKE_DOWNLOAD_BASE` | `https://github.com/Kitware/CMake/releases/download` | Kitware archives and checksum lists |
 | `CLANGUP_TOOLS_BASE_URL` | Base of `CLANGUP_INDEX_URL` | Ninja and patched CMake release manifests and archives |
 | `CLANGUP_CMK_DOWNLOAD_BASE` | `https://github.com/zhscn/clangup/releases/download` | cmk executables and `SHA256SUMS` |
-
-If unset, the tool directory, Kitware download base, and R2 base also accept
-`CMK_TOOLS_DIR`, `CMK_CMAKE_DOWNLOAD_BASE`, and `CMK_TOOLS_BASE_URL`,
-respectively. Both CLIs use the same precedence.
 
 ### `cmk`
 

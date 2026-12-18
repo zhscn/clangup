@@ -241,10 +241,12 @@ At the top level, pass an explicit `ROOT` subdirectory to avoid scanning the pro
 cmk modules check
 cmk modules check --strict-names
 cmk modules check src/ --strict-names --module myapp
-cmk modules check --json
+cmk modules check --advisory --json
 ```
 
 With a configured build tree, `cmk modules check` reads the CMake File API codemodel for actual file sets, visibility, explicit sources, exclusions, and the active platform. This also works for projects that list their own sources. Re-run `cmk config` if the metadata is stale. `cmk doctor` runs the same read-only check alongside its compiler, standard library, scanning, and `import std;` checks.
+
+Use `cmk modules check --advisory` to review dependencies against the configured graph. Findings with a `review-` prefix need human review. A dependency may supply headers or link libraries even when no source imports its modules. Missing graph information limits which visibility suggestions the checker can make.
 
 Before configuration, pass one library root per directory argument. This mode assumes the helper's library layout and checks all platforms, including overlapping scopes such as `unix/` and `linux/`. Use repeated `--interface-ext` or `--source-ext` flags to match custom extension lists and `--private-dir` or `--platform-dir` to match renamed directories. Directory mode cannot see CMake exclusions or executable visibility.
 
@@ -272,7 +274,7 @@ Before configuration, pass one library root per directory argument. This mode as
 
 The naming check assumes one root prefix per target. For layouts with partitions of independent dotted modules such as `net.http:client`, use the default checks. Ordinary target sources are exempt from naming checks.
 
-`cmk modules check` exits with `0` for a clean check, `1` for findings, and `2` if the check could not finish.
+`cmk modules check` exits with `0` for a clean check or advisory findings alone, `1` for layout errors, and `2` if the check could not finish.
 
 ## 4. Preparing module dependencies for tools (`cmk prepare`)
 

@@ -2,6 +2,7 @@
 set -eu
 
 repository="zhscn/clangup"
+completion=
 bin_dir="${CLANGUP_BIN_DIR:-${HOME:+$HOME/.local/bin}}"
 
 usage() {
@@ -9,7 +10,7 @@ usage() {
 Install the latest clangup and cmk release for the current platform.
 
 Usage:
-  install.sh [--bin-dir DIR]
+  install.sh [--bin-dir DIR] [--completion bash|fish|zsh]
 
 Environment:
   CLANGUP_BIN_DIR  Default installation directory (default: ~/.local/bin)
@@ -26,6 +27,13 @@ while [ "$#" -gt 0 ]; do
     --bin-dir=*)
       bin_dir=${1#*=}
       shift
+      ;;
+    --completion)
+      case "${2:-}" in
+        bash|fish|zsh) completion=$2 ;;
+        *) echo "install.sh: --completion requires bash, fish or zsh" >&2; exit 2 ;;
+      esac
+      shift 2
       ;;
     -h|--help)
       usage
@@ -121,6 +129,28 @@ done
 if [ "$os" = darwin ] && command -v xattr >/dev/null 2>&1; then
   xattr -d com.apple.quarantine "${bin_dir}/clangup" 2>/dev/null || true
   xattr -d com.apple.quarantine "${bin_dir}/cmk" 2>/dev/null || true
+fi
+
+if [ -n "$completion" ]; then
+  case "$completion" in
+    bash) dir="${XDG_DATA_HOME:-$HOME/.local/share}/bash-completion/completions" ;;
+    fish) dir="${XDG_CONFIG_HOME:-$HOME/.config}/fish/completions" ;;
+    zsh) dir="${XDG_DATA_HOME:-$HOME/.local/share}/zsh/site-functions" ;;
+  esac
+  mkdir -p "$dir"
+  for tool in clangup cmk; do
+    case "$completion" in
+      bash) name=$tool ;;
+      fish) name=$tool.fish ;;
+      zsh) name=_$tool ;;
+    esac
+    "${bin_dir}/${tool}" completion "$completion" > "${tmp_dir}/$name"
+    install -m 0644 "${tmp_dir}/$name" "$dir/$name"
+  done
+  echo "Installed $completion completions in $dir"
+  if [ "$completion" = zsh ]; then
+    echo "Add $dir to fpath before compinit."
+  fi
 fi
 
 echo "Installed $("${bin_dir}/clangup" version) and $("${bin_dir}/cmk" version) in ${bin_dir}"

@@ -1,0 +1,37 @@
+name: CLI distribution check
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '26 5 * * 1'
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Check public downloads and the preceding stable release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          curl -fsSL --retry 3 https://dl.clangup.dev/install.sh -o install.sh
+          sh install.sh --bin-dir "$RUNNER_TEMP/bin" --completion bash
+          export PATH="$RUNNER_TEMP/bin:$PATH"
+          curl -fsSL --retry 3 https://dl.clangup.dev/schemas/cmk.schema.json -o schema.json
+          jq -e '.type == "object" and .properties.cmake != null' schema.json
+          latest="$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)"
+          for cli in clangup cmk; do
+            test "$("$cli" version)" = "$cli ${latest#v}"
+          done
+          previous="$(gh api "repos/$GITHUB_REPOSITORY/releases" --jq '[.[] | select(.draft == false and .prerelease == false)][1].tag_name')"
+          if [[ -n "$previous" && "$previous" != null ]]; then
+            gh release download "$previous" -R "$GITHUB_REPOSITORY" -p SHA256SUMS -p cmk-linux-amd64 -p clangup-linux-amd64
+            sha256sum -c --ignore-missing SHA256SUMS
+            for cli in clangup cmk; do
+              chmod +x "$cli-linux-amd64"
+              test "$("./$cli-linux-amd64" version)" = "$cli ${previous#v}"
+            done
+          fi
