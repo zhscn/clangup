@@ -12,6 +12,7 @@ import (
 	"regexp"
 	"runtime"
 	"strings"
+	"time"
 
 	"github.com/zhscn/clangup/internal/clangup/toolchain"
 	"github.com/zhscn/clangup/internal/platform"
@@ -53,20 +54,15 @@ func (p Pin) Matches(version string) bool {
 		err == nil && u.Host != "" && (u.Scheme == "https" || u.Scheme == "http")
 }
 
-func setting(name, legacy, fallback string) string {
+func setting(name, fallback string) string {
 	if v := os.Getenv(name); v != "" {
 		return v
-	}
-	if legacy != "" {
-		if v := os.Getenv(legacy); v != "" {
-			return v
-		}
 	}
 	return fallback
 }
 
 func r2Base() (string, error) {
-	if base := setting("CLANGUP_TOOLS_BASE_URL", "CMK_TOOLS_BASE_URL", ""); base != "" {
+	if base := os.Getenv("CLANGUP_TOOLS_BASE_URL"); base != "" {
 		return strings.TrimRight(base, "/"), nil
 	}
 	u, err := url.Parse(toolchain.IndexURL())
@@ -95,17 +91,21 @@ func Resolve(name, version string) (Pin, error) {
 	}
 	client := toolchain.NewClient()
 	var pin Pin
-	var err error
-	switch {
-	case name == "ninja" || privateCMake.MatchString(version):
-		pin, err = resolveR2(client, name, version)
-	case name == "cmake":
-		base := setting("CLANGUP_CMAKE_DOWNLOAD_BASE", "CMK_CMAKE_DOWNLOAD_BASE", "https://github.com/Kitware/CMake/releases/download")
-		pin, err = resolveChecksums(client, base, version, "cmake-"+version+"-SHA-256.txt", kitwareAsset(version))
-	case name == "cmk":
-		base := setting("CLANGUP_CMK_DOWNLOAD_BASE", "", "https://github.com/zhscn/clangup/releases/download")
-		pin, err = resolveChecksums(client, base, version, "SHA256SUMS", "cmk-"+runtime.GOOS+"-"+runtime.GOARCH)
-	}
+	client.HTTP.Timeout = time.Minute
+	err := toolchain.RetryTransfer(func() error {
+		var err error
+		switch {
+		case name == "ninja" || privateCMake.MatchString(version):
+			pin, err = resolveR2(client, name, version)
+		case name == "cmake":
+			base := setting("CLANGUP_CMAKE_DOWNLOAD_BASE", "https://github.com/Kitware/CMake/releases/download")
+			pin, err = resolveChecksums(client, base, version, "cmake-"+version+"-SHA-256.txt", kitwareAsset(version))
+		case name == "cmk":
+			base := setting("CLANGUP_CMK_DOWNLOAD_BASE", "https://github.com/zhscn/clangup/releases/download")
+			pin, err = resolveChecksums(client, base, version, "SHA256SUMS", "cmk-"+runtime.GOOS+"-"+runtime.GOARCH)
+		}
+		return err
+	})
 	if err != nil {
 		return Pin{}, fmt.Errorf("resolving %s@%s for %s: %w", name, version, platform.Host(), err)
 	}

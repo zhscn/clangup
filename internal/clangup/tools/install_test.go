@@ -108,7 +108,7 @@ func TestFailedInstallIsNeverPublished(t *testing.T) {
 	}
 }
 
-func TestLegacyCacheAndUnmanagedDirectories(t *testing.T) {
+func TestUnmanagedDirectories(t *testing.T) {
 	t.Setenv("CLANGUP_TOOLS_DIR", t.TempDir())
 	pin := Pin{Version: "1.13.2", URL: "https://unused.invalid/ninja", SHA256: strings.Repeat("1", 64)}
 	loc, err := installationPath("ninja", pin.Version)
@@ -125,11 +125,10 @@ func TestLegacyCacheAndUnmanagedDirectories(t *testing.T) {
 	if err := Uninstall("ninja", pin.Version); err == nil {
 		t.Fatal("removed unmanaged directory")
 	}
-	if err := os.WriteFile(filepath.Join(dir, ".cmk-ready"), []byte(pin.SHA256+"\n"), 0o644); err != nil {
-		t.Fatal(err)
+	if _, err := Ensure("ninja", pin.Version, &pin); err == nil || !strings.Contains(err.Error(), "receipt") {
+		t.Fatalf("expected a missing receipt error, got %v", err)
 	}
-	found, err := Ensure("ninja", pin.Version, &pin)
-	if err != nil || found.Pin != pin {
-		t.Fatalf("legacy install: %+v %v", found, err)
+	if data, err := os.ReadFile(filepath.Join(dir, "bin/ninja")); err != nil || string(data) != "fixture" {
+		t.Fatal("changed unmanaged directory")
 	}
 }

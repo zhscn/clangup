@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"strings"
 
 	"github.com/zhscn/clangup/internal/clangup/archive"
 	"github.com/zhscn/clangup/internal/clangup/toolchain"
@@ -22,7 +21,7 @@ type Installation struct {
 }
 
 func Root() (string, error) {
-	if dir := setting("CLANGUP_TOOLS_DIR", "CMK_TOOLS_DIR", ""); dir != "" {
+	if dir := os.Getenv("CLANGUP_TOOLS_DIR"); dir != "" {
 		return filepath.Abs(dir)
 	}
 	root, err := toolchain.DataRoot()
@@ -81,19 +80,7 @@ func executable(dir, name string) (string, error) {
 func readPin(dir, version string) (*Pin, error) {
 	data, err := os.ReadFile(filepath.Join(dir, receipt))
 	if os.IsNotExist(err) {
-		// Earlier cmk installations recorded the verified digest only.
-		data, err = os.ReadFile(filepath.Join(dir, ".cmk-ready"))
-		if os.IsNotExist(err) {
-			return nil, nil
-		}
-		if err != nil {
-			return nil, err
-		}
-		digest := strings.TrimSpace(string(data))
-		if !digestPattern.MatchString(digest) {
-			return nil, fmt.Errorf("invalid tool checksum in %s", dir)
-		}
-		return &Pin{Version: version, SHA256: digest}, nil
+		return nil, nil
 	}
 	if err != nil {
 		return nil, err
@@ -145,7 +132,14 @@ func Ensure(name, version string, locked *Pin) (*Installation, error) {
 	if err != nil {
 		return nil, err
 	}
-	if installed != nil && locked == nil && installed.URL != "" {
+	if installed == nil {
+		if _, err := os.Lstat(loc.dir()); err == nil {
+			return nil, fmt.Errorf("tool directory %s has no installation receipt; move it aside before installing", loc.dir())
+		} else if !os.IsNotExist(err) {
+			return nil, err
+		}
+	}
+	if installed != nil && locked == nil {
 		return installed, nil
 	}
 	if locked == nil {

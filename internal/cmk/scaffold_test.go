@@ -62,6 +62,9 @@ func TestInitDetectsEnvironmentAndLoadsCleanly(t *testing.T) {
 	if err != nil || !managed {
 		t.Fatalf("loadConfig failed: managed=%v err=%v", managed, err)
 	}
+	if cfg.Configure.Version != "" || cfg.Configure.Ninja != "" {
+		t.Fatal("init should preserve system tool selection")
+	}
 	if cfg.Toolchain["default"] != "libcxx" {
 		t.Fatalf("toolchain.default = %q, want libcxx", cfg.Toolchain["default"])
 	}
@@ -212,8 +215,8 @@ func TestNewDetectsEnvironmentAndScaffoldsModernTemplate(t *testing.T) {
 	cmkYAMLText := string(cmkYAMLData)
 	for _, want := range []string{
 		schemaModeline,
-		"# version: \"4.5.1\"  # Use \"4.5.1-clangup.1\" for the patched build.",
-		"# ninja: \"1.13.2\"",
+		"  version: \"4.5.1\"  # Use \"4.5.1-clangup.1\" for the patched build.",
+		"  ninja: \"1.13.2\"",
 		"# rust:",
 		"# install:",
 	} {
@@ -225,6 +228,9 @@ func TestNewDetectsEnvironmentAndScaffoldsModernTemplate(t *testing.T) {
 	cfg, managed, err := loadConfig(projDir)
 	if err != nil || !managed {
 		t.Fatalf("loadConfig failed: managed=%v err=%v", managed, err)
+	}
+	if cfg.Configure.Version != "4.5.1" || cfg.Configure.Ninja != "1.13.2" {
+		t.Fatalf("unexpected tool pins: %q %q", cfg.Configure.Version, cfg.Configure.Ninja)
 	}
 	if cfg.Toolchain["default"] != "libcxx" {
 		t.Fatalf("toolchain.default = %q, want libcxx", cfg.Toolchain["default"])

@@ -8,7 +8,9 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"sync/atomic"
 	"testing"
+	"time"
 )
 
 func TestSyncIndexCachesMetadata(t *testing.T) {
@@ -91,5 +93,35 @@ func TestIndexStatusAndConflicts(t *testing.T) {
 		if err := ValidateIndex(index); err == nil {
 			t.Errorf("accepted invalid deletion %s", id)
 		}
+	}
+}
+
+func TestToolDownloadRetriesInterruptedTransfers(t *testing.T) {
+	var requests atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch requests.Add(1) {
+		case 1:
+			w.Write([]byte("partial"))
+			w.(http.Flusher).Flush()
+			<-r.Context().Done()
+		case 2:
+			w.Header().Set("Content-Length", "100")
+			w.Write([]byte("truncated"))
+		default:
+			w.Write([]byte("complete"))
+		}
+	}))
+	defer server.Close()
+	digest := sha256.Sum256([]byte("complete"))
+	dest := filepath.Join(t.TempDir(), "download")
+	client := NewClient()
+	if err := client.downloadTool(server.URL, dest, hex.EncodeToString(digest[:]), time.Second); err != nil {
+		t.Fatal(err)
+	}
+	if data, err := os.ReadFile(dest); err != nil || string(data) != "complete" || requests.Load() != 3 {
+		t.Fatalf("download = %q, err = %v, requests = %d", data, err, requests.Load())
+	}
+	if err := client.DownloadSHA256(server.URL, dest, "wrong"); err == nil || requests.Load() != 4 {
+		t.Fatal("checksum failure should stop immediately")
 	}
 }

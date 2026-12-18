@@ -1,6 +1,7 @@
 package toolchain
 
 import (
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -159,17 +160,56 @@ func (client *Client) Download(location string, object Object, destination strin
 	} else if !os.IsNotExist(err) {
 		return err
 	}
-	return client.download(location, destination, object.SHA256, offset, object.Size)
+	return client.transfer(context.Background(), location, destination, object.SHA256, offset, object.Size, nil)
 }
 
 // DownloadSHA256 verifies releases whose publishers supply only a checksum.
 // Without an expected length the download starts at byte zero.
 func (client *Client) DownloadSHA256(location, destination, digest string) error {
-	return client.download(location, destination, digest, 0, -1)
+	return client.downloadTool(location, destination, digest, 60*time.Second)
 }
 
-func (client *Client) download(location, destination, expected string, offset, expectedSize int64) error {
-	request, err := http.NewRequest(http.MethodGet, location, nil)
+func (client *Client) downloadTool(location, destination, digest string, idle time.Duration) error {
+	return RetryTransfer(func() error {
+		ctx, cancel := context.WithCancelCause(context.Background())
+		timer := time.AfterFunc(idle, func() { cancel(context.DeadlineExceeded) })
+		err := client.transfer(ctx, location, destination, digest, 0, -1, func() { timer.Reset(idle) })
+		timer.Stop()
+		if err != nil && context.Cause(ctx) == context.DeadlineExceeded {
+			err = fmt.Errorf("download stalled for %s: %w", idle, context.DeadlineExceeded)
+		}
+		cancel(nil)
+		return err
+	})
+}
+
+// RetryTransfer repeats interrupted reads of immutable release data. Local
+// filesystem errors and rejected checksums must reach the caller immediately.
+func RetryTransfer(read func() error) error {
+	for attempt := 1; ; attempt++ {
+		err := read()
+		if attempt == 3 || !(errors.Is(err, context.DeadlineExceeded) || errors.Is(err, io.ErrUnexpectedEOF) || errors.Is(err, io.EOF)) {
+			return err
+		}
+		time.Sleep(time.Duration(attempt) * 250 * time.Millisecond)
+	}
+}
+
+type progressReader struct {
+	io.Reader
+	progress func()
+}
+
+func (r progressReader) Read(b []byte) (int, error) {
+	n, err := r.Reader.Read(b)
+	if n > 0 {
+		r.progress()
+	}
+	return n, err
+}
+
+func (client *Client) transfer(ctx context.Context, location, destination, expected string, offset, expectedSize int64, progress func()) error {
+	request, err := http.NewRequestWithContext(ctx, http.MethodGet, location, nil)
 	if err != nil {
 		return err
 	}
@@ -209,7 +249,11 @@ func (client *Client) download(location, destination, expected string, offset, e
 		}
 		existing.Close()
 	}
-	written, copyErr := io.Copy(io.MultiWriter(file, digest), response.Body)
+	var body io.Reader = response.Body
+	if progress != nil {
+		body = progressReader{body, progress}
+	}
+	written, copyErr := io.Copy(io.MultiWriter(file, digest), body)
 	closeErr := file.Close()
 	if copyErr != nil {
 		return copyErr

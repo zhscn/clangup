@@ -356,11 +356,8 @@ func TestConfigToolVersionValidation(t *testing.T) {
 
 func TestClangupCMakePackage(t *testing.T) {
 	const version = "4.5.1-clangup.1"
-	t.Setenv("CLANGUP_TOOLS_DIR", "")
-	t.Setenv("CLANGUP_CMAKE_DOWNLOAD_BASE", "")
-	t.Setenv("CLANGUP_TOOLS_BASE_URL", "")
-	t.Setenv("CMK_TOOLS_DIR", t.TempDir())
-	t.Setenv("CMK_CMAKE_DOWNLOAD_BASE", "invalid://kitware")
+	t.Setenv("CLANGUP_TOOLS_DIR", t.TempDir())
+	t.Setenv("CLANGUP_CMAKE_DOWNLOAD_BASE", "invalid://kitware")
 	archive, sha := makeTarZst(t, map[string]string{
 		"bin/cmake": "#!/bin/sh\necho cmake version 4.5.1\n",
 		"bin/ctest": "#!/bin/sh\necho ctest version 4.5.1\n",
@@ -378,7 +375,7 @@ func TestClangupCMakePackage(t *testing.T) {
 		}
 	}))
 	defer srv.Close()
-	t.Setenv("CMK_TOOLS_BASE_URL", srv.URL)
+	t.Setenv("CLANGUP_TOOLS_BASE_URL", srv.URL)
 	cfg := &Config{Version: 1, Configure: ConfigureCfg{Version: version}}
 	lock := &Lock{Version: 1}
 	bt, dirty, err := resolveBuildTools(cfg, lock)
