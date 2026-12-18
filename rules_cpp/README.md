@@ -17,6 +17,26 @@ cpp_module(
 )
 ```
 
+## Start a standalone project
+
+Run these commands from the rules_cpp checkout with `clangup` on PATH.
+Choose a new or empty destination. Add `--offline` to reuse installed tools.
+
+```sh
+python3 new.py ../demo
+cd ../demo
+clangup sync --locked
+eval "$(clangup env --project)"
+buck2 test //:math
+buck2 run //:app -m release
+```
+
+The starter vendors the rule cell from HEAD or `--revision`. Commit the
+snapshot and `cmk.lock`. Edit `BUCK` for sources and dependencies,
+`PACKAGE`, `platforms` and `toolchains` for policy, and `clangup.yaml` for
+executable pins. Run `clangup sync` after editing pins. To add CMake
+dependencies later, pin CMake and Ninja and configure a vendor project.
+
 ## Run the example
 
 Use a recent Buck2 with the bundled prelude, `dynamic_output_new`, and anonymous
