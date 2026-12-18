@@ -38,20 +38,6 @@ Ordinary dependencies generally inherit the current configuration. A rule can ap
 
 Once a rule selects a feature, [C++ toolchain flag sets](https://bazel.build/docs/cc-toolchain-config-reference) can map it to the relevant actions. For ASan, a Clang toolchain could apply `-fsanitize=address -fno-omit-frame-pointer` to compilation and `-fsanitize=address` to the executable link. The [C++ rules](https://bazel.build/reference/be/c-cpp) also expose `copts` and `local_defines` for the target itself and `defines` for requirements that reach consumers. A rule building a module still has to identify which options affect that action.
 
-### Buck2 makes the role of each dependency explicit
-
-Buck2 resolves configurations and transitions to produce a [configured target graph](https://buck2.build/docs/users/commands/cquery/). Analysis then produces the actions to run. A rule can describe a library, a code generator and a compiler as distinct [kinds of dependencies](https://buck2.build/docs/api/build/attrs/).
-
-| Rule attribute | Configuration choice |
-| --- | --- |
-| `attrs.dep()` | Build an ordinary dependency such as `core` in the target configuration. |
-| `attrs.exec_dep()` | Build the generator for the platform where the action runs. |
-| `attrs.toolchain_dep()` | Resolve a toolchain compatible with the target and execution platforms. |
-| `attrs.transition_dep()` | Apply a transition before configuring a dependency. |
-| `attrs.split_transition_dep()` | Request several configurations of one dependency. |
-
-This distinction matters even on a single machine. A generator should still run when the application targets a different platform. A project might also choose an optimized third-party library for a debug application. [Buck2 configurations](https://buck2.build/docs/rule_authors/configurations/) and [transitions](https://buck2.build/docs/rule_authors/configuration_transitions/) give rule authors the mechanism to express those choices. The project defines the meaning of settings such as hardening.
-
 ### Cargo limits the choices to common cases
 
 Cargo's [profiles and overrides](https://doc.rust-lang.org/cargo/reference/profiles.html#overrides) let the workspace root set defaults and make exceptions by package or build role. A development build can keep workspace code easy to debug while optimizing external dependencies and build tools.
@@ -73,13 +59,13 @@ With an explicit `--target`, [`rustflags`](https://doc.rust-lang.org/cargo/refer
 
 ### What this means for cmk
 
-| Question | CMake 4.5 | Cargo | Bazel and Buck2 |
+| Question | CMake 4.5 | Cargo | Bazel |
 | --- | --- | --- | --- |
 | How can a dependency get different settings? | Select a build configuration or define separate targets. | Override supported settings by package or role. | Configure the target along each dependency edge. |
 | Can a single declaration produce different builds? | Across build configurations, with special handling for some module providers. | In specific cases such as host and target builds. | Whenever the graph requires different configured instances. |
 | Who separates a build tool from target code? | The project supplies a host tool or arranges a separate build. | Cargo handles build scripts and procedural macros. | The rule describes which tools run on the execution platform. |
 
-Cargo demonstrates how far a small set of overrides can go. Bazel and Buck2 show what a general solution requires. The distinction matters for cmk because CMake already makes a limited form of this choice when it builds an imported module.
+Cargo demonstrates how far a small set of overrides can go. Bazel shows what a general solution requires. The distinction matters for cmk because CMake already makes a limited form of this choice when it builds an imported module.
 
 ## Where CMake 4.5.1 can build two variants
 

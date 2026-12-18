@@ -1,7 +1,6 @@
 package tools
 
 import (
-	"bytes"
 	"crypto/sha256"
 	"fmt"
 	"net/http"
@@ -13,15 +12,12 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
-
-	"github.com/klauspost/compress/zstd"
-	"github.com/zhscn/clangup/internal/platform"
 )
 
 func TestExactVersions(t *testing.T) {
 	t.Setenv("CLANGUP_TOOLS_DIR", filepath.Join(t.TempDir(), "uncreated"))
 	for _, test := range []struct{ name, version string }{
-		{"cmk", "0.9.0"}, {"ninja", "1.13.2"}, {"cmake", "4.5.1"}, {"cmake", "4.5.1-clangup.1"}, {"buck2", "2026-12-15"},
+		{"cmk", "0.9.0"}, {"ninja", "1.13.2"}, {"cmake", "4.5.1"}, {"cmake", "4.5.1-clangup.1"},
 	} {
 		if err := Validate(test.name, test.version); err != nil {
 			t.Fatal(err)
@@ -35,7 +31,7 @@ func TestExactVersions(t *testing.T) {
 			t.Fatalf("unexpected lookup: %v %v", found, err)
 		}
 	}
-	if Validate("buck2", "2026-02-29") == nil || Validate("other", "1.0") == nil {
+	if Validate("other", "1.0") == nil {
 		t.Fatal("invalid selection accepted")
 	}
 	if _, err := os.Stat(os.Getenv("CLANGUP_TOOLS_DIR")); !os.IsNotExist(err) {
@@ -89,57 +85,6 @@ func TestConcurrentCmkInstall(t *testing.T) {
 	}
 	if _, err := Ensure("cmk", "0.9.0", &cached.Pin); err != nil {
 		t.Fatal(err)
-	}
-}
-
-func TestBuck2Release(t *testing.T) {
-	t.Setenv("CLANGUP_TOOLS_DIR", t.TempDir())
-	target := platform.HostTarget()
-	if target == "arm64-apple-darwin" {
-		target = "aarch64-apple-darwin"
-	}
-	filename := "buck2-" + target + ".zst"
-	var buf bytes.Buffer
-	zw, err := zstd.NewWriter(&buf)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := zw.Write([]byte("buck2 fixture")); err != nil {
-		t.Fatal(err)
-	}
-	if err := zw.Close(); err != nil {
-		t.Fatal(err)
-	}
-	var count atomic.Int32
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		switch r.URL.Path {
-		case "/tags/2026-12-15":
-			fmt.Fprintf(w, `{"tag_name":"2026-12-15","assets":[{"name":%q,"browser_download_url":%q,"digest":"sha256:%x"}]}`, filename, "http://"+r.Host+"/download", sha256.Sum256(buf.Bytes()))
-		case "/tags/2026-12-01":
-			fmt.Fprintf(w, `{"tag_name":"2026-12-01","assets":[{"name":%q,"browser_download_url":%q}]}`, filename, "http://"+r.Host+"/download")
-		case "/download":
-			count.Add(1)
-			_, _ = w.Write(buf.Bytes())
-		default:
-			http.NotFound(w, r)
-		}
-	}))
-	defer server.Close()
-	t.Setenv("CLANGUP_BUCK2_RELEASES_URL", server.URL)
-	if _, err := Resolve("buck2", "2026-12-01"); err == nil {
-		t.Fatal("missing publisher checksum accepted")
-	}
-	pin, err := Resolve("buck2", "2026-12-15")
-	if err != nil || count.Load() != 0 {
-		t.Fatalf("resolve downloaded the artifact or failed: %v", err)
-	}
-	t.Setenv("CLANGUP_BUCK2_RELEASES_URL", "invalid://unused")
-	installed, err := Ensure("buck2", pin.Version, &pin)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if data, err := os.ReadFile(installed.Path); err != nil || string(data) != "buck2 fixture" {
-		t.Fatalf("bad binary %q: %v", data, err)
 	}
 }
 

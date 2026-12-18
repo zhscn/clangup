@@ -12,7 +12,6 @@ import (
 	"regexp"
 	"runtime"
 	"strings"
-	"time"
 
 	"github.com/zhscn/clangup/internal/clangup/toolchain"
 	"github.com/zhscn/clangup/internal/platform"
@@ -42,13 +41,8 @@ func Validate(name, version string) error {
 		if numericVersion.MatchString(version) {
 			return nil
 		}
-	case "buck2":
-		if _, err := time.Parse(time.DateOnly, version); err == nil {
-			return nil
-		}
-		return fmt.Errorf("invalid buck2 version %q, use a release date (YYYY-MM-DD)", version)
 	default:
-		return fmt.Errorf("unknown tool %q (expected cmake, ninja, cmk or buck2)", name)
+		return fmt.Errorf("unknown tool %q (expected cmake, ninja or cmk)", name)
 	}
 	return fmt.Errorf("invalid %s version %q, specify an exact release", name, version)
 }
@@ -111,8 +105,6 @@ func Resolve(name, version string) (Pin, error) {
 	case name == "cmk":
 		base := setting("CLANGUP_CMK_DOWNLOAD_BASE", "", "https://github.com/zhscn/clangup/releases/download")
 		pin, err = resolveChecksums(client, base, version, "SHA256SUMS", "cmk-"+runtime.GOOS+"-"+runtime.GOARCH)
-	case name == "buck2":
-		pin, err = resolveBuck2(client, version)
 	}
 	if err != nil {
 		return Pin{}, fmt.Errorf("resolving %s@%s for %s: %w", name, version, platform.Host(), err)
@@ -179,35 +171,4 @@ func resolveR2(client *toolchain.Client, name, version string) (Pin, error) {
 		return Pin{Version: version, URL: base + "/" + key, SHA256: strings.ToLower(item.Artifact.SHA256)}, nil
 	}
 	return Pin{}, fmt.Errorf("target %s not published", target)
-}
-
-func resolveBuck2(client *toolchain.Client, version string) (Pin, error) {
-	var release struct {
-		Tag    string `json:"tag_name"`
-		Assets []struct {
-			Name   string `json:"name"`
-			URL    string `json:"browser_download_url"`
-			Digest string `json:"digest"`
-		} `json:"assets"`
-	}
-	base := setting("CLANGUP_BUCK2_RELEASES_URL", "", "https://api.github.com/repos/meta/buck2/releases")
-	if err := client.JSON(strings.TrimRight(base, "/")+"/tags/"+version, &release); err != nil {
-		return Pin{}, err
-	}
-	if release.Tag != version {
-		return Pin{}, fmt.Errorf("unexpected Buck2 release tag %q", release.Tag)
-	}
-	// Buck2 uses Rust target triples, including aarch64 on Apple Silicon.
-	target := strings.Replace(platform.HostTarget(), "arm64-apple-darwin", "aarch64-apple-darwin", 1)
-	filename := "buck2-" + target + ".zst"
-	for _, asset := range release.Assets {
-		if asset.Name == filename {
-			hash, ok := strings.CutPrefix(asset.Digest, "sha256:")
-			if !ok {
-				return Pin{}, fmt.Errorf("missing SHA256 for %s", filename)
-			}
-			return Pin{Version: version, URL: asset.URL, SHA256: strings.ToLower(hash)}, nil
-		}
-	}
-	return Pin{}, fmt.Errorf("%s not published", filename)
 }

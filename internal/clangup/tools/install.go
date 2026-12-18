@@ -3,12 +3,9 @@ package tools
 import (
 	"encoding/json"
 	"fmt"
-	"io"
 	"os"
 	"path/filepath"
 	"strings"
-
-	"github.com/klauspost/compress/zstd"
 
 	"github.com/zhscn/clangup/internal/clangup/archive"
 	"github.com/zhscn/clangup/internal/clangup/toolchain"
@@ -190,8 +187,8 @@ func stage(name string, pin Pin, dir string) error {
 		return err
 	}
 	switch name {
-	case "cmk", "buck2":
-		err = installBinary(file, prefix, name)
+	case "cmk":
+		err = installCmk(file, prefix)
 	case "cmake", "ninja":
 		format := archive.Tool
 		if name == "cmake" && !privateCMake.MatchString(pin.Version) {
@@ -219,42 +216,15 @@ func stage(name string, pin Pin, dir string) error {
 	return os.Rename(prefix, dir)
 }
 
-func installBinary(file, prefix, name string) error {
+func installCmk(file, prefix string) error {
 	bin := filepath.Join(prefix, "bin")
 	if err := os.Mkdir(bin, 0o755); err != nil {
 		return err
 	}
-	out := filepath.Join(bin, name)
-	if name == "cmk" {
-		if err := os.Chmod(file, 0o755); err != nil {
-			return err
-		}
-		return os.Rename(file, out)
-	}
-	in, err := os.Open(file)
-	if err != nil {
+	if err := os.Chmod(file, 0o755); err != nil {
 		return err
 	}
-	defer in.Close()
-	z, err := zstd.NewReader(in)
-	if err != nil {
-		return err
-	}
-	defer z.Close()
-	dst, err := os.OpenFile(out, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o755)
-	if err != nil {
-		return err
-	}
-	const limit = 2 << 30
-	n, err := io.Copy(dst, io.LimitReader(z, limit+1))
-	closeErr := dst.Close()
-	if err != nil {
-		return err
-	}
-	if n == 0 || n > limit {
-		return fmt.Errorf("invalid buck2 executable size %d", n)
-	}
-	return closeErr
+	return os.Rename(file, filepath.Join(bin, "cmk"))
 }
 
 // List enumerates only managed versions installed for this host.
@@ -264,7 +234,7 @@ func List() ([]Installation, error) {
 		return nil, err
 	}
 	result := []Installation{}
-	for _, name := range []string{"buck2", "cmake", "cmk", "ninja"} {
+	for _, name := range []string{"cmake", "cmk", "ninja"} {
 		versions, err := os.ReadDir(filepath.Join(root, name))
 		if os.IsNotExist(err) {
 			continue

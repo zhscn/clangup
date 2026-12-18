@@ -60,7 +60,6 @@ clangup tool install cmk@0.9.0
 clangup tool install cmake@4.5.1
 clangup tool install cmake@4.5.1-clangup.1
 clangup tool install ninja@1.13.2
-clangup tool install buck2@2026-12-15
 
 clangup tool list
 "$(clangup tool path cmake@4.5.1-clangup.1)" --version
@@ -76,7 +75,6 @@ differ from the output of `--version`.
 | `cmake` | `4.5.1-clangup.1` | [Patched CMake](cxx-modules.md#pair-interfaces-with-implementation-partitions) and CTest from clangup R2 |
 | `ninja` | `1.13.2` | Ninja from clangup R2 |
 | `cmk` | `0.9.0` | The `cmk` executable from the corresponding clangup GitHub release |
-| `buck2` | `2026-12-15` | A dated Buck2 GitHub release with a published SHA256 digest |
 
 The installer checks the downloaded SHA256 and the required executables before
 publishing the installation under `$CLANGUP_HOME/tools/<name>/<version>/<platform>`.

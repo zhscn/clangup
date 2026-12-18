@@ -40,7 +40,7 @@ func TestToolCommands(t *testing.T) {
 		}
 		return strings.TrimSpace(stdout.String())
 	}
-	for _, name := range []string{"cmk", "ninja@", "buck2@latest", "cmake@latest", "cmk@0.9.0/.."} {
+	for _, name := range []string{"cmk", "ninja@", "unknown@1.0", "cmake@latest", "cmk@0.9.0/.."} {
 		if result := run(2, "install", name, "--format=json"); !strings.Contains(result, "invalid_spec") {
 			t.Fatal(result)
 		}

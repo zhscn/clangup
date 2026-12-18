@@ -457,7 +457,7 @@ cmk collects exports in dependency name order before appending project, preset, 
 ### Host tool commands
 
 The [host tool installer](toolchains.md#installing-build-tools) accepts exact
-`name@version` selectors for `cmake`, `ninja`, `cmk`, and `buck2`. Each command
+`name@version` selectors for `cmake`, `ninja`, and `cmk`. Each command
 supports `--format text` (the default) or `--format json`.
 
 | Command | Behavior | JSON schema |
@@ -507,7 +507,6 @@ index. See [when an upstream release is removed](toolchains.md#when-an-upstream-
 | `CLANGUP_CMAKE_DOWNLOAD_BASE` | `https://github.com/Kitware/CMake/releases/download` | Kitware archives and checksum lists |
 | `CLANGUP_TOOLS_BASE_URL` | Base of `CLANGUP_INDEX_URL` | Ninja and patched CMake release manifests and archives |
 | `CLANGUP_CMK_DOWNLOAD_BASE` | `https://github.com/zhscn/clangup/releases/download` | cmk executables and `SHA256SUMS` |
-| `CLANGUP_BUCK2_RELEASES_URL` | `https://api.github.com/repos/meta/buck2/releases` | Buck2 release metadata API, queried at `/tags/<version>` |
 
 If unset, the tool directory, Kitware download base, and R2 base also accept
 `CMK_TOOLS_DIR`, `CMK_CMAKE_DOWNLOAD_BASE`, and `CMK_TOOLS_BASE_URL`,

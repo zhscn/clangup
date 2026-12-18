@@ -4,7 +4,7 @@
 
 Keep targets and usage requirements in `CMakeLists.txt`. Keep toolchain selection, multi-config build modes, and external dependencies in `cmk.yaml`, with exact pins recorded in `cmk.lock`.
 
-- **`clangup`** installs prebuilt, PGO/BOLT-optimized Clang and GCC toolchains (`default`, `libcxx`, `gcc` channels) so compiler drivers and C++ runtime ABIs stay consistent across CMake, `FetchContent`, and external build scripts. It also manages [versioned installations of CMake, Ninja, cmk, and Buck2](docs/toolchains.md#installing-build-tools).
+- **`clangup`** installs prebuilt, PGO/BOLT-optimized Clang and GCC toolchains (`default`, `libcxx`, `gcc` channels) so compiler drivers and C++ runtime ABIs stay consistent across CMake, `FetchContent`, and external build scripts. It also manages [versioned installations of CMake, Ninja, and cmk](docs/toolchains.md#installing-build-tools).
 - **`cmk`** drives Ninja Multi-Config builds, sanitizers, single-TU builds, `clang-format`/`clang-tidy`, and IDE presets—and also works on any existing CMake build tree without a `cmk.yaml`.
 
 ## Installation
@@ -83,4 +83,4 @@ Documentation is split into **core tools** (for every C/C++ project), **speciali
 - **[CLion integration](integrations/clion-cmk/README.md)** — JetBrains CLion plugin delegating `cmk-*` presets to `cmk config --if-stale`.
 - **[Building toolchains](channels/README.md)** — Upstream versions, patches, and the channel release pipeline.
 - **[Linux libc++ module manifest](docs/linux-libcxx-module-manifest.md)** — How `clangup` pairs its static libc++ with its module manifest on Linux.
-- **[Build configurations across C++ dependencies](docs/cxx-build-configurations.md)** — Design notes comparing multi-configuration dependency graphs across Bazel, Buck2, Cargo, CMake 4.5, and `cmk`.
+- **[Build configurations across C++ dependencies](docs/cxx-build-configurations.md)** — Design notes comparing multi-configuration dependency graphs across Bazel, Cargo, CMake 4.5, and `cmk`.
