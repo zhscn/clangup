@@ -692,6 +692,23 @@ recorded directory with `-c` replaced by `-fsyntax-only`. Use the full
 compilation database for project indexing and `[module-sources]` for
 cross-target source checks.
 
+For Git filtering, build `go build -o /tmp/cxx-check ./cmd/cxx-check` in
+the clangup repository. Run the binary from the consumer Git root with
+the matching LLVM tools on PATH and checks enabled in `.clang-tidy`.
+
+```sh
+/tmp/cxx-check -staged -format "$db"
+/tmp/cxx-check -branch=main "$db"
+```
+
+Pass one or more prepared databases. Each keeps its configuration and
+BMI paths. Git selects paths and the tools read working tree contents.
+An empty diff runs no checks. Omit both filters to include generated units.
+Only files with compilation commands are selected. The format check uses
+clang-format in dry-run mode. For module visibility and re-export checks,
+pass the configured source manifest to `cmk modules check --buck`.
+
+
 ### Explain a rebuild
 
 Build `//example/app:app[impact]` for the configured native graph. Look up a

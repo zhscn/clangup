@@ -75,13 +75,13 @@ func selectFiles(p *Project, all, staged, unstaged bool, ignore []string, verbos
 	case all:
 		files, err = cxxtools.GitList(p.Root, "ls-files")
 	case staged:
-		files, err = cxxtools.GitList(p.Root, "diff", "--name-only", "--cached")
+		files, err = cxxtools.Changed(p.Root, "")
 	case unstaged:
 		files, err = cxxtools.GitList(p.Root, "diff", "--name-only")
 	default:
 		files, err = cxxtools.GitList(p.Root, "diff", "--name-only", "HEAD")
 		if err != nil {
-			files, err = cxxtools.GitList(p.Root, "diff", "--name-only", "--cached")
+			files, err = cxxtools.Changed(p.Root, "")
 		}
 	}
 	if err != nil {
@@ -286,11 +286,7 @@ func selectScopedFiles(p *Project, scope scopeOptions, ignore []string, verbose 
 		}
 		candidates, err = cxxtools.GitList(p.Root, "diff", "--name-only", "--diff-filter=AM", scope.Commit+"^!")
 	case scope.Branch != "":
-		base, baseErr := cxxtools.ResolveBranchBase(p.Root, scope.Branch)
-		if baseErr != nil {
-			return nil, baseErr
-		}
-		candidates, err = cxxtools.GitList(p.Root, "diff", "--name-only", "--diff-filter=AM", base+"...HEAD")
+		candidates, err = cxxtools.Changed(p.Root, scope.Branch)
 	case scope.All:
 		files, gitErr := selectFiles(p, true, false, false, ignore, verbose)
 		if gitErr == nil {
@@ -596,7 +592,7 @@ func cmdFmt(explicitPaths []string, options fmtOptions, out, errOut io.Writer) e
 			if err != nil {
 				return res{}, err
 			}
-			cmd := cxxtools.Command(p.Root, clangFormat, abs)
+			cmd := cxxtools.Format(p.Root, clangFormat, abs)
 			var stdout, stderr bytes.Buffer
 			cmd.Stdout = &stdout
 			cmd.Stderr = &stderr
@@ -622,7 +618,7 @@ func cmdFmt(explicitPaths []string, options fmtOptions, out, errOut io.Writer) e
 			}, nil
 		}
 		if checkMode {
-			cmd := cxxtools.Command(p.Root, clangFormat, "--output-replacements-xml", abs)
+			cmd := cxxtools.Format(p.Root, clangFormat, abs, "--output-replacements-xml")
 			output, err := cmd.CombinedOutput()
 			if err != nil {
 				return res{}, fmt.Errorf("%s: %s", abs, strings.TrimSpace(string(output)))
@@ -643,7 +639,7 @@ func cmdFmt(explicitPaths []string, options fmtOptions, out, errOut io.Writer) e
 		if err != nil {
 			return res{}, err
 		}
-		cmd := cxxtools.Command(p.Root, clangFormat, "-i", abs)
+		cmd := cxxtools.Format(p.Root, clangFormat, abs, "-i")
 		outBytes, err := cmd.CombinedOutput()
 		if err != nil {
 			return res{}, fmt.Errorf("%s: %s", abs, strings.TrimSpace(string(outBytes)))
@@ -728,8 +724,8 @@ func compileDBFiles(buildDir string) ([]string, error) {
 	return cxxtools.DatabaseFiles(data)
 }
 
-func lintCommandArgs(dir string, cfg LintCfg, warningsAsErrors, fix, useColor bool) []string {
-	args := []string{"-p", dir}
+func lintCommandArgs(cfg LintCfg, warningsAsErrors, fix, useColor bool) []string {
+	var args []string
 	if cfg.HeaderFilter != "" {
 		args = append(args, "-header-filter="+cfg.HeaderFilter)
 	}
@@ -1129,7 +1125,7 @@ func cmdLint(explicitPaths []string, options lintOptions, out, errOut io.Writer)
 		}
 	}
 
-	tidyArgs := lintCommandArgs(lintDBDir, p.Cfg.Lint, options.WarningsAsErrors, options.Fix && !parallelFix, useColor)
+	tidyArgs := lintCommandArgs(p.Cfg.Lint, options.WarningsAsErrors, options.Fix && !parallelFix, useColor)
 
 	type lintItem struct {
 		idx  int
@@ -1151,8 +1147,7 @@ func cmdLint(explicitPaths []string, options lintOptions, out, errOut io.Writer)
 		if parallelFix {
 			args = append(args, "--export-fixes="+filepath.Join(fixesDir, fmt.Sprintf("fix-%06d.yaml", it.idx)))
 		}
-		args = append(args, it.file)
-		cmd := cxxtools.Command(p.Root, clangTidy, args...)
+		cmd := cxxtools.Tidy(p.Root, clangTidy, lintDBDir, it.file, args...)
 		var stdout, stderr bytes.Buffer
 		cmd.Stdout = &stdout
 		cmd.Stderr = &stderr

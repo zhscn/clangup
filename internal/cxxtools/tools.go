@@ -17,16 +17,15 @@ func Command(root, exe string, args ...string) *exec.Cmd {
 	return cmd
 }
 func GitList(root string, args ...string) ([]string, error) {
-	cmd := exec.Command("git", append([]string{"-C", root}, args...)...)
+	cmd := exec.Command("git", append(append([]string{"-C", root}, args...), "-z")...)
 	out, err := cmd.Output()
 	if err != nil {
 		return nil, fmt.Errorf("git %s: %w", strings.Join(args, " "), err)
 	}
-	var files []string
-	for line := range strings.Lines(string(out)) {
-		line = strings.TrimSpace(line)
-		if line != "" {
-			files = append(files, line)
+	files := []string{}
+	for f := range strings.SplitSeq(string(out), "\x00") {
+		if f != "" {
+			files = append(files, f)
 		}
 	}
 	return files, nil
