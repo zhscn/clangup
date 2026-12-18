@@ -34,6 +34,7 @@ type moduleCheckReport struct {
 type moduleCheckOptions struct {
 	treeOptions
 	Buck          bool
+	Advisory      bool
 	StrictNames   bool
 	ModuleName    string
 	InterfaceExts []string
@@ -199,11 +200,14 @@ type codemodelFullReply struct {
 	} `json:"configurations"`
 }
 
+type moduleEdge struct{ ID string }
 type codemodelTargetDetail struct {
-	Name     string `json:"name"`
-	Type     string `json:"type"`
-	Imported bool   `json:"imported"`
-	FileSets []struct {
+	ID                                                string
+	CompileDependencies, InterfaceCompileDependencies []moduleEdge
+	Name                                              string `json:"name"`
+	Type                                              string `json:"type"`
+	Imported                                          bool   `json:"imported"`
+	FileSets                                          []struct {
 		Name            string   `json:"name"`
 		Type            string   `json:"type"`
 		Visibility      string   `json:"visibility"`
@@ -257,6 +261,7 @@ func checkBuildTreeModules(buildDir, config string, opts moduleCheckOptions) (*m
 		Findings:      []cxxmodules.Finding{},
 	}
 
+	graph := map[string]cxxmodules.Target{}
 	for _, ref := range cm.Configurations[cfgIdx].Targets {
 		data, err := os.ReadFile(filepath.Join(replyDir, ref.JSONFile))
 		if err != nil {
@@ -345,6 +350,19 @@ func checkBuildTreeModules(buildDir, config string, opts moduleCheckOptions) (*m
 			}
 		}
 
+		if tgt.ID != "" {
+			t := cxxmodules.Target{Name: tgt.Name, Incomplete: true}
+			for _, e := range tgt.CompileDependencies {
+				t.Direct = append(t.Direct, e.ID)
+			}
+			for _, e := range tgt.InterfaceCompileDependencies {
+				t.Forward = append(t.Forward, e.ID)
+			}
+			for _, e := range entries {
+				t.Files = append(t.Files, cxxmodules.File{Path: e.RelDisplay, Unit: e.Parsed, Visibility: e.Visibility})
+			}
+			graph[tgt.ID] = t
+		}
 		if len(entries) > 0 || targetHasModuleSet {
 			report.Targets++
 			moduleName := tgt.Name
@@ -359,6 +377,9 @@ func checkBuildTreeModules(buildDir, config string, opts moduleCheckOptions) (*m
 		}
 	}
 
+	for key := range graph {
+		report.Findings = append(report.Findings, cxxmodules.CheckGraph(graph, key, opts.Advisory)...)
+	}
 	sortFindings(report.Findings)
 	return report, nil
 }
@@ -554,6 +575,7 @@ func newModulesCheckCommand() *cobra.Command {
 	flags := command.Flags()
 	addTreeFlags(flags, &options.treeOptions)
 	registerTreeFlagCompletions(command, &options.treeOptions)
+	flags.BoolVar(&options.Advisory, "advisory", false, "Include potential unused module edges in configured graph checks")
 	flags.BoolVar(&options.Buck, "buck", false, "Read rules_cpp [module-sources] manifests instead of module directories")
 	flags.BoolVar(&options.StrictNames, "strict-names", false, "Also verify module names match directory paths")
 	flags.StringVar(&options.ModuleName, "module", "", "Root module name for --strict-names")

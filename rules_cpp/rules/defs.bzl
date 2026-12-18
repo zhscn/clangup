@@ -12,7 +12,7 @@ cc_feature = _cc_feature
 cmake = _cmake
 cmake_project = _cmake_project
 
-_Library = provider(fields = ["spec", "children", "project", "groups", "index"])
+_Library = provider(fields = ["spec", "children", "project", "groups", "index", "graph"])
 _Variant = provider(fields = ["index"])
 
 def _specialize(ctx):
@@ -64,15 +64,28 @@ def _emit(ctx, spec, children, project, groups, bundle, indices):
     db = ctx.actions.declare_output("compile_commands.json", has_content_based_path = False)
     out = ctx.actions.declare_output(ctx.label.name if spec.binary else "objects", dir = not spec.binary)
     outputs = {"plan": plan.as_output(), "default": out.as_output(), "database": db.as_output()}
+    graph = {}
+    for child in children:
+        graph.update(child[_Library].graph)
+    graph[spec.label] = {
+        "module": spec.owner,
+        "sources": spec.sources,
+        "exports": spec.exported_modules,
+        "deps": [child[_Library].spec.label for child in children],
+        "forward": [child[_Library].spec.label for child, export in zip(children, spec.forward) if export],
+        "external": spec.names,
+    }
     sources = ctx.actions.write_json("module-sources.json", {
         "version": 1,
         "target": spec.label,
+        "configuration": str(ctx.label),
+        "graph": graph,
         "module": spec.owner,
         "sources": spec.sources,
     }, absolute = True)
     sub = {
         "plan": [DefaultInfo(default_output = plan)],
-        "module-sources": [DefaultInfo(default_output = sources, other_outputs = spec.sources.values())],
+        "module-sources": [DefaultInfo(default_output = sources, other_outputs = [f for node in graph.values() for f in node["sources"].values()])],
         "compilation-database": [DefaultInfo(default_output = db)],
     }
     for kind, suffix in [("object", ".o"), ("bmi", ".pcm")]:
@@ -99,7 +112,7 @@ def _emit(ctx, spec, children, project, groups, bundle, indices):
     if spec.binary:
         infos.append(RunInfo(args = cmd_args(out)))
     else:
-        infos.append(_Library(spec = spec, children = children, project = project, groups = groups, index = index))
+        infos.append(_Library(spec = spec, graph = graph, children = children, project = project, groups = groups, index = index))
     return infos
 
 def _definitions(label, definitions):
