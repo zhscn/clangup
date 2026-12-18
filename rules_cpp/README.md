@@ -574,6 +574,12 @@ For your own project, put the interface sources and interface partitions in a
 project using the options it requires. A package found by `find_package`
 can also provide modules when it exports their sources and the matching
 static library inside the declared tree. A prebuilt PCM alone is insufficient.
+The adapter checks for source and compile-group metadata and rejects language
+mode changes and incompatible provider-specific RTTI, exception and ABI
+options. Move these settings to the consuming toolchain and rebuild the
+library. For an imported archive CMake describes how to compile its interfaces.
+Only the package producer can attest to the original archive's flags. Select a
+matching archive for each runtime and configuration.
 
 Use `exported_deps = ["fmt::fmt-module"]` on a Buck2 library when its consumers
 also need to write `import fmt;`. A private dependency still supplies the

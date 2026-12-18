@@ -159,14 +159,54 @@ def relative_input(path, src, build):
     raise ValueError(f"Unmodelled CMake module input: {path}")
 
 
+def module_options(common, group, path):
+    require(
+        group is not None,
+        f"Missing CMake compile group for {path}. Export a CXX_MODULES file set with its compile requirements",
+    )
+    actual = group_data(group)
+    # A provider can add local diagnostics or generated definitions. Changing
+    # the language mode or ABI would make the rebuilt BMI unsafe to consume.
+    options = actual["options"]
+    require(
+        options[: len(common)] == common,
+        f"Incompatible CMake module flags for {path}. Match the consumer language standard and toolchain",
+    )
+    for flag in options[len(common) :]:
+        if flag.startswith(
+            (
+                "-std=",
+                "-stdlib=",
+                "-fexceptions",
+                "-fno-exceptions",
+                "-frtti",
+                "-fno-rtti",
+                "-fshort-",
+                "-fpack-struct",
+                "-march=",
+                "-mabi=",
+            )
+        ):
+            raise ValueError(
+                f"Incompatible CMake module option {flag} for {path}. Select ABI flags on the consuming toolchain"
+            )
+    return actual, extra_options(common, options)
+
+
 def scan_module(request, src, build, headers, common, target, source, index):
     from makefile_to_dep_file import rewrite_dep_file
 
     path = (src / source["path"]).resolve()
+    require(
+        path.is_file(),
+        f"Missing published CMake module source {path}. Install interface sources with the archive",
+    )
     relative = relative_input(path, src, build)
-    group = target["compileGroups"][source["compileGroupIndex"]]
-    actual = group_data(group)
-    options = extra_options(common, actual["options"])
+    groups = target.get("compileGroups", [])
+    idx = source.get("compileGroupIndex", -1)
+    actual, options = module_options(
+        common, groups[idx] if 0 <= idx < len(groups) else None, path
+    )
     includes = []
     flags = ["-D" + value for value in actual["defines"]]
     for folder, system in actual["includes"]:
