@@ -1,0 +1,136 @@
+--- a/Source/cmCxxModuleMapper.cxx
++++ b/Source/cmCxxModuleMapper.cxx
+@@ -139,4 +139,8 @@
+
+   std::string mm;
++  if (!obj.ElidedPartition.empty()) {
++    // Even a .cppm should compile directly to an object in this case.
++    mm = "-x c++\n";
++  }
+   for (auto const& p : obj.Provides) {
+     auto bmi_loc = loc.BmiGeneratorPathForModule(p.LogicalName);
+--- a/Source/cmDyndepCollation.cxx
++++ b/Source/cmDyndepCollation.cxx
+@@ -366,4 +366,5 @@
+   tdi["exports"] = CollationInformationExports(gt);
+   tdi["config"] = config;
++  tdi["target-unix"] = gt->Makefile->IsOn("UNIX");
+ }
+
+@@ -433,4 +434,5 @@
+   std::vector<CxxModuleExport> Exports;
+   std::string Config;
++  bool ElideUnusedPartitionBmis = false;
+ };
+
+@@ -447,4 +449,8 @@
+       new cmCxxModuleExportInfo);
+
++  export_info->ElideUnusedPartitionBmis =
++    tdi["target-unix"].asBool() &&
++    tdi["compiler-id"].asString() == "Clang" &&
++    tdi["compiler-frontend-variant"].asString() == "GNU";
+   export_info->Config = tdi["config"].asString();
+   if (export_info->Config.empty()) {
+@@ -538,4 +544,45 @@
+ }
+
++void cmDyndepCollation::ElideUnusedPartitionBmis(
++  std::vector<cmScanDepInfo>& objects,
++  cmCxxModuleExportInfo const& exportInfo)
++{
++  if (!exportInfo.ElideUnusedPartitionBmis ||
++      exportInfo.ObjectToFileSet.empty()) {
++    return;
++  }
++
++  // A private partition can only be imported by this target. Inspect every
++  // scan before removing outputs, including imports of object-only units.
++  std::set<std::string> needed;
++  std::set<std::string> seen;
++  for (auto const& obj : objects) {
++    for (auto const& req : obj.Requires) {
++      needed.insert(req.LogicalName);
++    }
++    for (auto const& p : obj.Provides) {
++      if (!seen.insert(p.LogicalName).second) {
++        // Preserve duplicate-provider diagnostics.
++        needed.insert(p.LogicalName);
++      }
++    }
++  }
++
++  for (auto& obj : objects) {
++    if (obj.Provides.size() != 1) {
++      continue;
++    }
++    auto const& p = obj.Provides.front();
++    if (p.IsInterface || p.LogicalName.find(':') == std::string::npos ||
++        !p.CompiledModulePath.empty() || needed.count(p.LogicalName) ||
++        !IsObjectPrivate(obj.PrimaryOutput, exportInfo) ||
++        IsBmiOnly(exportInfo, obj.PrimaryOutput)) {
++      continue;
++    }
++    obj.ElidedPartition = p.LogicalName;
++    obj.Provides.clear();
++  }
++}
++
+ bool cmDyndepCollation::WriteDyndepMetadata(
+   std::string const& lang, std::vector<cmScanDepInfo> const& objects,
+@@ -672,5 +719,5 @@
+       if (bdb_entry != build_database_lookup.end()) {
+         // Clear the provides mapping; we will re-initialize it here.
+-        if (!object.Provides.empty()) {
++        if (has_provides || !object.ElidedPartition.empty()) {
+           bdb_entry->second->Provides.clear();
+         }
+@@ -695,4 +742,9 @@
+     }
+
++    if (!object.ElidedPartition.empty()) {
++      private_modules.insert(object.ElidedPartition);
++      continue;
++    }
++
+     // Verify the fileset type for the object.
+     if (file_set.Type == cm::FileSetMetadata::CXX_MODULES) {
+--- a/Source/cmDyndepCollation.h
++++ b/Source/cmDyndepCollation.h
+@@ -48,4 +48,7 @@
+   static std::unique_ptr<cmCxxModuleExportInfo, cmCxxModuleExportInfoDeleter>
+   ParseExportInfo(Json::Value const& tdi);
++  static void ElideUnusedPartitionBmis(
++    std::vector<cmScanDepInfo>& objects,
++    cmCxxModuleExportInfo const& exportInfo);
+   static bool WriteDyndepMetadata(std::string const& lang,
+                                   std::vector<cmScanDepInfo> const& objects,
+--- a/Source/cmGlobalNinjaGenerator.cxx
++++ b/Source/cmGlobalNinjaGenerator.cxx
+@@ -2883,4 +2883,8 @@
+   }
+
++  if (arg_lang == "CXX" && arg_modmapfmt == "clang") {
++    cmDyndepCollation::ElideUnusedPartitionBmis(objects, export_info);
++  }
++
+   CxxModuleUsage usages;
+
+@@ -3026,4 +3030,8 @@
+   Json::Value target_modules = Json::objectValue;
+   for (cmScanDepInfo const& object : objects) {
++    if (!object.ElidedPartition.empty()) {
++      // Retain the private name for import diagnostics in linked targets.
++      target_modules[object.ElidedPartition]["is-private"] = true;
++    }
+     for (auto const& p : object.Provides) {
+       std::string mod;
+--- a/Source/cmScanDepFormat.h
++++ b/Source/cmScanDepFormat.h
+@@ -35,3 +35,6 @@
+   std::vector<cmSourceReqInfo> Provides;
+   std::vector<cmSourceReqInfo> Requires;
++
++  // Set during collation when the only output needed is the object file.
++  std::string ElidedPartition;
+ };
