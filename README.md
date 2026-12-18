@@ -4,7 +4,7 @@
 
 Keep targets and usage requirements in `CMakeLists.txt`. Keep toolchain selection, multi-config build modes, and external dependencies in `cmk.yaml`, with exact pins recorded in `cmk.lock`.
 
-- **`clangup`** installs prebuilt, PGO/BOLT-optimized Clang and GCC toolchains (`default`, `libcxx`, `gcc` channels) so compiler drivers and C++ runtime ABIs stay consistent across CMake, `FetchContent`, and external build scripts.
+- **`clangup`** installs prebuilt, PGO/BOLT-optimized Clang and GCC toolchains (`default`, `libcxx`, `gcc` channels) so compiler drivers and C++ runtime ABIs stay consistent across CMake, `FetchContent`, and external build scripts. It also manages [versioned installations of CMake, Ninja, cmk, and Buck2](docs/toolchains.md#installing-build-tools).
 - **`cmk`** drives Ninja Multi-Config builds, sanitizers, single-TU builds, `clang-format`/`clang-tidy`, and IDE presets—and also works on any existing CMake build tree without a `cmk.yaml`.
 
 ## Installation

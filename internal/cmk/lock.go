@@ -8,6 +8,7 @@ import (
 
 	"go.yaml.in/yaml/v3"
 
+	"github.com/zhscn/clangup/internal/clangup/tools"
 	"github.com/zhscn/clangup/internal/platform"
 )
 
@@ -16,17 +17,11 @@ const lockFileName = "cmk.lock"
 // Lock pins the resolved inputs that cmk.yaml leaves floating: each
 // platform's exact toolchain release, archive sha256 digests, and git commits.
 type Lock struct {
-	Version    int                             `yaml:"version"`
-	Toolchains map[string]*LockToolchain       `yaml:"toolchains,omitempty"`
-	Tools      map[string]map[string]*LockTool `yaml:"tools,omitempty"`
-	Deps       map[string]*LockDep             `yaml:"dependencies,omitempty"`
+	Version    int                              `yaml:"version"`
+	Toolchains map[string]*LockToolchain        `yaml:"toolchains,omitempty"`
+	Tools      map[string]map[string]*tools.Pin `yaml:"tools,omitempty"`
+	Deps       map[string]*LockDep              `yaml:"dependencies,omitempty"`
 	dirty      bool
-}
-
-type LockTool struct {
-	Version string `yaml:"version,omitempty"`
-	URL     string `yaml:"url,omitempty"`
-	SHA256  string `yaml:"sha256,omitempty"`
 }
 
 type LockToolchain struct {
@@ -70,7 +65,7 @@ func loadLock(root string) (*Lock, error) {
 		lk.Toolchains = map[string]*LockToolchain{}
 	}
 	if lk.Tools == nil {
-		lk.Tools = map[string]map[string]*LockTool{}
+		lk.Tools = map[string]map[string]*tools.Pin{}
 	}
 	if lk.Deps == nil {
 		lk.Deps = map[string]*LockDep{}
@@ -92,7 +87,7 @@ func saveLock(root string, lk *Lock) error {
 	}
 	for tool, platforms := range lk.Tools {
 		for plat, pin := range platforms {
-			if pin == nil || pin.empty() {
+			if pin == nil || *pin == (tools.Pin{}) {
 				delete(platforms, plat)
 			}
 		}
@@ -121,30 +116,26 @@ func (pin LockToolchain) empty() bool {
 	return pin.Selector == "" && pin.Target == "" && pin.ManifestSHA256 == "" && pin.ArtifactSHA256 == ""
 }
 
-func (pin LockTool) empty() bool {
-	return pin.Version == "" && pin.URL == "" && pin.SHA256 == ""
-}
-
-func (lk *Lock) toolFor(tool, goos, goarch string) *LockTool {
+func (lk *Lock) toolFor(tool, goos, goarch string) *tools.Pin {
 	if lk.Tools == nil {
-		lk.Tools = map[string]map[string]*LockTool{}
+		lk.Tools = map[string]map[string]*tools.Pin{}
 	}
 	if lk.Tools[tool] == nil {
-		lk.Tools[tool] = map[string]*LockTool{}
+		lk.Tools[tool] = map[string]*tools.Pin{}
 	}
 	plat := hostPlatform(goos, goarch)
 	if lk.Tools[tool][plat] == nil {
-		lk.Tools[tool][plat] = &LockTool{}
+		lk.Tools[tool][plat] = &tools.Pin{}
 	}
 	return lk.Tools[tool][plat]
 }
 
-func (lk *Lock) toolPin(tool, goos, goarch string) *LockTool {
+func (lk *Lock) toolPin(tool, goos, goarch string) *tools.Pin {
 	if lk == nil || lk.Tools == nil || lk.Tools[tool] == nil {
 		return nil
 	}
 	pin := lk.Tools[tool][hostPlatform(goos, goarch)]
-	if pin == nil || pin.empty() {
+	if pin == nil || *pin == (tools.Pin{}) {
 		return nil
 	}
 	return pin

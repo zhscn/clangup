@@ -11,6 +11,8 @@ import (
 	"runtime"
 	"slices"
 	"strings"
+
+	"github.com/zhscn/clangup/internal/clangup/tools"
 )
 
 // doctorChecker prints ✓/•/!/✗ lines and remembers whether anything failed.
@@ -53,7 +55,10 @@ func cmdDoctor(out io.Writer) error {
 	fmt.Fprintln(c.out, "build tools:")
 	var doctorTools *BuildTools
 	if p.Managed {
-		doctorTools = locateBuildTools(p.Cfg, p.Lock)
+		doctorTools, _, err = buildToolPaths(p.Cfg, p.Lock, false)
+		if err != nil {
+			c.fail("%v", err)
+		}
 		p.tools = doctorTools
 		doctorBuildTool(c, "cmake", p.Cfg.Configure.Version, doctorTools.CMakeBin, doctorTools.CMakeBinDir != "")
 		needNinja := p.Cfg.Configure.Ninja != ""
@@ -118,7 +123,11 @@ func cmdDoctor(out io.Writer) error {
 
 	fmt.Fprintln(c.out, "locations:")
 	fmt.Fprintf(c.out, "  store      %s\n", storeDir())
-	fmt.Fprintf(c.out, "  tools      %s\n", toolsDir())
+	if dir, err := tools.Root(); err != nil {
+		c.fail("%v", err)
+	} else {
+		fmt.Fprintf(c.out, "  tools      %s\n", dir)
+	}
 	fmt.Fprintf(c.out, "  downloads  %s\n", downloadsDir())
 	if p.Managed {
 		if p.Cfg.Configure.emitUserPresets() {

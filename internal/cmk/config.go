@@ -13,6 +13,7 @@ import (
 
 	"go.yaml.in/yaml/v3"
 
+	"github.com/zhscn/clangup/internal/clangup/tools"
 	"github.com/zhscn/clangup/internal/platform"
 )
 
@@ -136,8 +137,6 @@ var presetNameRe = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9_.-]*$`)
 var cmakeCacheNameRe = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
 var toolchainPlatformRe = regexp.MustCompile(`^(linux|macos)-(x86_64|aarch64)$`)
 var sha256Re = regexp.MustCompile(`^[0-9a-f]{64}$`)
-var clangupCMakeVersionRe = regexp.MustCompile(`^[0-9]+\.[0-9]+\.[0-9]+-clangup\.[1-9][0-9]*$`)
-var toolVersionRe = regexp.MustCompile(`^[0-9]+(?:\.[0-9]+)*$`)
 
 func mappingValue(mapping *yaml.Node, key string) *yaml.Node {
 	if mapping != nil && mapping.Kind == yaml.MappingNode {
@@ -353,10 +352,10 @@ func validateConfig(cfg *Config, root string) error {
 			return fmt.Errorf("toolchain.%s: selector is empty", platform)
 		}
 	}
-	if cfg.Configure.Version != "" && !toolVersionRe.MatchString(cfg.Configure.Version) && !clangupCMakeVersionRe.MatchString(cfg.Configure.Version) {
+	if cfg.Configure.Version != "" && tools.Validate("cmake", cfg.Configure.Version) != nil {
 		return fmt.Errorf("cmake.version: invalid version %q (expected a version like 4.5.1 or 4.5.1-clangup.1)", cfg.Configure.Version)
 	}
-	if cfg.Configure.Ninja != "" && !toolVersionRe.MatchString(cfg.Configure.Ninja) {
+	if cfg.Configure.Ninja != "" && tools.Validate("ninja", cfg.Configure.Ninja) != nil {
 		return fmt.Errorf("cmake.ninja: invalid version %q (expected dotted numbers like 1.13.2)", cfg.Configure.Ninja)
 	}
 	if err := validateDeps(cfg); err != nil {

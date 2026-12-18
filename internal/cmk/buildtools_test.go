@@ -81,14 +81,15 @@ func makeTarZst(t *testing.T, files map[string]string) ([]byte, string) {
 
 func TestBuildToolsResolveCMakeAndNinja(t *testing.T) {
 	toolsRoot := t.TempDir()
-	t.Setenv("CMK_TOOLS_DIR", toolsRoot)
+	t.Setenv("CLANGUP_TOOLS_DIR", toolsRoot)
 
 	cmakeVer := "4.5.0"
 	ninjaVer := "1.13.2"
-	cmakeAsset, err := cmakeAssetName(cmakeVer, runtime.GOOS, runtime.GOARCH)
-	if err != nil {
-		t.Skip(err)
+	platform := hostPlatform(runtime.GOOS, runtime.GOARCH)
+	if runtime.GOOS == "darwin" {
+		platform = "macos-universal"
 	}
+	cmakeAsset := "cmake-" + cmakeVer + "-" + platform + ".tar.gz"
 	cmakeTop := strings.TrimSuffix(cmakeAsset, ".tar.gz")
 	cmakeBinRel := cmakeTop + "/bin/cmake"
 	ctestBinRel := cmakeTop + "/bin/ctest"
@@ -139,8 +140,8 @@ func TestBuildToolsResolveCMakeAndNinja(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	t.Setenv("CMK_CMAKE_DOWNLOAD_BASE", srv.URL)
-	t.Setenv("CMK_TOOLS_BASE_URL", srv.URL)
+	t.Setenv("CLANGUP_CMAKE_DOWNLOAD_BASE", srv.URL)
+	t.Setenv("CLANGUP_TOOLS_BASE_URL", srv.URL)
 
 	cfg := &Config{
 		Version: 1,
@@ -182,9 +183,23 @@ func TestBuildToolsResolveCMakeAndNinja(t *testing.T) {
 	}
 
 	// Read-only locateBuildTools should find the installed tools.
-	loc := locateBuildTools(cfg, lk)
+	loc, _, err := buildToolPaths(cfg, lk, false)
+	if err != nil {
+		t.Fatal(err)
+	}
 	if loc.CMakeBin != bt.CMakeBin || loc.NinjaBin != bt.NinjaBin {
 		t.Fatalf("locateBuildTools = %+v, want %+v", loc, bt)
+	}
+
+	// A second project can pin the same tools from local installation records.
+	other := &Lock{Version: 1}
+	if _, dirty, err := resolveBuildTools(cfg, other); err != nil || !dirty || hits != hitsBefore {
+		t.Fatalf("reuse between projects: dirty=%t hits=%d err=%v", dirty, hits, err)
+	}
+	for _, name := range []string{"cmake", "ninja"} {
+		if *other.toolFor(name, runtime.GOOS, runtime.GOARCH) != *lk.toolFor(name, runtime.GOOS, runtime.GOARCH) {
+			t.Fatalf("cached %s changed its pin", name)
+		}
 	}
 
 	// --locked rejects version drift against cmk.lock.
@@ -341,6 +356,9 @@ func TestConfigToolVersionValidation(t *testing.T) {
 
 func TestClangupCMakePackage(t *testing.T) {
 	const version = "4.5.1-clangup.1"
+	t.Setenv("CLANGUP_TOOLS_DIR", "")
+	t.Setenv("CLANGUP_CMAKE_DOWNLOAD_BASE", "")
+	t.Setenv("CLANGUP_TOOLS_BASE_URL", "")
 	t.Setenv("CMK_TOOLS_DIR", t.TempDir())
 	t.Setenv("CMK_CMAKE_DOWNLOAD_BASE", "invalid://kitware")
 	archive, sha := makeTarZst(t, map[string]string{

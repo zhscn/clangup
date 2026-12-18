@@ -49,6 +49,49 @@ clangup gc
 
 > `cmk` resolves project toolchains directly from `cmk.yaml` and `cmk.lock` without requiring `eval "$(clangup env)"`. If a declared release is not yet installed, `cmk config` / `cmk build` installs it automatically.
 
+## Installing build tools
+
+Use `clangup tool install <name>@<version>` to install a specific host tool.
+The command prints the absolute path to the executable. Versions can coexist
+without changing the commands selected by your shell.
+
+```sh
+clangup tool install cmk@0.9.0
+clangup tool install cmake@4.5.1
+clangup tool install cmake@4.5.1-clangup.1
+clangup tool install ninja@1.13.2
+clangup tool install buck2@2026-12-15
+
+clangup tool list
+"$(clangup tool path cmake@4.5.1-clangup.1)" --version
+clangup tool resolve ninja@1.13.2 --format json
+```
+
+Each selector must name an exact published package. A package version can
+differ from the output of `--version`.
+
+| Tool | Version in the selector | Distribution |
+| --- | --- | --- |
+| `cmake` | `4.5.1` | Kitware release, including CTest |
+| `cmake` | `4.5.1-clangup.1` | [Patched CMake](cxx-modules.md#pair-interfaces-with-implementation-partitions) and CTest from clangup R2 |
+| `ninja` | `1.13.2` | Ninja from clangup R2 |
+| `cmk` | `0.9.0` | The `cmk` executable from the corresponding clangup GitHub release |
+| `buck2` | `2026-12-15` | A dated Buck2 GitHub release with a published SHA256 digest |
+
+The installer checks the downloaded SHA256 and the required executables before
+publishing the installation under `$CLANGUP_HOME/tools/<name>/<version>/<platform>`.
+Concurrent requests for the same version share the download. A completed
+installation records its package URL and digest so the same version can be
+reused offline.
+
+Projects declaring `cmake.version` or `cmake.ninja` in `cmk.yaml` use this
+same installer and store. A cached package must match the digest recorded in
+`cmk.lock`. An installation alone does not select the version for a project
+that searches `PATH`.
+
+Use `clangup tool uninstall cmake@4.5.1` to remove one version for the
+current host. Projects that pin it will need to install it again.
+
 ## Direct archive or URL imports
 
 To install an artifact offline or from a custom mirror without consulting the channel index, keep its `.manifest.json` beside the `.tar.zst` archive:

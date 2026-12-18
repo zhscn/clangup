@@ -99,7 +99,7 @@ func hasJSONFormat(args []string) bool {
 func newRootCommand(version string) *cobra.Command {
 	root := &cobra.Command{
 		Use:           "clangup",
-		Short:         "Install and manage Clang toolchains",
+		Short:         "Install and manage compiler toolchains and build tools",
 		SilenceErrors: true,
 		SilenceUsage:  true,
 		Args:          cobra.NoArgs,
@@ -111,6 +111,7 @@ func newRootCommand(version string) *cobra.Command {
 	root.SetFlagErrorFunc(func(_ *cobra.Command, err error) error {
 		return invalidRequest(err)
 	})
+	root.AddCommand(newToolCommand())
 	root.AddCommand(newUpdateCommand())
 	root.AddCommand(newInstallCommand())
 	root.AddCommand(newUninstallCommand())

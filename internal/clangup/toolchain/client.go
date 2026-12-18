@@ -134,6 +134,9 @@ func LoadIndex() (*Index, error) {
 }
 
 func (client *Client) Download(location string, object Object, destination string) error {
+	if object.Size < 0 {
+		return fmt.Errorf("invalid object size %d", object.Size)
+	}
 	offset := int64(0)
 	if info, err := os.Stat(destination); err == nil {
 		offset = info.Size()
@@ -156,6 +159,16 @@ func (client *Client) Download(location string, object Object, destination strin
 	} else if !os.IsNotExist(err) {
 		return err
 	}
+	return client.download(location, destination, object.SHA256, offset, object.Size)
+}
+
+// DownloadSHA256 verifies releases whose publishers supply only a checksum.
+// Without an expected length the download starts at byte zero.
+func (client *Client) DownloadSHA256(location, destination, digest string) error {
+	return client.download(location, destination, digest, 0, -1)
+}
+
+func (client *Client) download(location, destination, expected string, offset, expectedSize int64) error {
 	request, err := http.NewRequest(http.MethodGet, location, nil)
 	if err != nil {
 		return err
@@ -205,8 +218,11 @@ func (client *Client) Download(location string, object Object, destination strin
 		return closeErr
 	}
 	size, actual := offset+written, hex.EncodeToString(digest.Sum(nil))
-	if size != object.Size || actual != object.SHA256 {
-		return fmt.Errorf("download identity mismatch: expected %d bytes sha256:%s, got %d bytes sha256:%s", object.Size, object.SHA256, size, actual)
+	if expectedSize >= 0 && size != expectedSize {
+		return fmt.Errorf("download size mismatch: expected %d bytes, got %d", expectedSize, size)
+	}
+	if actual != expected {
+		return fmt.Errorf("download sha256 mismatch: expected %s, got %s", expected, actual)
 	}
 	return nil
 }

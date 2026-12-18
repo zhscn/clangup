@@ -454,6 +454,20 @@ cmk collects exports in dependency name order before appending project, preset, 
   - `clangup path <selector> [--target <triple>] [--format text|json]` (`clangup.path/v1`)
 - **`clangup` exit codes**: `0` success, `1` internal error, `2` invalid request/selector, `3` repository/index error, `5` install/resolution failure (JSON errors emit `clangup.error/v1`).
 
+### Host tool commands
+
+The [host tool installer](toolchains.md#installing-build-tools) accepts exact
+`name@version` selectors for `cmake`, `ninja`, `cmk`, and `buck2`. Each command
+supports `--format text` (the default) or `--format json`.
+
+| Command | Behavior | JSON schema |
+| --- | --- | --- |
+| `clangup tool resolve <name>@<version>` | Query the publisher and print the SHA256 and download URL | `clangup.tool-resolve/v1` |
+| `clangup tool install <name>@<version>` | Install or reuse the package and print its executable path | `clangup.tool/v1` |
+| `clangup tool path <name>@<version>` | Print the local executable path without downloading | `clangup.tool/v1` |
+| `clangup tool list` | List installed host tools and their paths | `clangup.tool-list/v1` |
+| `clangup tool uninstall <name>@<version>` | Remove one managed host installation | `clangup.tool-uninstall/v1` |
+
 ### Index refresh and release selection
 
 `clangup update`, `list --remote`, and floating requests to `install`,
@@ -489,6 +503,15 @@ index. See [when an upstream release is removed](toolchains.md#when-an-upstream-
 | `CLANGUP_CONFIG_HOME` | `$XDG_CONFIG_HOME/clangup` (OS config dir + `/clangup`) | Official index (`index.json`) and separate caches for custom index URLs (`index-<sha256>.json`) |
 | `CLANGUP_CACHE_HOME` | `$XDG_CACHE_HOME/clangup` (OS cache dir + `/clangup`) | Content-addressed downloaded objects (`objects/sha256/`) |
 | `CLANGUP_INDEX_URL` | `https://dl.clangup.dev/index.json` | Channel index endpoint |
+| `CLANGUP_TOOLS_DIR` | `$CLANGUP_HOME/tools` | Host tool installation root shared with cmk |
+| `CLANGUP_CMAKE_DOWNLOAD_BASE` | `https://github.com/Kitware/CMake/releases/download` | Kitware archives and checksum lists |
+| `CLANGUP_TOOLS_BASE_URL` | Base of `CLANGUP_INDEX_URL` | Ninja and patched CMake release manifests and archives |
+| `CLANGUP_CMK_DOWNLOAD_BASE` | `https://github.com/zhscn/clangup/releases/download` | cmk executables and `SHA256SUMS` |
+| `CLANGUP_BUCK2_RELEASES_URL` | `https://api.github.com/repos/meta/buck2/releases` | Buck2 release metadata API, queried at `/tags/<version>` |
+
+If unset, the tool directory, Kitware download base, and R2 base also accept
+`CMK_TOOLS_DIR`, `CMK_CMAKE_DOWNLOAD_BASE`, and `CMK_TOOLS_BASE_URL`,
+respectively. Both CLIs use the same precedence.
 
 ### `cmk`
 
@@ -496,9 +519,6 @@ index. See [when an upstream release is removed](toolchains.md#when-an-upstream-
 | --- | --- | --- |
 | `CMK_STORE_DIR` | `$XDG_DATA_HOME/cmk/store` or `~/.local/share/cmk/store` | Content-addressed dependency store (`<name>-<stamp16>`) and mutable `dev/` worktrees |
 | `CMK_CACHE_DIR` | `$XDG_CACHE_HOME/cmk` or `~/.cache/cmk` | Shared cache root; downloaded dependency source archives live under `downloads/` |
-| `CMK_TOOLS_DIR` | `$CLANGUP_HOME/tools` (`~/.local/share/clangup/tools`) | Shared extracted cache for managed `cmake` and `ninja` binaries |
-| `CMK_CMAKE_DOWNLOAD_BASE` | `https://github.com/Kitware/CMake/releases/download` | Base URL override for upstream Kitware CMake archives and `SHA-256.txt` |
-| `CMK_TOOLS_BASE_URL` | Base of `CLANGUP_INDEX_URL` (`https://dl.clangup.dev`) | Base URL override for `clangup` R2 tool releases (`tools/cmake/<ver>/release.json` and `tools/ninja/<ver>/release.json`) |
 | `CMK_DEFAULT_JOBS` | `max(NumCPU - 1, 1)` | Default parallelism when `-j/--jobs` is omitted |
 | `CMK_MAX_DEPTH` | `2` | Directory scan depth when discovering unmanaged CMake build trees |
 | `CC`, `CXX` | Discovered on `PATH` | Fallback compilers when no `clangup` selector applies |

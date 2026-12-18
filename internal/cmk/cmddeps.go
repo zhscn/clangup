@@ -10,6 +10,8 @@ import (
 	"strings"
 
 	"go.yaml.in/yaml/v3"
+
+	"github.com/zhscn/clangup/internal/clangup/tools"
 )
 
 // cmdSync builds the named deps (default: all) and their needs.
@@ -92,34 +94,25 @@ func cmdUpdate(names []string) error {
 		}
 		dirty = before != *pin
 	}
-	if all || slices.Contains(names, "cmake") {
-		pin := lk.toolFor("cmake", runtime.GOOS, runtime.GOARCH)
-		if !pin.empty() {
-			*pin = LockTool{}
-			dirty = true
+	for _, tool := range requestedTools(p.Cfg) {
+		if !all && !slices.Contains(names, tool.name) {
+			continue
 		}
-		if p.Cfg.Configure.Version != "" {
-			_, toolDirty, err := ensureCMake(p.Cfg.Configure.Version, lk, runtime.GOOS, runtime.GOARCH)
+		pin := lk.toolFor(tool.name, runtime.GOOS, runtime.GOARCH)
+		var next tools.Pin
+		if tool.version != "" {
+			next, err = tools.Resolve(tool.name, tool.version)
 			if err != nil {
 				return err
 			}
-			dirty = dirty || toolDirty
-			fmt.Fprintf(os.Stderr, "cmk: cmake pinned to %s\n", p.Cfg.Configure.Version)
-		}
-	}
-	if all || slices.Contains(names, "ninja") {
-		pin := lk.toolFor("ninja", runtime.GOOS, runtime.GOARCH)
-		if !pin.empty() {
-			*pin = LockTool{}
-			dirty = true
-		}
-		if p.Cfg.Configure.Ninja != "" {
-			_, toolDirty, err := ensureNinja(p.Cfg.Configure.Ninja, lk, runtime.GOOS, runtime.GOARCH)
-			if err != nil {
+			if _, err := tools.Ensure(tool.name, tool.version, &next); err != nil {
 				return err
 			}
-			dirty = dirty || toolDirty
-			fmt.Fprintf(os.Stderr, "cmk: ninja pinned to %s\n", p.Cfg.Configure.Ninja)
+			fmt.Fprintf(os.Stderr, "cmk: %s pinned to %s\n", tool.name, tool.version)
+		}
+		if *pin != next {
+			*pin = next
+			dirty = true
 		}
 	}
 
