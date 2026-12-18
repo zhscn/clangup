@@ -133,3 +133,70 @@ func CheckGraph(graph map[string]Target, root string, advisory bool) []Finding {
 	}
 	return findings
 }
+
+// ReviewVisibility considers imports from consumers in the selected build.
+// External users and header or link requirements remain a manual check.
+func ReviewVisibility(graph map[string]Target) []Finding {
+	consumers := map[string][]string{}
+	imports := map[string]map[string]bool{}
+	for id, t := range graph {
+		if t.Incomplete {
+			return nil
+		}
+		for _, dep := range append(slices.Clone(t.Direct), t.Forward...) {
+			if _, ok := graph[dep]; !ok {
+				return nil
+			}
+			consumers[dep] = append(consumers[dep], id)
+		}
+		imports[id] = map[string]bool{}
+		for _, f := range t.Files {
+			for _, imp := range f.Unit.Imports {
+				if !imp.IsPartition {
+					imports[id][imp.Name] = true
+				}
+			}
+		}
+	}
+	var findings []Finding
+	for id, users := range consumers {
+		seen := map[string]bool{id: true}
+		downstream := map[string]bool{}
+		queue := slices.Clone(users)
+		for len(queue) > 0 {
+			next := queue[0]
+			queue = queue[1:]
+			if seen[next] {
+				continue
+			}
+			seen[next] = true
+			for name := range imports[next] {
+				downstream[name] = true
+			}
+			queue = append(queue, consumers[next]...)
+		}
+		t := graph[id]
+		for _, f := range t.Files {
+			if f.Unit.Kind == PrimaryInterface && f.Visibility != "PRIVATE" && !downstream[f.Unit.Primary] {
+				findings = append(findings, Finding{Target: t.Name, File: f.Path, Line: f.Unit.DeclLine, Code: "review-public-module", Message: "no selected consumer imports " + f.Unit.Primary + " by name. Check re-exports and external users before making it private"})
+			}
+		}
+		for _, dep := range t.Forward {
+			d := graph[dep]
+			if len(d.Forward) > 0 {
+				continue
+			}
+			local, forwarded := false, false
+			for _, f := range d.Files {
+				if f.Unit.Kind == PrimaryInterface && f.Visibility != "PRIVATE" {
+					local = local || imports[id][f.Unit.Primary]
+					forwarded = forwarded || downstream[f.Unit.Primary]
+				}
+			}
+			if local && !forwarded {
+				findings = append(findings, Finding{Target: t.Name, Code: "review-forwarded-edge", Message: "only this target imports modules of " + d.Name + " by name in the selected graph. Check header, link and external uses before making the edge private"})
+			}
+		}
+	}
+	return findings
+}

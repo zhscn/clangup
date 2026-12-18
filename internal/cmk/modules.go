@@ -380,6 +380,10 @@ func checkBuildTreeModules(buildDir, config string, opts moduleCheckOptions) (*m
 	for key := range graph {
 		report.Findings = append(report.Findings, cxxmodules.CheckGraph(graph, key, opts.Advisory)...)
 	}
+	if opts.Advisory {
+		report.Findings = append(report.Findings, cxxmodules.ReviewVisibility(graph)...)
+	}
+
 	sortFindings(report.Findings)
 	return report, nil
 }
@@ -575,7 +579,7 @@ func newModulesCheckCommand() *cobra.Command {
 	flags := command.Flags()
 	addTreeFlags(flags, &options.treeOptions)
 	registerTreeFlagCompletions(command, &options.treeOptions)
-	flags.BoolVar(&options.Advisory, "advisory", false, "Include potential unused module edges in configured graph checks")
+	flags.BoolVar(&options.Advisory, "advisory", false, "Review unused module edges and public visibility in configured graphs")
 	flags.BoolVar(&options.Buck, "buck", false, "Read rules_cpp [module-sources] manifests instead of module directories")
 	flags.BoolVar(&options.StrictNames, "strict-names", false, "Also verify module names match directory paths")
 	flags.StringVar(&options.ModuleName, "module", "", "Root module name for --strict-names")
@@ -679,8 +683,10 @@ func cmdModulesCheck(dirs []string, options moduleCheckOptions, stdout, stderr i
 		}
 	}
 
-	if len(report.Findings) > 0 {
-		return &exitCodeError{code: 1, silent: true}
+	for _, f := range report.Findings {
+		if !strings.HasPrefix(f.Code, "review-") {
+			return &exitCodeError{code: 1, silent: true}
+		}
 	}
 	return nil
 }

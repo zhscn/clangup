@@ -735,7 +735,9 @@ the selected source files of transitive native libraries. The checker reports
 duplicate and hidden providers with dependency paths. It reports missing
 providers only for complete graphs. Imported packages and unbuilt generated
 sources can leave CMake metadata incomplete. Add `--advisory` for findings
-about edges with no direct module imports. Check header, link and downstream
+about unused edges, forwarded dependencies and public modules that selected
+consumers never import by name. These suggestions leave the exit code unchanged.
+Check header, link and downstream
 uses before reducing their visibility. The checker follows the spelling of
 `export import` through interface partitions. It also checks duplicate
 providers and interfaces importing implementation partitions. It skips
