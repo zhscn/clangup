@@ -57,3 +57,4 @@ constraint(
 constraint(name = "exceptions", default = "on", values = ["on", "off"], visibility = ["PUBLIC"])
 constraint(name = "rtti", default = "on", values = ["on", "off"], visibility = ["PUBLIC"])
 constraint(name = "tests", default = "on", values = ["on", "off"], visibility = ["PUBLIC"])
+constraint(name = "non_cascading", default = "off", values = ["on", "off"], visibility = ["PUBLIC"])

@@ -109,5 +109,9 @@ cc_toolchain(
         "root//platforms:tests[on]": True,
         "root//platforms:tests[off]": False,
     }),
+    experimental_non_cascading = select({
+        "root//platforms:non_cascading[on]": True,
+        "DEFAULT": False,
+    }),
     visibility = ["PUBLIC"],
 )

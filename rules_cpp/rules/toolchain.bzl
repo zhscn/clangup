@@ -6,6 +6,7 @@ load(":features.bzl", "ArgsInfo", "FeatureInfo", "action_flags")
 ClangInfo = provider(fields = [
     "cxx", "scanner", "enable_tests", "cxxflags", "module_flags",
     "ldflags", "stdlib", "inputs", "dep_processor",
+    "experimental_non_cascading",
 ])
 
 def clang_dep():
@@ -54,6 +55,7 @@ def _toolchain(ctx):
             scanner = prefix + "/bin/clang-scan-deps",
             dep_processor = cmd_args("/usr/bin/python3", "-B", processor.project("depfile.py"), hidden = processor),
             enable_tests = ctx.attrs.enable_tests,
+            experimental_non_cascading = ctx.attrs.experimental_non_cascading,
             cxxflags = standard + options.cxx + extra,
             module_flags = module_flags,
             ldflags = options.link + ctx.attrs.link_flags,
@@ -68,6 +70,7 @@ cc_toolchain = rule(
         "prefix": attrs.string(),
         "standard": attrs.enum(["23", "26"], default = "23"),
         "enable_tests": attrs.bool(default = False),
+        "experimental_non_cascading": attrs.bool(default = False),
         "args": attrs.list(attrs.dep(providers = [ArgsInfo]), default = []),
         "known_features": attrs.list(attrs.dep(providers = [FeatureInfo]), default = []),
         "enabled_features": attrs.list(attrs.dep(providers = [FeatureInfo]), default = []),

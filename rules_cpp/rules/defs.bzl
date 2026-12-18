@@ -16,8 +16,15 @@ def _emit(ctx, spec, indices):
     db = ctx.actions.declare_output("compile_commands.json", has_content_based_path = False)
     out = ctx.actions.declare_output(ctx.label.name if spec.binary else "objects", dir = not spec.binary)
     outputs = {"plan": plan.as_output(), "default": out.as_output(), "database": db.as_output()}
+    sources = ctx.actions.write_json("module-sources.json", {
+        "version": 1,
+        "target": spec.label,
+        "module": spec.owner,
+        "sources": spec.sources,
+    }, absolute = True)
     sub = {
         "plan": [DefaultInfo(default_output = plan)],
+        "module-sources": [DefaultInfo(default_output = sources, other_outputs = spec.sources.values())],
         "compilation-database": [DefaultInfo(default_output = db)],
     }
     infos = []
@@ -44,9 +51,19 @@ def _impl(ctx):
         section_flag = '-DRULES_CPP_SECTION="' + section + '"'
         flags += ["-DCPP_TEST=1", section_flag, "-include", ctx.attrs._test_header]
 
+    if ctx.attrs.binary and ctx.attrs.exported_deps:
+        fail("{}: only libraries can publish exported_deps".format(ctx.label))
+    if ctx.attrs.exported_modules != None and (ctx.attrs.binary or owner):
+        fail("{}: exported_modules applies to cpp_library".format(ctx.label))
+    children = ctx.attrs.deps + ctx.attrs.exported_deps
+    forwarded = {dep.label: True for dep in ctx.attrs.exported_deps}
     exported = list(ctx.attrs.exported_include_dirs)
-    for dep in ctx.attrs.deps:
-        exported.extend(dep[_Library].exported_include_dirs)
+    includes = ctx.attrs.include_dirs + exported
+    for child in children:
+        dirs = child[_Library].exported_include_dirs
+        includes.extend(dirs)
+        if child.label in forwarded:
+            exported.extend(dirs)
     sources = {s.short_path: s for s in ctx.attrs.srcs}
     if not sources and (ctx.attrs.binary or owner):
         fail("{}: expected non-empty srcs".format(ctx.label))
@@ -56,6 +73,8 @@ def _impl(ctx):
         tc = tc,
         owner = owner,
         binary = ctx.attrs.binary,
+        forward = [child.label in forwarded for child in children],
+        exported_modules = ctx.attrs.exported_modules,
         exported_include_dirs = dedupe(exported),
         root = ctx.label.project_root,
         label = str(ctx.label.raw_target()),
@@ -65,11 +84,11 @@ def _impl(ctx):
         sources = sources,
         inputs = tc.inputs + ctx.attrs.inputs,
         headers = ctx.attrs.headers,
-        include_dirs = dedupe(ctx.attrs.include_dirs + exported),
+        include_dirs = dedupe(includes),
         link_flags = ctx.attrs.link_flags,
     )
 
-    return _emit(ctx, spec, [dep[_Library].index for dep in ctx.attrs.deps])
+    return _emit(ctx, spec, [dep[_Library].index for dep in children])
 
 _target = rule(
     impl = _impl,
@@ -78,6 +97,8 @@ _target = rule(
         "headers": attrs.list(attrs.source()),
         "include_dirs": attrs.list(attrs.source(allow_directory = True), default = []),
         "exported_include_dirs": attrs.list(attrs.source(allow_directory = True), default = []),
+        "exported_deps": attrs.list(attrs.dep(providers = [_Library]), default = []),
+        "exported_modules": attrs.option(attrs.list(attrs.string()), default = None),
         "inputs": attrs.list(attrs.source(), default = []),
         "module": attrs.string(),
         "binary": attrs.bool(),
@@ -105,13 +126,19 @@ def _declare(name, module, deps, srcs, headers, binary = False, **kwargs):
         **kwargs
     )
 
-def cpp_module(name, module = None, deps = [], srcs = None, headers = None, inline_tests = False, **kwargs):
+def cpp_module(name, module = None, deps = [], srcs = None, headers = None, inline_tests = False, exported_deps = [], **kwargs):
     """Compile one named module, including all of its partitions and implementations."""
-    _declare(name, module or name, deps, srcs, headers, inline_tests = inline_tests, **kwargs)
+    _declare(name, module or name, deps, srcs, headers, exported_deps = exported_deps, inline_tests = inline_tests, **kwargs)
 
-def cpp_library(name, deps = [], srcs = None, headers = None, **kwargs):
-    """Expose all primary interfaces in a library with shared compile settings."""
-    _declare(name, "", deps, srcs, headers, inline_tests = False, **kwargs)
+def cpp_library(name, deps = [], srcs = None, headers = None, exported_deps = [], exported_modules = None, **kwargs):
+    """Expose the selected local primary interfaces and forwarded libraries."""
+    _declare(
+        name, "", deps, srcs, headers,
+        exported_deps = exported_deps,
+        exported_modules = exported_modules,
+        inline_tests = False,
+        **kwargs
+    )
 
 def cpp_binary(name, deps = [], srcs = None, headers = None, **kwargs):
     """Link local sources and modules with their libraries."""

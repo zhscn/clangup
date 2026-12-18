@@ -12,532 +12,28 @@ import (
 	"strings"
 
 	"github.com/spf13/cobra"
+
+	"github.com/zhscn/clangup/internal/cxxmodules"
 )
 
 //go:embed cmake/CmkModules.cmake
 var cmkModulesCMake []byte
 
-type moduleUnitKind int
-
-const (
-	moduleKindNone moduleUnitKind = iota
-	moduleKindPrimaryInterface
-	moduleKindPartitionInterface
-	moduleKindInternalPartition
-	moduleKindImplementation
-)
-
-func (k moduleUnitKind) String() string {
-	switch k {
-	case moduleKindPrimaryInterface:
-		return "primary module interface"
-	case moduleKindPartitionInterface:
-		return "module partition interface"
-	case moduleKindInternalPartition:
-		return "internal module partition"
-	case moduleKindImplementation:
-		return "module implementation unit"
-	default:
-		return "non-module source"
-	}
-}
-
-func (k moduleUnitKind) providesBMI() bool {
-	return k == moduleKindPrimaryInterface || k == moduleKindPartitionInterface || k == moduleKindInternalPartition
-}
-
-type moduleImport struct {
-	Name        string
-	IsPartition bool
-	Exported    bool
-	Line        int
-}
-
-type parsedModuleUnit struct {
-	Kind      moduleUnitKind
-	Primary   string // e.g. "net" or "net.http"
-	Partition string // e.g. "detail" (empty unless partition)
-	DeclLine  int
-	Imports   []moduleImport
-}
-
-func (u parsedModuleUnit) fullName() string {
-	if u.Primary == "" {
-		return ""
-	}
-	if u.Partition != "" {
-		return u.Primary + ":" + u.Partition
-	}
-	return u.Primary
-}
-
-func (u parsedModuleUnit) resolvedImportName(imp moduleImport) string {
-	if imp.IsPartition && u.Primary != "" {
-		return u.Primary + ":" + imp.Name
-	}
-	return imp.Name
-}
-
-// --- Lightweight C++20/23 module preamble & import scanner ---
-
-type cxxTokKind int
-
-const (
-	tokEOF cxxTokKind = iota
-	tokIdent
-	tokPunct
-	tokString
-	tokPreproc
-)
-
-type cxxToken struct {
-	kind cxxTokKind
-	text string
-	line int
-}
-
-// tokenizeCXX scans a C++ source file into coarse tokens needed for module and
-// import directives: identifiers, single-char punctuation, string/char literals,
-// and preprocessor directive lines (which are skipped as atomic markers).
-func tokenizeCXX(src []byte) []cxxToken {
-	// Strip UTF-8 BOM if present.
-	if len(src) >= 3 && src[0] == 0xEF && src[1] == 0xBB && src[2] == 0xBF {
-		src = src[3:]
-	}
-	var out []cxxToken
-	n := len(src)
-	i := 0
-	line := 1
-	atLineStart := true
-
-	advance := func() byte {
-		b := src[i]
-		i++
-		if b == '\n' {
-			line++
-			atLineStart = true
-		} else if b != ' ' && b != '\t' && b != '\r' && b != '\f' && b != '\v' {
-			atLineStart = false
-		}
-		return b
-	}
-
-	skipLineSplice := func() bool {
-		if i+1 < n && src[i] == '\\' {
-			if src[i+1] == '\n' {
-				i += 2
-				line++
-				return true
-			}
-			if i+2 < n && src[i+1] == '\r' && src[i+2] == '\n' {
-				i += 3
-				line++
-				return true
-			}
-		}
-		return false
-	}
-
-	for i < n {
-		if skipLineSplice() {
-			continue
-		}
-		c := src[i]
-
-		// Whitespace
-		if c == ' ' || c == '\t' || c == '\r' || c == '\n' || c == '\f' || c == '\v' {
-			advance()
-			continue
-		}
-
-		// Line comment
-		if c == '/' && i+1 < n && src[i+1] == '/' {
-			i += 2
-			for i < n {
-				if skipLineSplice() {
-					continue
-				}
-				if src[i] == '\n' {
-					break
-				}
-				i++
-			}
-			continue
-		}
-
-		// Block comment
-		if c == '/' && i+1 < n && src[i+1] == '*' {
-			i += 2
-			for i < n {
-				if src[i] == '*' && i+1 < n && src[i+1] == '/' {
-					i += 2
-					break
-				}
-				if src[i] == '\n' {
-					line++
-				}
-				i++
-			}
-			continue
-		}
-
-		// Preprocessor directive at logical start of line.
-		if c == '#' && atLineStart {
-			startLine := line
-			i++
-			for i < n {
-				if skipLineSplice() {
-					continue
-				}
-				if src[i] == '/' && i+1 < n && src[i+1] == '/' {
-					i += 2
-					for i < n && src[i] != '\n' {
-						if skipLineSplice() {
-							continue
-						}
-						i++
-					}
-					break
-				}
-				if src[i] == '/' && i+1 < n && src[i+1] == '*' {
-					i += 2
-					for i < n {
-						if src[i] == '*' && i+1 < n && src[i+1] == '/' {
-							i += 2
-							break
-						}
-						if src[i] == '\n' {
-							line++
-						}
-						i++
-					}
-					continue
-				}
-				if src[i] == '\n' {
-					break
-				}
-				i++
-			}
-			out = append(out, cxxToken{kind: tokPreproc, line: startLine})
-			atLineStart = false
-			continue
-		}
-
-		// Raw string literal: R"delim(...)delim" (with optional u8/u/U/L prefix).
-		if rawStart := matchRawStringPrefix(src, i); rawStart > i {
-			startLine := line
-			i = skipRawString(src, rawStart, &line)
-			atLineStart = false
-			out = append(out, cxxToken{kind: tokString, line: startLine})
-			continue
-		}
-
-		// Regular string or char literal.
-		if c == '"' || c == '\'' {
-			startLine := line
-			quote := c
-			i++
-			for i < n {
-				if src[i] == '\\' && i+1 < n {
-					if src[i+1] == '\n' {
-						line++
-					}
-					i += 2
-					continue
-				}
-				if src[i] == '\n' {
-					line++
-					i++
-					break
-				}
-				if src[i] == quote {
-					i++
-					break
-				}
-				i++
-			}
-			atLineStart = false
-			out = append(out, cxxToken{kind: tokString, line: startLine})
-			continue
-		}
-
-		// Identifier
-		if isCXXIdentStart(c) {
-			startLine := line
-			start := i
-			i++
-			for i < n && isCXXIdentPart(src[i]) {
-				i++
-			}
-			atLineStart = false
-			out = append(out, cxxToken{kind: tokIdent, text: string(src[start:i]), line: startLine})
-			continue
-		}
-
-		// Punctuation / numbers
-		startLine := line
-		atLineStart = false
-		out = append(out, cxxToken{kind: tokPunct, text: string(c), line: startLine})
-		i++
-	}
-	return out
-}
-
-func isCXXIdentStart(b byte) bool {
-	return (b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z') || b == '_'
-}
-
-func isCXXIdentPart(b byte) bool {
-	return isCXXIdentStart(b) || (b >= '0' && b <= '9')
-}
-
-// matchRawStringPrefix checks whether src[i:] starts a C++ raw string literal
-// prefix like R", uR", UR", LR", or u8R" and returns the index of '"'.
-func matchRawStringPrefix(src []byte, i int) int {
-	n := len(src)
-	prefixes := []string{"R\"", "uR\"", "UR\"", "LR\"", "u8R\""}
-	for _, p := range prefixes {
-		if i+len(p) <= n && string(src[i:i+len(p)]) == p {
-			return i + len(p) - 1
-		}
-	}
-	return i
-}
-
-func skipRawString(src []byte, quoteIdx int, line *int) int {
-	n := len(src)
-	i := quoteIdx + 1
-	delimStart := i
-	for i < n && src[i] != '(' && src[i] != '\n' && i-delimStart <= 16 {
-		i++
-	}
-	if i >= n || src[i] != '(' {
-		return quoteIdx + 1
-	}
-	delim := string(src[delimStart:i])
-	endSeq := ")" + delim + "\""
-	i++ // skip '('
-	for i < n {
-		if src[i] == '\n' {
-			*line++
-		}
-		if src[i] == ')' && i+len(endSeq) <= n && string(src[i:i+len(endSeq)]) == endSeq {
-			return i + len(endSeq)
-		}
-		i++
-	}
-	return n
-}
-
-func parseCXXModuleSource(src []byte) parsedModuleUnit {
-	tokens := tokenizeCXX(src)
-	var unit parsedModuleUnit
-	n := len(tokens)
-	braceDepth := 0
-	atStmt := true
-
-	readModuleName := func(pos int) (string, int) {
-		if pos >= n || tokens[pos].kind != tokIdent {
-			return "", pos
-		}
-		var b strings.Builder
-		b.WriteString(tokens[pos].text)
-		pos++
-		for pos+1 < n && tokens[pos].kind == tokPunct && tokens[pos].text == "." && tokens[pos+1].kind == tokIdent {
-			b.WriteByte('.')
-			b.WriteString(tokens[pos+1].text)
-			pos += 2
-		}
-		return b.String(), pos
-	}
-
-	skipAttributes := func(pos int) int {
-		for pos+1 < n && tokens[pos].kind == tokPunct && tokens[pos].text == "[" && tokens[pos+1].kind == tokPunct && tokens[pos+1].text == "[" {
-			pos += 2
-			depth := 2
-			for pos < n && depth > 0 {
-				if tokens[pos].kind == tokPunct && tokens[pos].text == "[" {
-					depth++
-				} else if tokens[pos].kind == tokPunct && tokens[pos].text == "]" {
-					depth--
-				}
-				pos++
-			}
-		}
-		return pos
-	}
-
-	for i := 0; i < n; i++ {
-		tok := tokens[i]
-		if tok.kind == tokPreproc {
-			if braceDepth == 0 {
-				atStmt = true
-			}
-			continue
-		}
-		if tok.kind == tokPunct {
-			switch tok.text {
-			case "{":
-				braceDepth++
-				atStmt = false
-			case "}":
-				if braceDepth > 0 {
-					braceDepth--
-				}
-				if braceDepth == 0 {
-					atStmt = true
-				}
-			case ";":
-				if braceDepth == 0 {
-					atStmt = true
-				}
-			default:
-				atStmt = false
-			}
-			continue
-		}
-
-		if braceDepth != 0 || !atStmt {
-			atStmt = false
-			continue
-		}
-
-		// Candidate top-level statement starting with `export`, `module`, or `import`.
-		exported := false
-		pos := i
-		declLine := tok.line
-		if tok.kind == tokIdent && tok.text == "export" {
-			exported = true
-			pos++
-			if pos >= n || tokens[pos].kind != tokIdent {
-				atStmt = false
-				continue
-			}
-		}
-
-		kw := tokens[pos]
-		if kw.kind == tokIdent && kw.text == "module" {
-			next := pos + 1
-			// Global module fragment: `module;`
-			if !exported && next < n && tokens[next].kind == tokPunct && tokens[next].text == ";" {
-				i = next
-				atStmt = true
-				continue
-			}
-			// Private module fragment: `module :private;`
-			if !exported && next+1 < n &&
-				tokens[next].kind == tokPunct && tokens[next].text == ":" &&
-				tokens[next+1].kind == tokIdent && tokens[next+1].text == "private" {
-				end := skipAttributes(next + 2)
-				if end < n && tokens[end].kind == tokPunct && tokens[end].text == ";" {
-					// Nothing after `module :private;` can be a module decl or import.
-					break
-				}
-			}
-
-			// Module declaration: [export] module <name> [: <part>] [[attrs]] ;
-			modName, afterName := readModuleName(next)
-			if modName != "" {
-				partName := ""
-				cur := afterName
-				if cur < n && tokens[cur].kind == tokPunct && tokens[cur].text == ":" {
-					var okPart string
-					okPart, cur = readModuleName(cur + 1)
-					if okPart != "" {
-						partName = okPart
-					} else {
-						cur = afterName
-					}
-				}
-				cur = skipAttributes(cur)
-				if cur < n && tokens[cur].kind == tokPunct && tokens[cur].text == ";" {
-					if unit.Kind == moduleKindNone {
-						unit.Primary = modName
-						unit.Partition = partName
-						unit.DeclLine = declLine
-						switch {
-						case exported && partName != "":
-							unit.Kind = moduleKindPartitionInterface
-						case exported:
-							unit.Kind = moduleKindPrimaryInterface
-						case partName != "":
-							unit.Kind = moduleKindInternalPartition
-						default:
-							unit.Kind = moduleKindImplementation
-						}
-					}
-					i = cur
-					atStmt = true
-					continue
-				}
-			}
-		} else if kw.kind == tokIdent && kw.text == "import" {
-			next := pos + 1
-			if next < n {
-				// Header-unit import (`import <...>;` or `import "...";`) — ignore.
-				if (tokens[next].kind == tokPunct && tokens[next].text == "<") || tokens[next].kind == tokString {
-					atStmt = false
-					continue
-				}
-				isPart := false
-				cur := next
-				if tokens[cur].kind == tokPunct && tokens[cur].text == ":" {
-					isPart = true
-					cur++
-				}
-				impName, afterName := readModuleName(cur)
-				if impName != "" {
-					end := skipAttributes(afterName)
-					if end < n && tokens[end].kind == tokPunct && tokens[end].text == ";" {
-						unit.Imports = append(unit.Imports, moduleImport{
-							Name:        impName,
-							IsPartition: isPart,
-							Exported:    exported,
-							Line:        declLine,
-						})
-						i = end
-						atStmt = true
-						continue
-					}
-				}
-			}
-		}
-
-		atStmt = false
-	}
-	return unit
-}
-
-func parseCXXModuleFile(path string) (parsedModuleUnit, error) {
-	data, err := os.ReadFile(path)
-	if err != nil {
-		return parsedModuleUnit{}, err
-	}
-	return parseCXXModuleSource(data), nil
-}
-
 // --- Static module layout & declaration checker ---
 
-type moduleFinding struct {
-	Code    string `json:"code"`
-	Target  string `json:"target,omitempty"`
-	File    string `json:"file"`
-	Line    int    `json:"line,omitempty"`
-	Message string `json:"message"`
-}
-
 type moduleCheckReport struct {
-	Mode          string          `json:"mode"`
-	Targets       int             `json:"targets,omitempty"`
-	ModuleUnits   int             `json:"module_units"`
-	SourceFiles   int             `json:"source_files"`
-	Findings      []moduleFinding `json:"findings"`
-	StrictNames   bool            `json:"strict_names,omitempty"`
-	InspectedPath string          `json:"inspected_path,omitempty"`
+	Mode          string               `json:"mode"`
+	Targets       int                  `json:"targets,omitempty"`
+	ModuleUnits   int                  `json:"module_units"`
+	SourceFiles   int                  `json:"source_files"`
+	Findings      []cxxmodules.Finding `json:"findings"`
+	StrictNames   bool                 `json:"strict_names,omitempty"`
+	InspectedPath string               `json:"inspected_path,omitempty"`
 }
 
 type moduleCheckOptions struct {
 	treeOptions
+	Buck          bool
 	StrictNames   bool
 	ModuleName    string
 	InterfaceExts []string
@@ -571,44 +67,24 @@ type moduleFileEntry struct {
 	Visibility    string // "PUBLIC", "PRIVATE", "INTERFACE", or ""
 	BaseDir       string // absolute base dir (for --strict-names)
 	PlatformScope string // non-empty in directory mode for platform/<os>/ files
-	Parsed        parsedModuleUnit
-}
-
-// Directory checks cover all target platforms. A common file participates in
-// every build, and CMake can enable several platform directories together.
-func platformScopesOverlap(a, b string) bool {
-	return platformIncludes(a, b) || platformIncludes(b, a)
-}
-
-func platformIncludes(platform, scope string) bool {
-	if scope == "" || scope == platform {
-		return true
-	}
-	switch platform {
-	case "linux", "freebsd":
-		return scope == "unix"
-	case "macos", "darwin":
-		return scope == "unix" || scope == "macos" || scope == "darwin"
-	}
-	return false
+	Parsed        cxxmodules.Unit
 }
 
 // inspectTargetEntries runs the core consistency checks over one target.
-func inspectTargetEntries(targetName, moduleName string, entries []moduleFileEntry, opts moduleCheckOptions) []moduleFinding {
-	var findings []moduleFinding
-
-	providers := make(map[string][]moduleFileEntry)
+func inspectTargetEntries(targetName, moduleName string, entries []moduleFileEntry, opts moduleCheckOptions) []cxxmodules.Finding {
+	var findings []cxxmodules.Finding
+	var providers []cxxmodules.File
 
 	for _, e := range entries {
 		u := e.Parsed
 		if e.InModuleSet {
-			if !u.Kind.providesBMI() {
+			if !u.Kind.IsProvider() {
 				msg := fmt.Sprintf("in CXX_MODULES but is a %s", u.Kind)
-				if u.Kind == moduleKindImplementation {
+				if u.Kind == cxxmodules.Implementation {
 					msg += fmt.Sprintf(" (`module %s;`)", u.Primary)
 				}
 				msg += ". Exclude it from discovery and add it as a regular target source, or declare a module interface or partition"
-				findings = append(findings, moduleFinding{
+				findings = append(findings, cxxmodules.Finding{
 					Code:    "non-bmi-in-module-set",
 					Target:  targetName,
 					File:    e.RelDisplay,
@@ -617,25 +93,12 @@ func inspectTargetEntries(targetName, moduleName string, entries []moduleFileEnt
 				})
 				continue
 			}
-			full := u.fullName()
-			for _, prev := range providers[full] {
-				if !platformScopesOverlap(e.PlatformScope, prev.PlatformScope) {
-					continue
-				}
-				findings = append(findings, moduleFinding{
-					Code:    "duplicate-module",
-					Target:  targetName,
-					File:    e.RelDisplay,
-					Line:    u.DeclLine,
-					Message: fmt.Sprintf("module `%s` already provided by %s", full, prev.RelDisplay),
-				})
-				break
-			}
-			providers[full] = append(providers[full], e)
-
+			providers = append(providers, cxxmodules.File{
+				Path: e.RelDisplay, Unit: u, Visibility: e.Visibility, PlatformScope: e.PlatformScope,
+			})
 			if opts.StrictNames && e.BaseDir != "" && moduleName != "" {
 				if errMsg := checkModulePathName(moduleName, e.BaseDir, e.AbsPath, opts, u); errMsg != "" {
-					findings = append(findings, moduleFinding{
+					findings = append(findings, cxxmodules.Finding{
 						Code:    "module-name-mismatch",
 						Target:  targetName,
 						File:    e.RelDisplay,
@@ -644,10 +107,10 @@ func inspectTargetEntries(targetName, moduleName string, entries []moduleFileEnt
 					})
 				}
 			}
-		} else if u.Kind.providesBMI() {
-			msg := fmt.Sprintf("declares %s `%s` but is not in a CXX_MODULES file set", u.Kind, u.fullName())
+		} else if u.Kind.IsProvider() {
+			msg := fmt.Sprintf("declares %s `%s` but is not in a CXX_MODULES file set", u.Kind, u.FullName())
 			msg += " (add it to a FILE_SET of type CXX_MODULES)"
-			findings = append(findings, moduleFinding{
+			findings = append(findings, cxxmodules.Finding{
 				Code:    "bmi-outside-module-set",
 				Target:  targetName,
 				File:    e.RelDisplay,
@@ -657,120 +120,10 @@ func inspectTargetEntries(targetName, moduleName string, entries []moduleFileEnt
 		}
 	}
 
-	interfaces := make(map[string][]moduleFileEntry)
-	for _, e := range entries {
-		u := e.Parsed
-		if !e.InModuleSet || !u.Kind.providesBMI() {
-			continue
-		}
-		isInterface := u.Kind == moduleKindPrimaryInterface || u.Kind == moduleKindPartitionInterface
-		if isInterface {
-			interfaces[u.Primary] = append(interfaces[u.Primary], e)
-		}
-		for _, imp := range u.Imports {
-			dep := u.resolvedImportName(imp)
-			f := moduleFinding{Target: targetName, File: e.RelDisplay, Line: imp.Line}
-			for _, provider := range providers[dep] {
-				if !platformScopesOverlap(e.PlatformScope, provider.PlatformScope) {
-					continue
-				}
-				switch {
-				case e.Visibility == "PUBLIC" && provider.Visibility == "PRIVATE":
-					f.Code = "public-imports-private"
-					f.Message = fmt.Sprintf("PUBLIC module `%s` imports `%s`, which is provided by PRIVATE module %s "+
-						"(move the import to an implementation file or make the required declarations part of a public interface)",
-						u.fullName(), dep, provider.RelDisplay)
-				case isInterface && provider.Parsed.Kind == moduleKindInternalPartition:
-					f.Code = "interface-imports-impl-partition"
-					f.Message = fmt.Sprintf("interface `%s` imports implementation partition `%s` from %s. Its declarations may be unreachable to consumers. Move the import to an implementation unit or share declarations through an interface partition",
-						u.fullName(), dep, provider.RelDisplay)
-				}
-				if f.Code == "public-imports-private" {
-					break
-				}
-			}
-			if f.Code != "" {
-				findings = append(findings, f)
-			}
-		}
-	}
-	for _, units := range interfaces {
-		findings = append(findings, checkPartitionExports(targetName, units)...)
-	}
-	return findings
+	return append(findings, cxxmodules.Check(targetName, providers)...)
 }
 
-// A platform-specific interface can re-export different partitions on each
-// platform. Follow each platform's export chain separately so a Linux export
-// cannot satisfy an unrelated macOS build.
-func checkPartitionExports(target string, units []moduleFileEntry) []moduleFinding {
-	scopes := []string{}
-	for _, e := range units {
-		if e.PlatformScope != "" && !slices.Contains(scopes, e.PlatformScope) {
-			scopes = append(scopes, e.PlatformScope)
-		}
-	}
-	if len(scopes) == 0 {
-		scopes = append(scopes, "")
-	}
-	var findings []moduleFinding
-	reported := make(map[string]bool)
-	for _, scope := range scopes {
-		active := make(map[string]moduleFileEntry)
-		for _, e := range units {
-			if !platformIncludes(scope, e.PlatformScope) {
-				continue
-			}
-			active[e.Parsed.Partition] = e
-		}
-		exported, complete := exportedPartitions(active)
-		if !complete {
-			continue
-		}
-		for _, e := range active {
-			u := e.Parsed
-			if u.Kind != moduleKindPartitionInterface || exported[u.Partition] || reported[e.RelDisplay] {
-				continue
-			}
-			reported[e.RelDisplay] = true
-			msg := fmt.Sprintf("primary interface `%s` does not re-export `%s`", u.Primary, u.fullName())
-			if scope != "" {
-				msg += " on " + scope
-			}
-			findings = append(findings, moduleFinding{
-				Code:    "unexported-interface-partition",
-				Target:  target,
-				File:    e.RelDisplay,
-				Line:    u.DeclLine,
-				Message: msg + ". Add `export import :" + u.Partition + ";` to the primary interface or a re-exported interface partition",
-			})
-		}
-	}
-	return findings
-}
-
-// Missing interfaces can be generated or outside the inspected directory.
-// An incomplete export chain cannot establish that a partition is unreachable.
-func exportedPartitions(units map[string]moduleFileEntry) (map[string]bool, bool) {
-	seen := map[string]bool{"": true}
-	queue := []string{""}
-	for len(queue) > 0 {
-		unit, ok := units[queue[0]]
-		if !ok {
-			return nil, false
-		}
-		queue = queue[1:]
-		for _, imp := range unit.Parsed.Imports {
-			if imp.Exported && imp.IsPartition && !seen[imp.Name] {
-				seen[imp.Name] = true
-				queue = append(queue, imp.Name)
-			}
-		}
-	}
-	return seen, true
-}
-
-func checkModulePathName(moduleName, baseDir, absFile string, opts moduleCheckOptions, u parsedModuleUnit) string {
+func checkModulePathName(moduleName, baseDir, absFile string, opts moduleCheckOptions, u cxxmodules.Unit) string {
 	rel, err := filepath.Rel(baseDir, absFile)
 	if err != nil || strings.HasPrefix(rel, "..") {
 		return ""
@@ -783,8 +136,13 @@ func checkModulePathName(moduleName, baseDir, absFile string, opts moduleCheckOp
 		parts = parts[2:]
 	}
 	rootName := sanitizeModuleIdentifier(moduleName)
-	expected := expectedModuleNames(rootName, parts, opts.implementationExt(strings.ToLower(ext)))
-	got := u.fullName()
+	implementation := opts.implementationExt(strings.ToLower(ext))
+	if opts.Buck {
+		rootName = moduleName
+		implementation = u.Kind == cxxmodules.InternalPartition
+	}
+	expected := expectedModuleNames(rootName, parts, implementation)
+	got := u.FullName()
 	if slices.Contains(expected, got) {
 		return ""
 	}
@@ -896,7 +254,7 @@ func checkBuildTreeModules(buildDir, config string, opts moduleCheckOptions) (*m
 		Mode:          "build-tree",
 		StrictNames:   opts.StrictNames,
 		InspectedPath: buildDir,
-		Findings:      []moduleFinding{},
+		Findings:      []cxxmodules.Finding{},
 	}
 
 	for _, ref := range cm.Configurations[cfgIdx].Targets {
@@ -965,7 +323,7 @@ func checkBuildTreeModules(buildDir, config string, opts moduleCheckOptions) (*m
 				}
 			}
 
-			parsed, err := parseCXXModuleFile(abs)
+			parsed, err := cxxmodules.ParseFile(abs)
 			if err != nil {
 				return nil, fmt.Errorf("reading source for target %q: %w", tgt.Name, err)
 			}
@@ -1026,7 +384,7 @@ func checkModuleDirectory(dir, displayRoot string, opts moduleCheckOptions) (*mo
 		Mode:          "directory",
 		StrictNames:   opts.StrictNames,
 		InspectedPath: absDir,
-		Findings:      []moduleFinding{},
+		Findings:      []cxxmodules.Finding{},
 	}
 
 	var entries []moduleFileEntry
@@ -1063,7 +421,7 @@ func checkModuleDirectory(dir, displayRoot string, opts moduleCheckOptions) (*mo
 			}
 			platScope = strings.ToLower(osName)
 		}
-		parsed, err := parseCXXModuleFile(path)
+		parsed, err := cxxmodules.ParseFile(path)
 		if err != nil {
 			return err
 		}
@@ -1132,8 +490,8 @@ func pathWithinDir(path, dir string) bool {
 	return err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator))
 }
 
-func sortFindings(findings []moduleFinding) {
-	slices.SortFunc(findings, func(a, b moduleFinding) int {
+func sortFindings(findings []cxxmodules.Finding) {
+	slices.SortFunc(findings, func(a, b cxxmodules.Finding) int {
 		if c := strings.Compare(a.File, b.File); c != 0 {
 			return c
 		}
@@ -1186,7 +544,7 @@ func newModulesCMakeCommand() *cobra.Command {
 func newModulesCheckCommand() *cobra.Command {
 	var options moduleCheckOptions
 	command := &cobra.Command{
-		Use:   "check [dir...]",
+		Use:   "check [dir... | --buck manifest...]",
 		Short: "Check C++ module file sets, visibility, partition imports and exports, and naming",
 		Args:  cobra.ArbitraryArgs,
 		RunE: func(command *cobra.Command, args []string) error {
@@ -1196,6 +554,7 @@ func newModulesCheckCommand() *cobra.Command {
 	flags := command.Flags()
 	addTreeFlags(flags, &options.treeOptions)
 	registerTreeFlagCompletions(command, &options.treeOptions)
+	flags.BoolVar(&options.Buck, "buck", false, "Read rules_cpp [module-sources] manifests instead of module directories")
 	flags.BoolVar(&options.StrictNames, "strict-names", false, "Also verify module names match directory paths")
 	flags.StringVar(&options.ModuleName, "module", "", "Root module name for --strict-names")
 	flags.StringArrayVar(&options.InterfaceExts, "interface-ext", nil, "Module interface extension (repeatable, default .cppm)")
@@ -1207,6 +566,12 @@ func newModulesCheckCommand() *cobra.Command {
 }
 
 func cmdModulesCheck(dirs []string, options moduleCheckOptions, stdout, stderr io.Writer) error {
+	if options.Buck && (options.BuildDir != "" || options.Preset != "" || options.Config != "") {
+		return exitErr(2, fmt.Errorf("--buck cannot be combined with CMake build-tree flags (-b/-p/-c)"))
+	}
+	if options.Buck && len(dirs) == 0 {
+		return exitErr(2, fmt.Errorf("--buck requires a rules_cpp [module-sources] manifest"))
+	}
 	if len(dirs) > 0 && (options.BuildDir != "" || options.Preset != "" || options.Config != "") {
 		return exitErr(2, fmt.Errorf("pass directory path(s) or build-tree flags (-b/-p/-c), not both"))
 	}
@@ -1219,10 +584,15 @@ func cmdModulesCheck(dirs []string, options moduleCheckOptions, stdout, stderr i
 		combined := &moduleCheckReport{
 			Mode:        "directory",
 			StrictNames: options.StrictNames,
-			Findings:    []moduleFinding{},
+			Findings:    []cxxmodules.Finding{},
+		}
+		read := checkModuleDirectory
+		if options.Buck {
+			combined.Mode = "buck"
+			read = checkBuckModules
 		}
 		for _, d := range dirs {
-			r, rerr := checkModuleDirectory(d, cwd, options)
+			r, rerr := read(d, cwd, options)
 			if rerr != nil {
 				return exitErr(2, rerr)
 			}

@@ -57,6 +57,8 @@ native.set_cfg_constructor(
         no_lto = "root//platforms:lto[none]",
         tests = "root//platforms:tests[on]",
         no_tests = "root//platforms:tests[off]",
+        experimental_non_cascading = "root//platforms:non_cascading[on]",
+        cascading = "root//platforms:non_cascading[off]",
         stdlib_driver = "root//platforms:stdlib[driver]",
         libcxx = "root//platforms:stdlib[libc++]",
         libstdcxx = "root//platforms:stdlib[libstdc++]",

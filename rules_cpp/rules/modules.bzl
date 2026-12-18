@@ -4,11 +4,13 @@ load("@prelude//utils:graph_utils.bzl", "post_order_traversal")
 
 _Index = provider(fields = ["primaries", "objects", "commands", "owners", "link_flags"])
 
-def _clang_action(actions, spec, usage, path, category, cmd):
+def _clang_action(actions, spec, usage, path, category, cmd, filter_bmis = False):
     # Macros can change imports, and a value change can leave P1689 identical.
     # Give the scanner and the compiler independent header dependencies.
     tag = usage.tag
-    base = "deps/" + category + "/" + path
+    # A cross-configuration hit for an identical command can otherwise reuse
+    # an object without recording the new configuration's dep-file filters.
+    base = ("deps/direct/" if filter_bmis else "deps/") + category + "/" + path
     depfile = actions.declare_output(base + ".d", has_content_based_path = True)
     actions.run(
         cmd_args(
@@ -89,6 +91,8 @@ def _parse(scans, spec, available, owners):
                     fail("{}: interface imports implementation partition {}".format(path, name))
                 edges[path].append(local[name])
             elif name not in available:
+                if name in owners:
+                    fail("{}: {} is provided by {} but not visible to {}. Check deps, exported_deps and exported_modules".format(path, name, owners[name], spec.label))
                 fail("{}: missing direct dependency for {} in {}".format(path, name, spec.label))
     return units, needed, post_order_traversal(edges), primaries.keys()
 
@@ -104,15 +108,23 @@ def _compile(actions, spec, usage, modules, path, unit, emit):
     obj = actions.declare_output(path + ".o", has_content_based_path = True)
     flags = spec.tc.module_flags if emit else spec.tc.cxxflags
     args = cmd_args(spec.tc.cxx, flags, usage.flags, "-x", "c++-module" if emit else "c++")
+    direct = {name: True for name in unit.imports}
+    filter_bmis = spec.tc.experimental_non_cascading and len(inputs) > len(direct)
     for name, pcm in inputs.items():
-        args.add(cmd_args(pcm, format = "-fmodule-file=" + name + "={}"))
+        arg = cmd_args(pcm, format = "-fmodule-file=" + name + "={}")
+        # Clang needs the full closure to load a direct BMI. In experimental
+        # mode its signature covers contributing imports, so Buck can filter
+        # indirect PCMs through the same dep file as optional headers.
+        if filter_bmis and name not in direct:
+            arg = usage.tag.tag_inputs(arg)
+        args.add(arg)
     args.add("-c", src)
     cmd = cmd_args(args, "-o", obj.as_output())
     if emit:
         pcm = actions.declare_output(path + ".pcm", has_content_based_path = True)
         cmd.add(cmd_args(pcm.as_output(), format = "-fmodule-output={}"))
         modules[unit.name] = struct(pcm = pcm, inputs = inputs)
-    _clang_action(actions, spec, usage, path, "cpp_compile", cmd)
+    _clang_action(actions, spec, usage, path, "cpp_compile", cmd, filter_bmis)
     entry = {
         "file": src,
         "directory": cmd_args(spec.root, delimiter = ""),
@@ -138,22 +150,29 @@ def _link(actions, spec, inputs, output, test):
 
 def _graph(actions, spec, usage, scans, deps, outputs):
     modules = dict(spec.tc.stdlib)
+    published = {}
     owners = {}
     link = []
     link_flags = {spec.label: spec.link_flags}
     commands = {}
-    for dep in deps:
+    for dep, forward in zip(deps, spec.forward):
         index = dep.providers[_Index]
         for name, origin in index.owners.items():
             if name in owners and owners[name] != origin:
                 fail("Two providers of {}: {} and {}".format(name, owners[name], origin))
             owners[name] = origin
         modules.update(index.primaries)
+        if forward:
+            published.update(index.primaries)
         link.extend(index.objects)
         link_flags.update(index.link_flags)
         commands.update(index.commands)
 
     units, needed, order, primaries = _parse(scans, spec, modules, owners)
+    exposed = primaries if spec.exported_modules == None else spec.exported_modules
+    for name in exposed:
+        if name not in primaries:
+            fail("{}: exported_modules must name a local primary interface, got {}".format(spec.label, name))
     for name, entry in spec.tc.stdlib.items():
         if name in needed:
             link.extend(entry.objects)
@@ -186,8 +205,9 @@ def _graph(actions, spec, usage, scans, deps, outputs):
     if spec.binary:
         return []
     owners.update({name: spec.label for name in primaries})
+    published.update({name: modules[name] for name in exposed})
     return [_Index(
-        primaries = {name: modules[name] for name in primaries},
+        primaries = published,
         owners = owners,
         objects = all_objs,
         commands = commands,

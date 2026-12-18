@@ -249,6 +249,16 @@ With a configured build tree, `cmk modules check` reads the CMake File API codem
 
 Before configuration, pass one library root per directory argument. This mode assumes the helper's library layout and checks all platforms, including overlapping scopes such as `unix/` and `linux/`. Use repeated `--interface-ext` or `--source-ext` flags to match custom extension lists and `--private-dir` or `--platform-dir` to match renamed directories. Directory mode cannot see CMake exclusions or executable visibility.
 
+For [Buck2 targets](../rules_cpp/README.md#inspect-and-verify-a-build), use
+`cmk modules check --buck` with one or more `[module-sources]` manifests.
+Buck2 selects the files for each target. The checker reads module declarations
+from those files, so ordinary sources and plain implementation units can
+share the same directory as module interfaces. It checks duplicates, interface
+imports of implementation partitions and missing partition re-exports.
+The CMake file-set and visibility checks apply only to CMake layouts.
+For `--strict-names`, a `cpp_module` supplies its declared module name.
+Pass `--module` to select a naming root for a multi-module library.
+
 ### Checks performed
 
 - `non-bmi-in-module-set` reports an ordinary source or plain `module M;` unit in a module file set, including any such file discovered under a library root.

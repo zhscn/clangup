@@ -229,7 +229,7 @@ class Project(unittest.TestCase):
             "lib/BUCK",
             """
             load("@rules_cpp//:defs.bzl", "cpp_library")
-            cpp_library(name = "lib", deps = ["//config:config"], visibility = ["PUBLIC"])
+            cpp_library(name = "lib", exported_deps = ["//config:config"], visibility = ["PUBLIC"])
             """,
         )
         self.write("lib/a.cppm", "export module a;\nexport import :part;")
@@ -499,6 +499,157 @@ class Project(unittest.TestCase):
             'known_features = [":extra_feature", ":off"]',
         )
         self.buck2("build", "//client:app", error="must be in known_features")
+
+    def test_exports(self):
+        self.write(
+            "base/BUCK",
+            """
+            load("@rules_cpp//:defs.bzl", "cpp_library")
+            cpp_library(
+                name = "base", exported_modules = ["base"],
+                exported_include_dirs = ["inc"], visibility = ["PUBLIC"],
+            )
+            """,
+        )
+        self.write("base/inc/base.h", "#define BASE 7")
+        self.write(
+            "base/local.cppm",
+            "export module local;\nexport int internal() { return 7; }",
+        )
+        self.write(
+            "base/base.cppm",
+            "export module base;\nimport local;\nexport int value() { return internal(); }",
+        )
+        self.write(
+            "api/BUCK",
+            """
+            load("@rules_cpp//:defs.bzl", "cpp_module")
+            cpp_module(name = "api", deps = ["//base:base"], visibility = ["PUBLIC"])
+            """,
+        )
+        self.write(
+            "api/api.cppm",
+            "module;\n#include <base.h>\nexport module api;\nexport import base;\nstatic_assert(BASE == 7);",
+        )
+        self.write(
+            "app/BUCK",
+            """
+            load("@rules_cpp//:defs.bzl", "cpp_binary")
+            cpp_binary(name = "app", deps = ["//api:api"])
+        """,
+        )
+        target = "//app:app"
+        self.write(
+            "app/main.cc",
+            """
+            #if __has_include(<base.h>)
+            #error Private dependency leaked
+            #endif
+            import api;
+            int main() { return value(); }
+        """,
+        )
+        self.assert_program(target, 7)
+        self.assertCountEqual(
+            self.read(target + "[plan]")["main.cc"]["inputs"], ["api", "base", "local"]
+        )
+        self.write("app/main.cc", "import base;\nint main() { return value(); }")
+        self.buck2(
+            "build", target, error="base is provided by root//base:base but not visible"
+        )
+        self.replace("api/BUCK", "deps =", "exported_deps =")
+        self.write(
+            "app/main.cc",
+            "#include <base.h>\nimport base;\nint main() { return value() + BASE; }",
+        )
+        self.assert_program(target, 14)
+        self.write("app/main.cc", "import local;\nint main() { return internal(); }")
+        self.buck2(
+            "build",
+            target,
+            error="local is provided by root//base:base but not visible",
+        )
+        self.replace("base/BUCK", '["base"]', '["base:local"]')
+        self.buck2("build", target, error="must name a local primary interface")
+
+    def test_module_sources(self):
+        self.write(
+            "demo/BUCK",
+            """
+            load("@rules_cpp//:defs.bzl", "cpp_module")
+            genrule(name = "part", srcs = ["part.in"], out = "part.cppm", cmd = 'cp "$SRCS" "$OUT"')
+            cpp_module(name = "core", module = "api", srcs = ["mod.cc", ":part"])
+        """,
+        )
+        self.write("demo/mod.cc", "export module api;\nimport :part;")
+        self.write("demo/part.in", "export module api:part;")
+        self.write("demo/unused.cc", "export module api:unused;")
+        info = self.read("//demo:core[module-sources]")
+        self.assertEqual(info["target"], "root//demo:core")
+        self.assertEqual(info["module"], "api")
+        self.assertEqual(info["version"], 1)
+        self.assertCountEqual(info["sources"], ["mod.cc", "part.cppm"])
+        self.assertEqual(info["sources"]["mod.cc"], str(self.work / "demo/mod.cc"))
+        self.assertEqual(
+            Path(info["sources"]["part.cppm"]).read_text().strip(),
+            "export module api:part;",
+        )
+        self.assertFalse(self.actions())
+
+    def test_non_cascading(self):
+        for name, deps in (("leaf", []), ("mid", ["//leaf:leaf"])):
+            self.write(
+                f"{name}/BUCK",
+                f"""
+                load("@rules_cpp//:defs.bzl", "cpp_module")
+                cpp_module(name = "{name}", deps = {deps}, visibility = ["PUBLIC"])
+                """,
+            )
+        self.write(
+            "client/BUCK",
+            """
+            load("@rules_cpp//:defs.bzl", "cpp_binary")
+            cpp_binary(name = "app", deps = ["//mid:mid", "//leaf:leaf"])
+            """,
+        )
+        self.write("leaf/leaf.cppm", "export module leaf;\nexport constexpr int k = 1;")
+        self.write(
+            "mid/mid.cppm",
+            "export module mid;\nimport leaf;\nexport int value() { return k; }",
+        )
+        self.write("client/main.cc", "import mid;\nint main() { return value(); }")
+        self.write(
+            "client/both.cc", "import mid;\nimport leaf;\nint both() { return k; }"
+        )
+        app = "//client:app"
+        opt = ("-m", "experimental_non_cascading")
+        for flags, old, new in (((), 1, 2), (opt, 2, 3)):
+            self.assert_program(app, old, *flags)
+            self.replace("leaf/leaf.cppm", f"k = {old}", f"k = {new}")
+            self.assert_program(app, new, *flags)
+            expected = ["leaf.cppm", "mid.cppm", "both.cc"]
+            if not flags:
+                expected.append("main.cc")
+            self.assert_units(["leaf.cppm"], expected)
+        entries = self.read(app + "[compilation-database]", *opt)
+        main = next(e for e in entries if e["file"].endswith("main.cc"))
+        args = [a for a in main["arguments"] if a != "-c"]
+        subprocess.run([*args, "-fsyntax-only"], cwd=self.work, check=True)
+        self.replace("mid/mid.cppm", "export int value()", "export inline int value()")
+        self.assert_program(app, 3, *opt)
+        self.replace("leaf/leaf.cppm", "k = 3", "k = 4")
+        self.assert_program(app, 4, *opt)
+        self.assert_units(
+            ["leaf.cppm"], ["leaf.cppm", "mid.cppm", "both.cc", "main.cc"]
+        )
+        self.write("mid/mid.cppm", "export module mid;\nexport import leaf;")
+        self.write("client/main.cc", "import mid;\nint main() { return k; }")
+        self.assert_program(app, 4, *opt)
+        self.replace("leaf/leaf.cppm", "k = 4", "k = 5")
+        self.assert_program(app, 5, *opt)
+        self.assert_units(
+            ["leaf.cppm"], ["leaf.cppm", "mid.cppm", "both.cc", "main.cc"]
+        )
 
     def test_partitions(self):
         self.write(

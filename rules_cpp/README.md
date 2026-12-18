@@ -84,7 +84,7 @@ together. Choose the target based on who needs to import the module.
 | Rule | Use |
 | --- | --- |
 | `cpp_module` | Publish one named module. Its name defaults to the target name. Set `module = "example.net"` when they differ. Supports inline tests. |
-| `cpp_library` | Share compile settings across several modules or ordinary C++ sources. Direct dependents can import all primary interfaces defined here. A header-only library can set `srcs = []`. |
+| `cpp_library` | Share compile settings across several modules or ordinary C++ sources. Set `exported_modules` to restrict which primary interfaces consumers can import. A header-only library can set `srcs = []`. |
 | `cpp_binary` | Link an executable. Its sources can define modules for use within the executable. |
 
 For example, a program can keep a private module next to `main.cc` and
@@ -112,6 +112,42 @@ The [source patterns](rules/defs.bzl) cover ordinary files such as `.cc` and
 `srcs` to select a subset or supply generated files. Libraries contribute
 object files directly to the final link.
 
+### Module visibility and dependency forwarding
+
+Suppose an application imports `net` and the compiler needs `net.codec` to
+read that interface. The build must supply both BMIs even when the application
+should only import `net`. Use Buck2 `visibility` to control who can depend on
+a target, and these attributes to control what each dependency exposes.
+
+```python
+cpp_library(
+    name = "net",
+    srcs = ["net.cppm", "codec.cppm"],
+    exported_modules = ["net"],
+    deps = ["//internal:storage"],
+    exported_deps = ["//common:types"],
+)
+```
+
+Here `net.cppm` declares `net` and `codec.cppm` declares `net.codec`. Both
+can use the modules and exported include paths of `storage` and `types`.
+A consumer of `:net` can import `net` and the public modules of `types`.
+It needs its own dependency to import a module from `storage`.
+
+* `exported_modules` lists local primary module names. Omitting it publishes
+  all local primaries. An empty list keeps all of them internal. Partitions
+  always stay inside their module.
+* `deps` makes a library's public modules and include paths available to the
+  current target. `exported_deps` on `cpp_module` and `cpp_library` also
+  forwards them through subsequent export edges. List a native dependency
+  once, in the appropriate attribute. Both kinds contribute to the final link.
+  If a consumer relied on an indirect include path, move that dependency
+  from `deps` to `exported_deps` on each intermediate library that publishes it.
+* C++ `export import` controls which declarations an importer can use.
+  For example, `net` can re-export declarations from `storage` while keeping
+  the dependency in `deps`. Only move it to `exported_deps` if consumers
+  should also be able to import its modules by name or use its headers.
+
 ### Imports and BMI generation
 
 The [module planner](rules/modules.bzl) uses the P1689 `provides` and
@@ -127,13 +163,37 @@ interface (BMI).
 | `module M;` | Object only, with an implicit dependency on the primary interface |
 | Ordinary source such as `main.cc` | Object only |
 
-Declare imported modules as direct Buck dependencies. Only their primary
-names are visible to the importer. The compiler also receives the transitive
-BMI files needed to read those interfaces. The planner checks provider names,
+An explicit import must resolve locally, through a dependency's published
+names, or through the standard library. The compiler also receives the
+transitive BMI files needed to read those interfaces. The planner checks provider names,
 missing primary interfaces, duplicate providers, missing imports, cycles, and
 interfaces importing implementation partitions. Re-export interface partitions
 from the primary interface, directly or through another interface partition.
 The scanner's dependency edges do not distinguish `export import` from `import`.
+
+### Experimental non-cascading builds
+
+If `main.cc` imports `mid` and `mid` imports `leaf`, editing `leaf` can change
+the object code of `mid` while leaving its BMI identical. By default a change
+to either BMI invalidates `main.cc`. To try reusing its object in this case,
+run the incremental builds in the same configuration.
+
+```sh
+buck2 build //example/app:app -m experimental_non_cascading
+```
+
+[Clang's named module signatures](https://clang.llvm.org/docs/StandardCPlusPlusModules.html#experimental-non-cascading-changes)
+include re-exported modules and modules contributing to the serialized
+interface. The experiment keeps every direct import as an unconditional
+input. Indirect BMIs still reach Clang through `-fmodule-file`, but Buck2
+can filter them through the compilation depfile. Source files, headers and
+object files at link time keep their usual dependencies. Changing the set
+of import names or losing the cached depfile can still require compilation.
+
+This optimization relies on Clang recording all observable interface
+changes in the direct BMIs. Use the pinned Clang toolchain for the experiment.
+Omit the modifier or pass `-m cascading` for conservative invalidation.
+A custom `cc_toolchain` can set `experimental_non_cascading = True`.
 
 ### Header dependencies
 
@@ -146,7 +206,7 @@ Use these attributes to describe additional inputs.
 | --- | --- |
 | `headers` | Replace the default header glob with an explicit list of files. This does not add search paths. |
 | `include_dirs` | Add private `-I` search paths. Each entry is a directory or a target producing a directory, such as a `genrule`. |
-| `exported_include_dirs` | Add search paths to the library and propagate them to its direct and transitive consumers. |
+| `exported_include_dirs` | Add search paths to the library and its direct consumers. Use `exported_deps` on intermediate libraries to forward those paths. |
 | `inputs` | Track files the compiler reads outside its include graph, such as a driver configuration file, for every scan and compilation of this target. |
 
 A macro can change which modules a source imports. A change to a constant
@@ -333,6 +393,21 @@ buck2 run '//example/net:net[test]'
 The plan records each local source's imports and BMI decision. The
 compilation database includes reachable project sources and materializes the
 BMI files that their commands reference. Point clangd at its output directory.
+
+For an optional source-level check, build the target's source manifest.
+This resolves `srcs`, `select` and generated files without compiling the
+module. Pass one or more local manifests to `cmk`.
+
+```sh
+manifest=$(buck2 build '//example/net:net[module-sources]' --show-full-simple-output)
+cmk modules check --buck "$manifest" --strict-names
+```
+
+The checker reads each target separately and follows the source spelling of
+`export import` through interface partitions. It also checks duplicate
+providers and interfaces importing implementation partitions. It skips
+preprocessor directives, so use the actual build to resolve conditional
+imports. Regenerate the manifest after changing sources or configuration.
 
 The rules run locally and assume immutable toolchain paths. Buck2 tracks
 declared sources and optional `cc_toolchain(inputs = ...)` artifacts.
