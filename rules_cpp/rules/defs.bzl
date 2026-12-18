@@ -91,6 +91,15 @@ def _emit(ctx, spec, children, project, groups, bundle, indices):
         infos.append(_Library(spec = spec, children = children, project = project, groups = groups, index = index))
     return infos
 
+def _definitions(label, definitions):
+    values = {}
+    for definition in definitions:
+        key = definition.split("=", 1)[0].split("(", 1)[0]
+        if key in values and values[key] != definition:
+            fail("{}: conflicting definitions {} and {}".format(label, values[key], definition))
+        values[key] = definition
+    return values.values()
+
 def _impl(ctx):
     tc = ctx.attrs._tc[ClangInfo]
     owner = ctx.attrs.module
@@ -125,14 +134,23 @@ def _impl(ctx):
     project = projects.values()[0] if projects else None
     groups = []
     exported = list(ctx.attrs.exported_include_dirs)
+    public = list(ctx.attrs.exported_defines)
+    definitions = ctx.attrs.defines + public
+    # Retain ordered flag groups intact, even when two options share an operand.
+    public_flags = {str(ctx.label): ctx.attrs.exported_preprocessor_flags}
+    preprocessor = dict(public_flags)
     includes = ctx.attrs.include_dirs + exported
     for child in children:
         child_spec = child[_Library].spec
         dirs = child_spec.exported_include_dirs
         includes.extend(dirs)
+        definitions.extend(child_spec.public)
+        preprocessor.update(child_spec.public_flags)
         names.extend(child_spec.exported_names)
         if child.label in forwarded:
             exported.extend(dirs)
+            public.extend(child_spec.public)
+            public_flags.update(child_spec.public_flags)
             exported_names.extend(child_spec.exported_names)
         for group in child[_Library].groups:
             if group not in groups:
@@ -144,7 +162,12 @@ def _impl(ctx):
         fail("{}: expected non-empty srcs".format(ctx.label))
     if len(sources) != len(ctx.attrs.srcs):
         fail("{}: expected unique source paths".format(ctx.label))
+    flags.extend(["-D" + value for value in _definitions(ctx.label, definitions)])
+    for group in preprocessor.values():
+        flags.extend(group)
     spec = struct(
+        public = _definitions(ctx.label, public),
+        public_flags = public_flags,
         tc = tc,
         owner = owner,
         binary = ctx.attrs.binary,
@@ -191,6 +214,9 @@ _target = rule(
         "module": attrs.string(),
         "binary": attrs.bool(),
         "inline_tests": attrs.bool(default = False),
+        "defines": attrs.list(attrs.string(), default = []),
+        "exported_defines": attrs.list(attrs.string(), default = []),
+        "exported_preprocessor_flags": attrs.list(attrs.string(), default = []),
         "compiler_flags": attrs.list(attrs.string(), default = []),
         "link_flags": attrs.list(attrs.string(), default = []),
         "deps": attrs.list(_dep),
