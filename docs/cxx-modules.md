@@ -158,6 +158,74 @@ target_sources(server PRIVATE apps/server/main.cc)
 
 Run `cmk config` and `cmk modules check` after changing the layout. Use the configured check for targets with exclusions.
 
+### Testing module code
+
+Choose where to put a test by the declarations it needs. The examples below use the `net` library from [the client example](#pair-interfaces-with-implementation-partitions) and the [Debug-only GoogleTest setup](cxx-build-configurations.md#inline-tests-in-debug-builds). The application and test runner link the same Debug build of `net`.
+
+| What the test needs | Where to write it | How it accesses the code |
+| --- | --- | --- |
+| A file-local helper | Inline in `src/http/client.cc` | Call the helper in the same translation unit |
+| A shared internal component | A test implementation partition in `tests/codec_test.cc` | Import `:http.detail.codec` within `net` |
+| The public API | A separate executable linked to `net` | Use `import net;` like any consumer |
+
+#### File-local helpers
+
+An anonymous namespace or a namespace-scope `static` function limits a name to one translation unit. Even another partition of `net` cannot use that name. Put the test beside the implementation and include the framework header in the global module fragment. For example, replace `src/http/client.cc` with the following code.
+
+```cpp
+module;
+#ifdef NET_INLINE_TESTS
+#include <gtest/gtest.h>
+#endif
+
+module net:http.client.impl;
+import :http.client;
+import :http.detail.codec;
+
+namespace {
+int normalize(int code) { return code < 0 ? 500 : code; }
+}
+
+int net::status() { return normalize(decode()); }
+
+#ifdef NET_INLINE_TESTS
+TEST(Client, NegativeStatus) {
+    EXPECT_EQ(normalize(-1), 500);
+}
+#endif
+```
+
+For a longer suite, move the `TEST` definitions to `client.test.inc` and include it inside the final `#ifdef`. The helper skips `.inc` files. Edits to that file then affect only builds that include it. Keep the production logic identical in both configurations.
+
+#### Shared internal components
+
+When several implementation files use a private partition, a test can import it too. Give the test its own implementation partition and compile it as part of the same target so CMake can resolve the private provider. The client implementation stays independent of the test and no source needs to import `:http.client.impl`.
+
+```cpp
+// tests/codec_test.cc
+module;
+#include <gtest/gtest.h>
+
+module net:tests.codec;
+import :http.detail.codec;
+
+TEST(Codec, DefaultStatus) {
+    EXPECT_EQ(decode(), 200);
+}
+```
+
+Add this inside the `if(BUILD_TESTING)` block of the [Debug configuration example](cxx-build-configurations.md#inline-tests-in-debug-builds). Keeping the test outside `src/` lets the configuration select it explicitly.
+
+```cmake
+target_sources(net PRIVATE FILE_SET unit_tests TYPE CXX_MODULES
+  BASE_DIRS "${CMAKE_CURRENT_SOURCE_DIR}/tests"
+  FILES "$<$<CONFIG:Debug>:${CMAKE_CURRENT_SOURCE_DIR}/tests/codec_test.cc>")
+```
+
+#### Public API tests
+
+Use the [generated consumer test](#2-directory-based-c-module-targets-cmkmodulescmake) as a model. An ordinary `tests/client_test.cc` can import `net` and call `net::status()`. Register this executable separately with CTest to exercise the public API in Release as well as Debug.
+
 ### Customizing discovery
 
 At the top level, pass an explicit `ROOT` subdirectory to avoid scanning the project tree. In a subdirectory the default is `CMAKE_CURRENT_SOURCE_DIR`. Use `ROOT src` when tests and examples sit alongside the module tree.
