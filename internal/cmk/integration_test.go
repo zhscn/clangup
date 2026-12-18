@@ -342,7 +342,8 @@ target_link_libraries(app PRIVATE m)
 	write("src/m.cppm", "export module m;\nimport base;\nexport int answer() { return base_val() + 2; }\n")
 	write("src/main.cc", "import m;\nint main() { return answer() - 42; }\n")
 	write(".clang-tidy", "Checks: 'bugprone-*'\n")
-	write("cmk.yaml", "version: 1\ntoolchain:\n  default: "+selector+"\ncmake:\n  compile-commands: default\n")
+	write("clangup.yaml", "version: 1\ntoolchain:\n  default: "+selector+"\n")
+	write("cmk.yaml", "version: 1\ncmake:\n  compile-commands: default\n")
 
 	t.Chdir(root)
 	if err := cmdConfig(configOptions{}, nil); err != nil {

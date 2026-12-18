@@ -1,4 +1,4 @@
-package cmk
+package clangup
 
 import (
 	"fmt"
@@ -8,18 +8,20 @@ import (
 	"strings"
 
 	"go.yaml.in/yaml/v3"
+
+	"github.com/zhscn/clangup/internal/projectfile"
 )
 
 // Stage both files after all requested updates have resolved. If publishing
 // the lock fails, restore the original configuration from the same directory.
-func saveToolchainUpgrade(p *Project, next string) error {
-	path := filepath.Join(p.Root, configFileName)
+func saveToolchainUpgrade(p *Project, lock *projectfile.Lock, next string) error {
+	path := filepath.Join(p.Root, ProjectFile)
 	data, err := os.ReadFile(path)
 	if err != nil {
 		return err
 	}
-	key := p.Cfg.Toolchain.keyFor(runtime.GOOS, runtime.GOARCH)
-	updated, err := replaceToolchainSelector(data, key, p.Cfg.Toolchain[key], next)
+	key := p.Config.Toolchain.keyFor(runtime.GOOS, runtime.GOARCH)
+	updated, err := replaceToolchainSelector(data, key, p.Config.Toolchain[key], next)
 	if err != nil {
 		return fmt.Errorf("%s: %w", path, err)
 	}
@@ -30,15 +32,15 @@ func saveToolchainUpgrade(p *Project, next string) error {
 	if !info.Mode().IsRegular() {
 		return fmt.Errorf("cannot replace %s: expected a regular file", path)
 	}
-	stage, err := os.MkdirTemp(p.Root, ".cmk-update-*")
+	stage, err := os.MkdirTemp(p.Root, ".clangup-update-*")
 	if err != nil {
 		return err
 	}
 	defer os.RemoveAll(stage)
-	if err := saveLock(stage, p.Lock); err != nil {
+	if err := projectfile.SaveLock(stage, lock); err != nil {
 		return err
 	}
-	config := filepath.Join(stage, configFileName)
+	config := filepath.Join(stage, ProjectFile)
 	if err := os.WriteFile(config, updated, info.Mode().Perm()); err != nil {
 		return err
 	}
@@ -49,7 +51,7 @@ func saveToolchainUpgrade(p *Project, next string) error {
 	if err := os.Rename(config, path); err != nil {
 		return err
 	}
-	if err := os.Rename(filepath.Join(stage, lockFileName), filepath.Join(p.Root, lockFileName)); err != nil {
+	if err := os.Rename(filepath.Join(stage, ProjectLockFile), filepath.Join(p.Root, ProjectLockFile)); err != nil {
 		if restoreErr := os.Rename(backup, path); restoreErr != nil {
 			return fmt.Errorf("%w (restoring %s also failed: %v)", err, path, restoreErr)
 		}
@@ -68,7 +70,7 @@ func replaceToolchainSelector(data []byte, key, old, next string) ([]byte, error
 	if len(doc.Content) != 1 {
 		return nil, fmt.Errorf("expected a YAML document")
 	}
-	value := mappingValue(mappingValue(doc.Content[0], "toolchain"), key)
+	value := projectfile.MappingValue(projectfile.MappingValue(doc.Content[0], "toolchain"), key)
 	if value == nil || value.Kind != yaml.ScalarNode || value.Anchor != "" {
 		return nil, fmt.Errorf("toolchain.%s: use a direct selector to update this entry", key)
 	}

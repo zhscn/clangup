@@ -2,7 +2,6 @@ package cmk
 
 import (
 	"bufio"
-	"bytes"
 	"fmt"
 	"io"
 	"os"
@@ -14,9 +13,11 @@ import (
 	"strconv"
 	"strings"
 
+	"go.yaml.in/yaml/v3"
+
 	"github.com/zhscn/clangup/internal/clangup"
 	"github.com/zhscn/clangup/internal/clangup/toolchain"
-	"go.yaml.in/yaml/v3"
+	"github.com/zhscn/clangup/internal/projectfile"
 )
 
 var (
@@ -193,6 +194,7 @@ type initPlan struct {
 }
 
 var cmkGitignoreEntries = []string{
+	".clangup/",
 	"build/",
 	"compile_commands.json",
 	"CMakeUserPresets.json",
@@ -226,6 +228,17 @@ func runInit(root string, options initOptions, in io.Reader, errOut io.Writer, i
 		return fmt.Errorf("%s already exists (use --force to overwrite)", path)
 	}
 
+	host, err := clangup.LoadProject(root)
+	if err != nil {
+		return err
+	}
+	if host != nil {
+		if options.ToolchainSet && normalizeChoice(options.Toolchain) != host.Selector() {
+			return fmt.Errorf("edit toolchain in %s to change the existing selection", clangup.ProjectFile)
+		}
+		options.ToolchainSet = true
+		options.Toolchain = host.Selector()
+	}
 	env := detectInitEnv(root)
 	plan := initPlan{
 		Toolchain:       env.DefaultToolchain,
@@ -250,6 +263,17 @@ func runInit(root string, options initOptions, in io.Reader, errOut io.Writer, i
 	rendered := renderCmkYAML(plan)
 	if err := validateRenderedConfig(rendered, root); err != nil {
 		return fmt.Errorf("invalid generated %s: %w", configFileName, err)
+	}
+	if host == nil {
+		data := renderClangupYAML(plan)
+		if _, err := clangup.ParseProjectConfig([]byte(data)); err != nil {
+			return err
+		}
+		manifest := filepath.Join(root, clangup.ProjectFile)
+		if err := os.WriteFile(manifest, []byte(data), 0o644); err != nil {
+			return err
+		}
+		fmt.Fprintln(errOut, "cmk: wrote", manifest)
 	}
 	if err := os.WriteFile(path, []byte(rendered), 0o644); err != nil {
 		return err
@@ -506,15 +530,12 @@ func formatInitSummary(plan initPlan) string {
 
 func validateRenderedConfig(rendered, root string) error {
 	cfg := &Config{
-		Toolchain: ToolchainCfg{},
 		Deps:      map[string]*DepCfg{},
 		Rust:      map[string]*RustCrateCfg{},
 		Env:       map[string]string{},
 		TargetEnv: map[string]map[string]string{},
 	}
-	dec := yaml.NewDecoder(bytes.NewReader([]byte(rendered)))
-	dec.KnownFields(true)
-	if err := dec.Decode(cfg); err != nil {
+	if err := projectfile.Decode([]byte(rendered), cfg); err != nil {
 		return err
 	}
 	if cfg.Version != 1 {
@@ -534,11 +555,9 @@ func yamlInlineString(s string) string {
 	return strings.TrimSpace(string(out))
 }
 
-func renderCmkYAML(plan initPlan) string {
+func renderClangupYAML(plan initPlan) string {
 	var b strings.Builder
-	b.WriteString(schemaModeline)
-	b.WriteString("\nversion: 1\n\n")
-
+	b.WriteString("version: 1\n\n")
 	b.WriteString("# Toolchain selectors are resolved in exact-platform, OS, default order.\n")
 	b.WriteString("# Channels: " + strings.Join(scaffoldChannels, ", ") + " (or <channel>@<ver>-<rel>).\n")
 	if plan.Toolchain != "" {
@@ -551,11 +570,22 @@ func renderCmkYAML(plan initPlan) string {
 		b.WriteString("#   macos: default\n")
 	}
 
-	b.WriteString("\n# Defaults when omitted: Ninja Multi-Config in ./build with Debug and Release.\n")
+	b.WriteString(`
+# Pin the tools used by this project. clangup sync records each host in cmk.lock.
+# tools:
+#   cmake: "4.5.1"  # Use "4.5.1-clangup.1" for the patched build.
+#   ninja: "1.13.2"
+`)
+	return b.String()
+}
+
+func renderCmkYAML(plan initPlan) string {
+	var b strings.Builder
+	b.WriteString(schemaModeline)
+	b.WriteString("\nversion: 1\n\n")
+
+	b.WriteString("# Defaults when omitted: Ninja Multi-Config in ./build with Debug and Release.\n")
 	b.WriteString("cmake:\n")
-	b.WriteString("  # Pin managed cmake/ninja binaries (downloaded and locked per platform in cmk.lock).\n")
-	b.WriteString("  # version: \"4.5.1\"  # Use \"4.5.1-clangup.1\" for the patched build.\n")
-	b.WriteString("  # ninja: \"1.13.2\"\n")
 	b.WriteString("  compile-commands: default\n")
 	if plan.Launcher != "" {
 		b.WriteString("  launcher: " + yamlInlineString(plan.Launcher) + "\n")
@@ -891,11 +921,16 @@ func runNew(name string, options newOptions, in io.Reader, errOut io.Writer, int
 		return fmt.Errorf("invalid generated %s: %w", configFileName, err)
 	}
 
+	manifest := renderClangupYAML(plan)
+	if _, err := clangup.ParseProjectConfig([]byte(manifest)); err != nil {
+		return err
+	}
 	files := map[string]string{
-		"cmk.yaml":      rendered,
-		".gitignore":    gitignoreTemplate,
-		".clang-format": clangFormatTemplate,
-		".clang-tidy":   clangTidyTemplate,
+		clangup.ProjectFile: manifest,
+		"cmk.yaml":          rendered,
+		".gitignore":        gitignoreTemplate,
+		".clang-format":     clangFormatTemplate,
+		".clang-tidy":       clangTidyTemplate,
 	}
 	if options.Modules {
 		modName := sanitizeModuleIdentifier(projectName)
@@ -1053,7 +1088,8 @@ int main() {
 }
 `
 
-const gitignoreTemplate = `build/
+const gitignoreTemplate = `.clangup/
+build/
 .cache/
 compile_commands.json
 CMakeUserPresets.json

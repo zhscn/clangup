@@ -1,0 +1,100 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://dl.clangup.dev/schemas/clangup.schema.json",
+  "title": "clangup.yaml",
+  "description": "Compiler selections and exact build tool versions for a checkout.",
+  "type": "object",
+  "required": [
+    "version"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "version": {
+      "type": "integer",
+      "const": 1,
+      "description": "Configuration schema version (must be 1)."
+    },
+    "toolchain": {
+      "type": "object",
+      "description": "clangup toolchain selectors by host platform. Exact os-arch keys override OS keys, then default.",
+      "additionalProperties": false,
+      "properties": {
+        "default": {
+          "$ref": "#/definitions/toolchainSelector"
+        },
+        "linux": {
+          "$ref": "#/definitions/toolchainSelector"
+        },
+        "macos": {
+          "$ref": "#/definitions/toolchainSelector"
+        },
+        "linux-x86_64": {
+          "$ref": "#/definitions/toolchainSelector"
+        },
+        "linux-aarch64": {
+          "$ref": "#/definitions/toolchainSelector"
+        },
+        "macos-x86_64": {
+          "$ref": "#/definitions/toolchainSelector"
+        },
+        "macos-aarch64": {
+          "$ref": "#/definitions/toolchainSelector"
+        }
+      }
+    },
+    "tools": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "cmake": {
+          "type": "string",
+          "pattern": "^([0-9]+(\\.[0-9]+)*|[0-9]+(\\.[0-9]+){2}-clangup\\.[1-9][0-9]*)$",
+          "description": "Numeric versions select Kitware releases. A -clangup.N suffix selects the patched clangup build. When omitted, cmk uses cmake from PATH.",
+          "examples": [
+            "4.5.1",
+            "4.5.1-clangup.1"
+          ]
+        },
+        "ninja": {
+          "type": "string",
+          "pattern": "^[0-9]+(\\.[0-9]+)*$",
+          "description": "Managed Ninja version downloaded from clangup R2 tool releases. When omitted, cmk uses ninja from PATH.",
+          "examples": [
+            "1.13.2"
+          ]
+        },
+        "cmk": {
+          "type": "string",
+          "pattern": "^[0-9]+(\\.[0-9]+)*$",
+          "examples": [
+            "0.9.0"
+          ]
+        },
+        "buck2": {
+          "type": "string",
+          "format": "date",
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$",
+          "examples": [
+            "2026-12-15"
+          ]
+        }
+      }
+    }
+  },
+  "definitions": {
+    "toolchainSelector": {
+      "type": "string",
+      "minLength": 1,
+      "description": "clangup channel (e.g. default, libcxx, gcc) or exact release (e.g. libcxx@23.1.7-1).",
+      "examples": [
+        "default",
+        "libcxx",
+        "gcc"
+      ],
+      "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_.-]*(@[0-9]+(\\.[0-9]+)*-[1-9][0-9]*)?$",
+      "not": {
+        "const": "latest"
+      }
+    }
+  }
+}

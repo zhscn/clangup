@@ -14,6 +14,9 @@ For task-oriented guides, see:
 
 `cmk.yaml` resides at the project root, declares `version: 1`, and rejects unknown fields (`KnownFields` strict decoding).
 
+Declare compiler and tool versions in [`clangup.yaml`](toolchains.md#project-tools)
+next to `cmk.yaml`. The two commands share `cmk.lock`.
+
 ### Editor JSON Schema
 
 `cmk init` and `cmk new` emit a `yaml-language-server` modeline on line 1:
@@ -22,7 +25,7 @@ For task-oriented guides, see:
 # yaml-language-server: $schema=https://dl.clangup.dev/schemas/cmk.schema.json
 ```
 
-`cmk schema [-o <file>]` prints or writes the embedded Draft-07 JSON Schema for offline setups.
+`cmk schema [-o <file>]` and `clangup schema [-o <file>]` export the embedded Draft-07 schemas for their respective manifests.
 
 ### Complete annotated example
 
@@ -30,14 +33,7 @@ For task-oriented guides, see:
 # yaml-language-server: $schema=https://dl.clangup.dev/schemas/cmk.schema.json
 version: 1
 
-toolchain:
-  default: default
-  linux: libcxx
-  macos: default
-
 cmake:
-  version: "4.5.1"
-  ninja: "1.13.2"
   generator: Ninja Multi-Config
   default-preset: default
   default-configuration: Debug
@@ -130,20 +126,10 @@ lint:
 
 ### Top-level sections
 
-#### `toolchain`
-
-Maps host platforms to `clangup` selectors (`<channel>` or `<channel>@<version>-<release>`).
-
-- **Allowed keys**: `linux-x86_64`, `linux-aarch64`, `macos-x86_64`, `macos-aarch64`, `linux`, `macos`, `default`.
-- **Resolution order**: exact `<os>-<arch>` -> `<os>` -> `default`.
-- **Fallback**: when `toolchain` is omitted or no key matches the host, `cmk` uses `CC`/`CXX` from the environment or discovers `clang`/`clang++`, `gcc`/`g++`, or `cc`/`c++` on `PATH`.
-
 #### `cmake`
 
 | Field | Type | Default | Description |
 | --- | --- | --- | --- |
-| `version` | `string` | `""` | A numeric version such as `"4.5.1"` selects Kitware’s release. Use `"4.5.1-clangup.1"` to select the [patched CMake package](cxx-modules.md#pair-interfaces-with-implementation-partitions) from `tools/cmake/`. Both report CMake 4.5.1. The full package version is pinned per platform in `cmk.lock`. When omitted, `cmk` uses `cmake`/`ctest` from `PATH`. |
-| `ninja` | `string` | `""` | Managed Ninja version (dotted numbers, e.g. `"1.13.2"`) downloaded from `clangup` R2 tool releases (`tools/ninja/`) and pinned per platform in `cmk.lock`. Automatically injected as `CMAKE_MAKE_PROGRAM` for Ninja generators unless overridden. When omitted, `cmk` uses `ninja` from `PATH`. |
 | `generator` | `string` | `"Ninja Multi-Config"` | Default CMake generator across presets (unless a preset sets `build-type` without an explicit top-level `generator`, in which case that preset defaults to `"Ninja"`). |
 | `default-preset` | `string` | `"default"` (or sole preset) | Preset selected when `-p/--preset` and `-b/--build` are omitted. Required when multiple presets exist without one named `default`. |
 | `default-configuration` | `string` | First entry in `configurations` (`"Debug"`) | Active configuration for multi-config presets when `-c/--config` is omitted. Disallowed when all presets are single-config. |
@@ -334,7 +320,7 @@ CMake can cache a library location after a successful lookup. When cmk supplies 
 `cmk` plants stateless CMake File API v1 queries (`codemodel-v2`, `cache-v2`, `cmakeFiles-v1`, `toolchains-v1`) in `<build-dir>/.cmake/api/v1/query/` and configures managed trees with `-DCMAKE_SUPPRESS_REGENERATION=ON` so `ninja` never re-runs `cmake` with a stripped environment behind `cmk`'s back.
 
 Before building, testing, running, installing, compiling TUs, preparing dependencies, or linting, `cmk` checks whether the managed tree is stale:
-1. Missing `CMakeCache.txt`, missing File API replies, or missing/mismatched `<build-dir>/.cmk/injection.json` hash (covering generator, toolchain identity including the artifact digest, launcher, dependency exports, multi-config flags, `variables`, `args`, `env`, and ad-hoc `cmk config -- ...` flags).
+1. Missing `CMakeCache.txt`, missing File API replies, or missing/mismatched `<build-dir>/.cmk/injection.json` hash (covering generator, toolchain identity including the artifact digest, managed CMake and Ninja packages and paths, launcher, dependency exports, multi-config flags, `variables`, `args`, `env`, and ad-hoc `cmk config -- ...` flags).
 2. Any non-generated input recorded in `cmakeFiles-v1` is missing or newer than the File API index timestamp.
 3. Any `file(GLOB ... CONFIGURE_DEPENDS)` expression recorded in `cmakeFiles-v1` matches a different file list than at configure time.
 
@@ -352,7 +338,7 @@ Pinned builds use `<store-dir>/<name>-<stamp16>`. The directory name uses the fi
 - Resolved source identity (archive SHA-256 or Git commit),
 - Patch paths and contents (`patches`),
 - Extra input paths and contents (`extra-inputs`),
-- Toolchain identity (`tc.ID`, including artifact SHA-256),
+- Compiler identity including the artifact SHA-256, plus managed CMake and Ninja package versions and SHA-256 digests,
 - Keys and unexpanded values from `dependencies.<name>.env`,
 - Names and prefix tree hashes of direct `needs`, including their `.cmk-exports` files.
 
@@ -388,8 +374,10 @@ cmk collects exports in dependency name order before appending project, preset, 
 
 | File | Git status | Purpose |
 | --- | --- | --- |
+| `clangup.yaml` | **Commit** | Project tool versions and compiler selectors by host. |
+| `.clangup/` | **Ignore** | Local tool paths, Buck2 configuration and writer lock. |
 | `cmk.yaml` | **Commit** | Project configuration, presets, configurations, and dependency declarations. |
-| `cmk.lock` | **Commit** | Per-platform resolved `clangup` toolchain releases/digests, managed `cmake`/`ninja` tool URLs and `sha256` digests, dependency archive `sha256` digests, Git commits, and per-platform dependency store stamps. |
+| `cmk.lock` | **Commit** | Per-platform resolved `clangup` toolchain releases/digests, managed tool versions, URLs and `sha256` digests, dependency archive `sha256` digests, Git commits, and per-platform dependency store stamps. |
 | `cmk/deps/*` | **Commit** | Project-owned dependency build scripts and patches. |
 | `cmk.dev.yaml` | **Ignore** | Machine-local `cmk dev` dependency path overrides. Rejected by `--locked`. |
 | `CMakeUserPresets.json` | **Ignore** | Machine-local CMake presets generated by `cmk config` (contains host-absolute toolchain and store paths). |
@@ -414,7 +402,7 @@ cmk collects exports in dependency name order before appending project, preset, 
 ### `cmk` commands
 
 - **`cmk new <name> [-y|--yes] [--toolchain <sel|system>] [--launcher <ccache|sccache|none>] [--asan[=false] | --configs <list>] [--modules]`** (`n`) — Create a new C++23 project directory with detected toolchain/launcher defaults and common build configuration templates (`Debug`, `Release`, `Asan`, plus commented/selectable `Ubsan`, `Tsan`, `Fuzz`, and stdlib hardening). `--configs` accepts a comma-separated combination of `asan`, `ubsan`, `tsan`, `fuzz`, `hardening`, or `none` (mutually exclusive with `--asan`). Pass `--modules` to scaffold a module library in `src/`, an application in `app/`, and a CTest target in `tests/` controlled by `BUILD_TESTING`.
-- **`cmk init [-f|--force] [-y|--yes] [--toolchain <sel|system>] [--launcher <ccache|sccache|none>] [--asan] [--gitignore]`** — Detect host/project defaults and generate `cmk.yaml`.
+- **`cmk init [-f|--force] [-y|--yes] [--toolchain <sel|system>] [--launcher <ccache|sccache|none>] [--asan] [--gitignore]`** — Detect host/project defaults and generate `cmk.yaml` and a missing `clangup.yaml`.
 - **`cmk config [-p <preset> | -b <dir>] [--fresh | --if-stale] [-- <cmake-args...>]`** (`c`) — Configure a managed build tree.
 - **`cmk build [target...] [-t|--target <t>]... [--clean-first] [-i|--interactive] [-- <tool-args...>]`** (`b`) — Build targets.
 - **`cmk run [target] [-t|--target <t>] [--no-build] [-- <program-args...>]`** (`r`) — Build and run an executable target.
@@ -428,7 +416,7 @@ cmk collects exports in dependency name order before appending project, preset, 
 - **`cmk lint [path...] [-b|-p|-c] [-i|--interactive | -a|--all | -s|--staged | -u|--unstaged | --commit <rev> | --branch[=<base>]] [-j|--jobs <n>] [--fix] [-W|--warnings-as-errors] [--json] [-v|--verbose]`** (`l`) — Run `clang-tidy`, deduplicating identical diagnostics across translation units (such as shared headers). With `--fix` and multiple files/jobs, exports fixes in parallel and applies them via `clang-apply-replacements` (falling back to serial `--fix` when unavailable). Exits `0` when clean (or warnings only without `-W`), `1` on lint errors/warnings-as-errors, and `2` on configuration or tool errors.
 - **`cmk add <name> [--url <url> [--sha256 <hex>] | --git <url> --ref <ref>] [--cmake-name <pkg>] [--needs <a,b>] [--script <path>]`** (`a`) — Add a dependency and recipe stub.
 - **`cmk sync [dep...] [-f|--force]`** (`s`) — Build dependencies into the shared store.
-- **`cmk update [dep|toolchain|cmake|ninja...]`** — With no arguments, refresh floating toolchain channels, managed `cmake`/`ninja` pins, and Git refs in `cmk.lock` while respecting exact versions in `cmk.yaml`. Explicitly naming `toolchain` installs the current release of the host's channel and updates its lock entry. If the matching selector pins an exact release, cmk also updates that entry in `cmk.yaml`. See [updating pinned toolchains and build tools](workflow.md#updating-pinned-toolchains-and-build-tools).
+- **`cmk update [dep...]`** — Refresh selected dependency source pins in `cmk.lock`. With no arguments, refresh all dependencies except local overrides.
 - **`cmk dev [dep [path]] [--drop <dep>...]`** — List, set, or drop local dependency overlays in `cmk.dev.yaml`.
 - **`cmk clean [--prune | --all]`** — List, prune unreferenced entries, or wipe the dependency store.
 - **`cmk env`** — Print `export` statements for the project environment.
@@ -439,6 +427,15 @@ cmk collects exports in dependency name order before appending project, preset, 
 - **`cmk version`** (`-V, --version`) — Print the `cmk` version.
 
 ### `clangup` commands and consumer JSON interface
+
+| Project command | Behavior |
+| --- | --- |
+| `clangup sync [--locked] [--offline] [--format text\|json]` | Resolve `clangup.yaml`, install missing tools and write local paths. `--locked` requires matching pins. `--offline` restricts resolution to local installations. |
+| `clangup exec [--locked] [--offline] -- <command> [args...]` | Sync, then run with the project compiler and tools on `PATH`. |
+| `clangup env --project` | Print shell exports for the installed project tools. |
+| `clangup resolve --project [--format text\|json]` | Inspect installed project tools. JSON uses `clangup.environment/v1`, as do sync and project updates. |
+| `clangup update --project [tool...]` | Refresh the selected tool pins. Explicit `toolchain` also advances an exact compiler selector. |
+| `clangup schema [-o <file>]` | Export the schema for `clangup.yaml`. |
 
 - **`clangup update [--format text|json]`** — Refresh channel index (`clangup.update/v1`).
 - **`clangup install [channel[@ver-rel]] [--file <tar.zst> | --url <https-url>] [--prefix <dir>] [--target <triple>] [--force] [--format text|json]`** — Install a toolchain (`clangup.install/v1`).

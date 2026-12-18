@@ -1,7 +1,6 @@
 package cmk
 
 import (
-	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -30,26 +29,8 @@ type Toolchain struct {
 	Tools             map[string]string
 }
 
-var (
-	clangupEnsure = clangup.Ensure
-	clangupLocate = clangup.Locate
-)
-
 func exactSelector(result *clangup.ResolveResult) string {
 	return fmt.Sprintf("%s@%s-%d", result.Channel, result.Version, result.Release)
-}
-
-func effectiveSelector(selector string, pin *LockToolchain) string {
-	if pin == nil || pin.Selector == "" {
-		return selector
-	}
-	if strings.Contains(selector, "@") {
-		return selector
-	}
-	if strings.HasPrefix(pin.Selector, selector+"@") {
-		return pin.Selector
-	}
-	return selector
 }
 
 func toolchainFromResult(result *clangup.ResolveResult) (*Toolchain, error) {
@@ -75,76 +56,6 @@ func toolchainFromResult(result *clangup.ResolveResult) (*Toolchain, error) {
 		StdlibModulesJSON: result.Install.StdlibModulesJSON,
 		Tools:             result.Install.Tools,
 	}, nil
-}
-
-func toolchainError(err error) error {
-	var deleted *clangup.DeletedReleaseError
-	if errors.As(err, &deleted) {
-		return fmt.Errorf("%w. Run `cmk update toolchain` to upgrade the host toolchain", err)
-	}
-	return err
-}
-
-// resolveToolchain resolves and installs the requested channel through
-// clangup's Go consumer API. A floating channel is pinned to the exact release
-// and target returned by clangup.
-func resolveToolchain(selector string, lock *Lock) (tc *Toolchain, lockDirty bool, err error) {
-	if selector == "" {
-		tc, err := systemToolchain()
-		return tc, false, err
-	}
-	if runtime.GOOS != "linux" && runtime.GOOS != "darwin" {
-		return nil, false, fmt.Errorf("clangup toolchains are unavailable on %s", runtime.GOOS)
-	}
-	lockDirty = lock.dirty
-	pin := lock.toolchainFor(runtime.GOOS, runtime.GOARCH)
-	requested := effectiveSelector(selector, pin)
-	target := pin.Target
-	if target == "" {
-		target = hostTarget()
-	}
-	result, err := clangupEnsure(requested, target)
-	if err != nil {
-		return nil, false, toolchainError(err)
-	}
-	tc, err = toolchainFromResult(result)
-	if err != nil {
-		return nil, false, err
-	}
-	if pin.Selector != tc.Selector ||
-		pin.Target != result.Target ||
-		pin.ManifestSHA256 != result.ManifestSHA256 ||
-		pin.ArtifactSHA256 != result.ArtifactSHA256 {
-		*pin = LockToolchain{
-			Selector:       tc.Selector,
-			Target:         result.Target,
-			ManifestSHA256: result.ManifestSHA256,
-			ArtifactSHA256: result.ArtifactSHA256,
-		}
-		lockDirty = true
-	}
-	return tc, lockDirty, nil
-}
-
-// locateToolchain reports an already installed toolchain without changing
-// local state. It is used by doctor; a missing installation returns nil.
-func locateToolchain(selector string, lock *Lock) (*Toolchain, error) {
-	if selector == "" {
-		return systemToolchain()
-	}
-	requested := effectiveSelector(selector, lock.toolchainFor(runtime.GOOS, runtime.GOARCH))
-	target := lock.toolchainFor(runtime.GOOS, runtime.GOARCH).Target
-	if target == "" {
-		target = hostTarget()
-	}
-	resolved, err := clangupLocate(requested, target)
-	if err != nil {
-		return nil, toolchainError(err)
-	}
-	if resolved == nil || resolved.Install == nil {
-		return nil, nil
-	}
-	return toolchainFromResult(resolved)
 }
 
 func hostTarget() string { return platform.HostTarget() }

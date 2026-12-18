@@ -268,8 +268,8 @@ type injectionParts struct {
 	userArgs []string
 	// CMake caches package lookups even when the search path changes.
 	envStamp []string
-	// toolStamp folds managed cmake/ninja versions and paths into the
-	// identity so changing cmake.version or cmake.ninja reconfigures fresh.
+	// CMake caches executable paths. A change of package or installation
+	// directory requires a fresh configure.
 	toolStamp []string
 	// rustStamp folds cmk.yaml rust crate definitions into the identity.
 	rustStamp []string

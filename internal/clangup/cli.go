@@ -16,7 +16,14 @@ import (
 
 func newUpdateCommand() *cobra.Command {
 	var format string
-	command := &cobra.Command{Use: "update", Short: "Refresh the clangup channel index", Args: cobra.NoArgs, RunE: func(command *cobra.Command, _ []string) error {
+	var project bool
+	command := &cobra.Command{Use: "update [--project [tool...]]", Short: "Refresh the channel index or project pins", RunE: func(command *cobra.Command, args []string) error {
+		if project {
+			return runProject(command, format, SyncOptions{Update: true, Names: args})
+		}
+		if err := cobra.NoArgs(command, args); err != nil {
+			return invalidRequest(err)
+		}
 		if err := validateOutputFormat(format); err != nil {
 			return invalidRequest(err)
 		}
@@ -30,6 +37,7 @@ func newUpdateCommand() *cobra.Command {
 		fmt.Fprintf(command.OutOrStdout(), "updated: %d channels\n", len(index.Channels))
 		return nil
 	}}
+	command.Flags().BoolVar(&project, "project", false, "Refresh project pins. Name toolchain to advance an exact selector")
 	command.Flags().StringVar(&format, "format", "text", outputFormatHelp)
 	return command
 }
@@ -91,13 +99,23 @@ func newEnsureCommand() *cobra.Command { return newConsumerCommand("ensure", tru
 // installed is answered from the install record, without the index.
 func newConsumerCommand(name string, ensure bool) *cobra.Command {
 	var prefix, target, format string
+	var project bool
 	command := &cobra.Command{
 		Use:    name + " <channel[@version-release]>",
-		Short:  "Resolve an exact toolchain for build-system consumers",
-		Hidden: true,
-		Args:   cobra.ExactArgs(1),
+		Short:  "Resolve a toolchain or inspect installed project tools",
+		Hidden: ensure,
+		Args:   cobra.MaximumNArgs(1),
 		RunE: func(command *cobra.Command, args []string) error {
 			if err := validateOutputFormat(format); err != nil {
+				return invalidRequest(err)
+			}
+			if project {
+				if len(args) != 0 || target != "" || prefix != "" {
+					return invalidRequest(fmt.Errorf("--project uses the host and selectors in clangup.yaml"))
+				}
+				return runProject(command, format, SyncOptions{Inspect: true})
+			}
+			if err := cobra.ExactArgs(1)(command, args); err != nil {
 				return invalidRequest(err)
 			}
 			result, err := consumerResult(args[0], prefix, target, ensure)
@@ -114,6 +132,10 @@ func newConsumerCommand(name string, ensure bool) *cobra.Command {
 			fmt.Fprintf(command.OutOrStdout(), "%s@%s-%d\t%s\n", result.Channel, result.Version, result.Release, result.Target)
 			return nil
 		},
+	}
+	if !ensure {
+		command.Use = "resolve [<channel[@version-release]> | --project]"
+		command.Flags().BoolVar(&project, "project", false, "Show locally installed project tools without changing them")
 	}
 	command.Flags().StringVar(&prefix, "prefix", "", "installation prefix")
 	command.Flags().StringVar(&target, "target", "", "target triple")
@@ -332,7 +354,15 @@ func newUninstallCommand() *cobra.Command {
 }
 
 func newEnvCommand() *cobra.Command {
-	return &cobra.Command{Use: "env", Short: "Print shell environment for the default toolchain", Args: cobra.NoArgs, RunE: func(command *cobra.Command, _ []string) error {
+	var project bool
+	command := &cobra.Command{Use: "env", Short: "Print shell exports for the default toolchain or the project", Args: cobra.NoArgs, RunE: func(command *cobra.Command, _ []string) error {
+		if project {
+			env, err := resolveProject(SyncOptions{Offline: true, Inspect: true})
+			if err != nil {
+				return err
+			}
+			return env.printShell(command.OutOrStdout())
+		}
 		bin, err := toolchain.BinRoot()
 		if err != nil {
 			return installFailure(err)
@@ -340,6 +370,8 @@ func newEnvCommand() *cobra.Command {
 		fmt.Fprintf(command.OutOrStdout(), "export PATH='%s':\"$PATH\"\n", strings.ReplaceAll(bin, "'", "'\"'\"'"))
 		return nil
 	}}
+	command.Flags().BoolVar(&project, "project", false, "Use installed tools from clangup.yaml")
+	return command
 }
 
 func newGCCommand() *cobra.Command {

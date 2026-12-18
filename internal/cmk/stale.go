@@ -10,6 +10,8 @@ import (
 	"sort"
 	"strings"
 	"time"
+
+	"github.com/zhscn/clangup/internal/clangup"
 )
 
 // cmk owns reconfiguration: configure injects CMAKE_SUPPRESS_REGENERATION,
@@ -63,30 +65,19 @@ func (t *buildTree) ensureConfigured(policy configurePolicy) error {
 		if names := p.devOverrideNames(); len(names) > 0 {
 			return fmt.Errorf("--locked: dev overrides active for %s; drop them with `cmk dev --drop`", strings.Join(names, ", "))
 		}
-		// Bypass the memoized save: a lock pin that would change is
-		// exactly what --locked exists to catch.
-		tc, dirty, err := resolveToolchain(p.toolchainSelector(), p.Lock)
+		if err := p.resolveHost(clangup.SyncOptions{Locked: true}); err != nil {
+			return err
+		}
+		if _, err := p.buildTools(); err != nil {
+			return err
+		}
+		tc, err := p.toolchain()
 		if err != nil {
 			return err
 		}
-		if dirty {
-			return fmt.Errorf("--locked: cmk.lock does not match toolchain in cmk.yaml; run `cmk config` and commit the lock")
-		}
-		if err := verifyLockedTools(p.Cfg, p.Lock); err != nil {
-			return err
-		}
-		bt, toolsDirty, err := resolveBuildTools(p.Cfg, p.Lock)
-		if err != nil {
-			return err
-		}
-		if toolsDirty {
-			return fmt.Errorf("--locked: cmk.lock does not match cmake/ninja in cmk.yaml; run `cmk config` and commit the lock")
-		}
-		p.tools = bt
 		if err := verifyLockedDeps(p.Cfg, p.Lock); err != nil {
 			return err
 		}
-		p.tc = tc
 		if reason := t.reconfigureReason(tc); reason != "" {
 			return fmt.Errorf("--locked: configuration of %s is stale (%s); run `cmk config`", p.relToRoot(dir), reason)
 		}

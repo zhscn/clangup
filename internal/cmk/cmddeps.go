@@ -1,17 +1,14 @@
 package cmk
 
 import (
-	"bytes"
 	"fmt"
 	"os"
 	"path/filepath"
-	"runtime"
-	"slices"
 	"strings"
 
 	"go.yaml.in/yaml/v3"
 
-	"github.com/zhscn/clangup/internal/clangup/tools"
+	"github.com/zhscn/clangup/internal/projectfile"
 )
 
 // cmdSync builds the named deps (default: all) and their needs.
@@ -40,8 +37,6 @@ func cmdSync(names []string, force bool) error {
 	return err
 }
 
-// Naming toolchain explicitly also advances an exact selector in cmk.yaml.
-// A general update respects the versions declared by the project.
 func cmdUpdate(names []string) error {
 	p, err := openProject()
 	if err != nil {
@@ -49,12 +44,8 @@ func cmdUpdate(names []string) error {
 	}
 	lk := p.Lock
 
-	all := len(names) == 0
-	var depNames []string
+	targets := names
 	for _, n := range names {
-		if n == "toolchain" || n == "cmake" || n == "ninja" {
-			continue
-		}
 		if _, ok := p.Cfg.Deps[n]; !ok {
 			return fmt.Errorf("unknown dep %q", n)
 		}
@@ -62,62 +53,9 @@ func cmdUpdate(names []string) error {
 			return fmt.Errorf("%s has a dev override (-> %s); drop it first with `cmk dev --drop %s`",
 				n, path, n)
 		}
-		depNames = append(depNames, n)
 	}
 
-	dirty := false
-	var upgradeTo string
-	upgradeToolchain := slices.Contains(names, "toolchain")
-	if all || upgradeToolchain {
-		configured := p.toolchainSelector()
-		selector := configured
-		channel, _, exact := strings.Cut(configured, "@")
-		if configured != "" && (upgradeToolchain || !exact) {
-			if channel == "" {
-				return fmt.Errorf("missing toolchain channel in %q", selector)
-			}
-			selector = channel
-		}
-		// Resolve against an empty pin so a floating channel can advance.
-		pin := lk.toolchainFor(runtime.GOOS, runtime.GOARCH)
-		before := *pin
-		*pin = LockToolchain{}
-		if selector != "" {
-			if _, _, err := resolveToolchain(selector, lk); err != nil {
-				return err
-			}
-			if upgradeToolchain && exact && pin.Selector != configured {
-				upgradeTo = pin.Selector
-			} else {
-				fmt.Fprintf(os.Stderr, "cmk: toolchain pinned to %s\n", pin.Selector)
-			}
-		}
-		dirty = before != *pin
-	}
-	for _, tool := range requestedTools(p.Cfg) {
-		if !all && !slices.Contains(names, tool.name) {
-			continue
-		}
-		pin := lk.toolFor(tool.name, runtime.GOOS, runtime.GOARCH)
-		var next tools.Pin
-		if tool.version != "" {
-			next, err = tools.Resolve(tool.name, tool.version)
-			if err != nil {
-				return err
-			}
-			if _, err := tools.Ensure(tool.name, tool.version, &next); err != nil {
-				return err
-			}
-			fmt.Fprintf(os.Stderr, "cmk: %s pinned to %s\n", tool.name, tool.version)
-		}
-		if *pin != next {
-			*pin = next
-			dirty = true
-		}
-	}
-
-	targets := depNames
-	if all {
+	if len(names) == 0 {
 		for n := range p.Cfg.Deps {
 			// An overridden dep builds from its checkout; keep its pin so
 			// dropping the override falls back to it.
@@ -131,24 +69,15 @@ func cmdUpdate(names []string) error {
 	for _, n := range targets {
 		delete(lk.Deps, n)
 	}
-	// topoOrder treats an empty selection as all dependencies.
-	if all || len(targets) > 0 {
-		order, err := topoOrder(p.Cfg.Deps, targets)
-		if err != nil {
-			return err
-		}
-		depsDirty, err := ensureLockEntries(p.Cfg, lk, order, p.Dev.Deps)
-		if err != nil {
-			return err
-		}
-		dirty = dirty || depsDirty
+	order, err := topoOrder(p.Cfg.Deps, targets)
+	if err != nil {
+		return err
 	}
-	if upgradeTo != "" {
-		if err := saveToolchainUpgrade(p, upgradeTo); err != nil {
-			return err
-		}
-		fmt.Fprintf(os.Stderr, "cmk: updated cmk.yaml and cmk.lock (%s -> %s)\n", p.toolchainSelector(), upgradeTo)
-	} else if dirty {
+	dirty, err := ensureLockEntries(p.Cfg, lk, order, p.Dev.Deps)
+	if err != nil {
+		return err
+	}
+	if dirty {
 		if err := saveLock(p.Root, lk); err != nil {
 			return err
 		}
@@ -262,7 +191,7 @@ func addDependencyToConfig(path, name string, dependency *DepCfg) error {
 		return fmt.Errorf("%s: root must be a mapping", path)
 	}
 	root := document.Content[0]
-	dependencies := mappingValue(root, "dependencies")
+	dependencies := projectfile.MappingValue(root, "dependencies")
 	if dependencies == nil {
 		key := &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Value: "dependencies"}
 		dependencies = &yaml.Node{Kind: yaml.MappingNode, Tag: "!!map"}
@@ -282,16 +211,11 @@ func addDependencyToConfig(path, name string, dependency *DepCfg) error {
 	}
 	dependencies.Content = append(dependencies.Content,
 		&yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Value: name}, value)
-	var output bytes.Buffer
-	encoder := yaml.NewEncoder(&output)
-	encoder.SetIndent(2)
-	if err := encoder.Encode(&document); err != nil {
+	output, err := projectfile.Encode(&document)
+	if err != nil {
 		return err
 	}
-	if err := encoder.Close(); err != nil {
-		return err
-	}
-	return os.WriteFile(path, output.Bytes(), 0o644)
+	return os.WriteFile(path, output, 0o644)
 }
 
 const recipeStub = `#!/usr/bin/env bash

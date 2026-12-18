@@ -12,6 +12,10 @@ import (
 	"testing"
 
 	"github.com/spf13/cobra"
+
+	"github.com/zhscn/clangup/internal/clangup/tools"
+	"github.com/zhscn/clangup/internal/platform"
+	"github.com/zhscn/clangup/internal/projectfile"
 )
 
 func TestExpandVars(t *testing.T) {
@@ -323,10 +327,39 @@ func TestAddDefines(t *testing.T) {
 	}
 }
 
+func TestDependencySavePreservesConcurrentToolSync(t *testing.T) {
+	root := t.TempDir()
+	stale, err := loadLock(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	stale.Deps["fmt"] = &LockDep{Commit: "abc"}
+	fresh, err := loadLock(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	host := platform.Host()
+	pin := &tools.Pin{Version: "0.9.0", SHA256: strings.Repeat("b", 64), URL: "https://example.org/cmk"}
+	fresh.Tools["cmk"] = map[string]*tools.Pin{host: pin}
+	if err := projectfile.SaveLock(root, fresh); err != nil {
+		t.Fatal(err)
+	}
+	if err := saveLock(root, stale); err != nil {
+		t.Fatal(err)
+	}
+	got, err := loadLock(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Deps["fmt"].Commit != "abc" || got.Tools["cmk"][host] == nil || *got.Tools["cmk"][host] != *pin {
+		t.Fatalf("lost updates: %+v", got)
+	}
+}
+
 func TestLockRoundTrip(t *testing.T) {
 	root := t.TempDir()
 	lk := &Lock{
-		Toolchains: map[string]*LockToolchain{
+		Version: 1, Toolchains: map[string]*projectfile.ToolchainPin{
 			"linux-x86_64": {
 				Selector:       "libcxx@23.1.0-1",
 				Target:         "x86_64-unknown-linux-gnu",
@@ -345,7 +378,7 @@ func TestLockRoundTrip(t *testing.T) {
 			"zlib": {Stamps: map[string]string{"linux-x86_64": "deadbeef00112233"}}, // url dep: stamp only
 		},
 	}
-	if err := saveLock(root, lk); err != nil {
+	if err := projectfile.SaveLock(root, lk); err != nil {
 		t.Fatal(err)
 	}
 	got, err := loadLock(root)
@@ -671,9 +704,6 @@ func TestMinimalConfigDefaultsToMultiConfig(t *testing.T) {
 func TestYAMLConfigMatrix(t *testing.T) {
 	root := t.TempDir()
 	body := `version: 1
-toolchain:
-  default: default
-  linux: libcxx
 cmake:
   generator: Ninja Multi-Config
   default-preset: default
@@ -708,7 +738,7 @@ cmake:
 	if got := strings.Join(configuredConfigurations(cfg), ","); got != "Debug,Asan" {
 		t.Fatalf("configurations = %s", got)
 	}
-	if cfg.Configure.Presets["minimal"].BuildDir != "build/minimal" || cfg.Toolchain.selectorFor("linux", "x86_64") != "libcxx" {
+	if cfg.Configure.Presets["minimal"].BuildDir != "build/minimal" {
 		t.Fatalf("unexpected config: %+v", cfg)
 	}
 	p := &Project{Root: root, Managed: true, Cfg: cfg, Lock: &Lock{}, BuildDirs: map[string]string{}}

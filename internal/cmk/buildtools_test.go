@@ -18,6 +18,8 @@ import (
 	"time"
 
 	"github.com/klauspost/compress/zstd"
+
+	"github.com/zhscn/clangup/internal/clangup"
 )
 
 func makeTarGz(t *testing.T, files map[string]string) ([]byte, string) {
@@ -143,38 +145,25 @@ func TestBuildToolsResolveCMakeAndNinja(t *testing.T) {
 	t.Setenv("CLANGUP_CMAKE_DOWNLOAD_BASE", srv.URL)
 	t.Setenv("CLANGUP_TOOLS_BASE_URL", srv.URL)
 
-	cfg := &Config{
-		Version: 1,
-		Configure: ConfigureCfg{
-			Version: cmakeVer,
-			Ninja:   ninjaVer,
-		},
-	}
-	lk := &Lock{Version: 1}
-
-	bt, dirty, err := resolveBuildTools(cfg, lk)
+	host := &clangup.Project{Root: t.TempDir(), Config: clangup.ProjectConfig{Version: 1, Tools: map[string]string{"cmake": cmakeVer, "ninja": ninjaVer, "buck2": "2026-12-15"}}}
+	p := &Project{Host: host}
+	bt, err := p.buildTools()
 	if err != nil {
-		t.Fatalf("resolveBuildTools: %v", err)
+		t.Fatal(err)
 	}
-	if !dirty {
-		t.Fatal("expected lock to be dirty on first resolve")
+	lk, err := loadLock(host.Root)
+	if err != nil || len(lk.Tools) != 2 {
+		t.Fatalf("expected CMake and Ninja pins: %v, %v", lk, err)
 	}
 	if !fileExists(bt.CMakeBin) || !fileExists(bt.CTestBin) || !fileExists(bt.NinjaBin) {
 		t.Fatalf("missing extracted tools: %+v", bt)
 	}
-	if err := verifyLockedTools(cfg, lk); err != nil {
-		t.Fatalf("verifyLockedTools after pin: %v", err)
-	}
-
-	// Second resolve must reuse the extracted cache and pinned lock with zero HTTP hits.
 	hitsBefore := hits
-	bt2, dirty2, err := resolveBuildTools(cfg, lk)
+	env, err := host.Sync(clangup.SyncOptions{Locked: true, CMakeOnly: true})
 	if err != nil {
-		t.Fatalf("second resolveBuildTools: %v", err)
+		t.Fatal(err)
 	}
-	if dirty2 {
-		t.Fatal("expected lock to stay clean on second resolve")
-	}
+	bt2 := buildToolsFromEnvironment(host, env)
 	if hits != hitsBefore {
 		t.Fatalf("expected 0 HTTP requests on cached resolve, got %d", hits-hitsBefore)
 	}
@@ -183,29 +172,35 @@ func TestBuildToolsResolveCMakeAndNinja(t *testing.T) {
 	}
 
 	// Read-only locateBuildTools should find the installed tools.
-	loc, _, err := buildToolPaths(cfg, lk, false)
+	inspected, err := host.Sync(clangup.SyncOptions{Inspect: true, CMakeOnly: true})
 	if err != nil {
 		t.Fatal(err)
 	}
+	loc := buildToolsFromEnvironment(host, inspected)
 	if loc.CMakeBin != bt.CMakeBin || loc.NinjaBin != bt.NinjaBin {
 		t.Fatalf("locateBuildTools = %+v, want %+v", loc, bt)
 	}
 
 	// A second project can pin the same tools from local installation records.
-	other := &Lock{Version: 1}
-	if _, dirty, err := resolveBuildTools(cfg, other); err != nil || !dirty || hits != hitsBefore {
-		t.Fatalf("reuse between projects: dirty=%t hits=%d err=%v", dirty, hits, err)
+	second := &clangup.Project{Root: t.TempDir(), Config: host.Config}
+	if _, err := second.Sync(clangup.SyncOptions{Offline: true, CMakeOnly: true}); err != nil || hits != hitsBefore {
+		t.Fatalf("cache reuse: hits=%d, err=%v", hits, err)
 	}
+	other, err := loadLock(second.Root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	key := hostPlatform(runtime.GOOS, runtime.GOARCH)
 	for _, name := range []string{"cmake", "ninja"} {
-		if *other.toolFor(name, runtime.GOOS, runtime.GOARCH) != *lk.toolFor(name, runtime.GOOS, runtime.GOARCH) {
+		if *other.Tools[name][key] != *lk.Tools[name][key] {
 			t.Fatalf("cached %s changed its pin", name)
 		}
 	}
 
 	// --locked rejects version drift against cmk.lock.
-	cfgDrift := &Config{Version: 1, Configure: ConfigureCfg{Version: "4.6.0", Ninja: ninjaVer}}
-	if err := verifyLockedTools(cfgDrift, lk); err == nil {
-		t.Fatal("expected verifyLockedTools to fail on version drift")
+	host.Config.Tools["cmake"] = "4.6.0"
+	if _, err := host.Sync(clangup.SyncOptions{Locked: true, CMakeOnly: true}); err == nil || hits != hitsBefore {
+		t.Fatal("expected version drift to fail before download")
 	}
 }
 
@@ -231,8 +226,6 @@ func TestManagedPresetsAndPostHocCacheDetection(t *testing.T) {
 	cfg := &Config{
 		Version: 1,
 		Configure: ConfigureCfg{
-			Version:   "4.5.0",
-			Ninja:     "1.13.2",
 			Generator: "Ninja",
 			Presets: map[string]*PresetCfg{
 				"default": {Name: "default", BuildDir: "build", Generator: "Ninja"},
@@ -320,37 +313,16 @@ func TestManagedPresetsAndPostHocCacheDetection(t *testing.T) {
 }
 
 func TestConfigToolVersionValidation(t *testing.T) {
-	cfg := &Config{Version: 1, Configure: ConfigureCfg{Version: "v4.5.0"}}
-	if err := validateConfig(cfg, t.TempDir()); err == nil {
-		t.Fatal("expected leading v in cmake.version to be rejected")
-	}
-	cfg = &Config{Version: 1, Configure: ConfigureCfg{Ninja: "1.13.2-rc1"}}
-	if err := validateConfig(cfg, t.TempDir()); err == nil {
-		t.Fatal("expected non-numeric suffix in cmake.ninja to be rejected")
-	}
-	cfg = &Config{
-		Version: 1,
-		Configure: ConfigureCfg{
-			Version:       "4.5.0",
-			Ninja:         "1.13.2",
-			DefaultPreset: "default",
-			Presets: map[string]*PresetCfg{
-				"default": {Name: "default", BuildDir: "build", Generator: "Ninja"},
-			},
-		},
-	}
-	if err := validateConfig(cfg, t.TempDir()); err != nil {
-		t.Fatalf("valid versions rejected: %v", err)
-	}
-	cfg.Configure.Version = "4.5.1-clangup.1"
-	if err := validateConfig(cfg, t.TempDir()); err != nil {
-		t.Fatal(err)
-	}
-	for _, v := range []string{"4.5.1-clangup", "4.5-clangup.1", "4.5.1-clangup.0", "4.5.1-clangup.1/.."} {
-		cfg.Configure.Version = v
-		if err := validateConfig(cfg, t.TempDir()); err == nil {
+	for _, v := range []string{"v4.5.0", "4.5.1-clangup", "4.5-clangup.1", "4.5.1-clangup.0", "4.5.1-clangup.1/..", "latest"} {
+		if _, err := clangup.ParseProjectConfig([]byte("version: 1\ntools:\n  cmake: " + v)); err == nil {
 			t.Errorf("accepted %q", v)
 		}
+	}
+	if _, err := clangup.ParseProjectConfig([]byte("version: 1\ntools:\n  ninja: 1.13.2-rc1")); err == nil {
+		t.Error("accepted Ninja release candidate")
+	}
+	if _, err := clangup.ParseProjectConfig([]byte("version: 1\ntools:\n  cmake: 4.5.1-clangup.1\n  ninja: 1.13.2")); err != nil {
+		t.Fatal(err)
 	}
 }
 
@@ -379,21 +351,38 @@ func TestClangupCMakePackage(t *testing.T) {
 	}))
 	defer srv.Close()
 	t.Setenv("CMK_TOOLS_BASE_URL", srv.URL)
-	cfg := &Config{Version: 1, Configure: ConfigureCfg{Version: version}}
-	lock := &Lock{Version: 1}
-	bt, dirty, err := resolveBuildTools(cfg, lock)
+	host := &clangup.Project{Root: t.TempDir(), Config: clangup.ProjectConfig{Version: 1, Tools: map[string]string{"cmake": version}}}
+	p := &Project{Host: host}
+	bt, err := p.buildTools()
 	if err != nil {
 		t.Fatal(err)
 	}
-	pin := lock.toolPin("cmake", runtime.GOOS, runtime.GOARCH)
-	if !dirty || pin == nil || pin.Version != version || pin.URL != srv.URL+"/"+key || pin.SHA256 != sha {
+	lock, err := loadLock(host.Root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pin := lock.Tools["cmake"][hostPlatform(runtime.GOOS, runtime.GOARCH)]
+	if pin == nil || pin.Version != version || pin.URL != srv.URL+"/"+key || pin.SHA256 != sha {
 		t.Fatalf("unexpected CMake pin: %+v", pin)
 	}
 	if !fileExists(bt.CMakeBin) || !fileExists(bt.CTestBin) || !strings.Contains(bt.CMakeBin, version) {
 		t.Fatalf("wrong package: %+v", bt)
 	}
-	cfg.Configure.Version = "4.5.1"
-	if err := verifyLockedTools(cfg, lock); err == nil {
+	host.Config.Tools["cmake"] = "4.5.1"
+	if _, err := host.Sync(clangup.SyncOptions{Locked: true}); err == nil {
 		t.Fatal("private package satisfied an upstream lock request")
+	}
+}
+
+func TestDependencyIdentityIncludesToolsWithoutHostPaths(t *testing.T) {
+	first := BuildTools{CMakeVersion: "4.5.1", CMakeSHA256: "digest", CMakeBin: "/a/bin/cmake"}
+	other := first
+	other.CMakeBin = "/b/bin/cmake"
+	if first.dependencyID("tc") != other.dependencyID("tc") {
+		t.Fatal("installation path changed dependency identity")
+	}
+	other.CMakeSHA256 = "another"
+	if first.dependencyID("tc") == other.dependencyID("tc") {
+		t.Fatal("package digest missing from dependency identity")
 	}
 }

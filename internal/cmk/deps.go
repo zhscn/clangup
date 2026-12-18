@@ -655,7 +655,7 @@ func buildDep(p *Project, name string, tc *Toolchain, needOut map[string]string,
 	if err != nil {
 		return "", false, false, err
 	}
-	stamp, err := depStamp(p.Root, name, d, tc.ID, lk.Deps[name], needOut, patches, extras)
+	stamp, err := depStamp(p.Root, name, d, p.tools.dependencyID(tc.ID), lk.Deps[name], needOut, patches, extras)
 	if err != nil {
 		return "", false, false, err
 	}

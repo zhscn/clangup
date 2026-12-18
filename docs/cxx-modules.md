@@ -9,7 +9,7 @@ With a `clangup` toolchain, `cmk` supplies the matching bundled `clang-scan-deps
 - On Linux, select `libcxx` for the bundled static libc++ manifest or `default` for the system libstdc++ manifest.
 - On macOS, the Apple SDK determines standard library module availability.
 
-If your system CMake is older than 4.5, pin `"cmake": { "version": "4.5.1" }` in `cmk.yaml`. With CMake 4.5+, Ninja or Ninja Multi-Config, and a compatible standard library manifest, any C++20/23 target can write `import std;`.
+If your system CMake is older than 4.5, set `tools.cmake` to `"4.5.1"` in `clangup.yaml`. With CMake 4.5+, Ninja or Ninja Multi-Config, and a compatible standard library manifest, any C++20/23 target can write `import std;`.
 
 For a small target with one named module, declare it directly in a `CXX_MODULES` file set:
 
@@ -101,16 +101,17 @@ export namespace net { struct Address { unsigned port; }; }
 
 A plain `module net;` implicitly imports the primary interface and therefore depends on every interface partition it re-exports. With `module net:http.client.impl;`, changing `:address` can rebuild the primary interface and its consumers while leaving `client.cc` alone. Upstream CMake 4.5.1 builds a binary module interface (BMI) for the implementation partition even when no source imports it.
 
-To skip unused BMIs, select the clangup package in `cmk.yaml` and run `cmk config` to update `cmk.lock`.
+To skip unused BMIs, select the clangup package in `clangup.yaml` and run `clangup sync` to update `cmk.lock`.
 
 ```yaml
-cmake:
-  version: "4.5.1-clangup.1"
+version: 1
+tools:
+  cmake: "4.5.1-clangup.1"
 ```
 
 With LLVM Clang's GNU driver on Unix and either Ninja generator, the patched CMake scans the target's imports before deciding which private implementation partitions need BMIs. It still compiles `client.cc` to an object and tracks its imports. If another source imports `:http.client.impl`, the next build generates its BMI automatically. Keep the partition in the private `CXX_MODULES` file set in both cases.
 
-The suffix identifies the package in cmk. CMake reports `4.5.1`, so keep the project's usual numeric version in `cmake_minimum_required()`. To use Kitware's build, set `cmake.version` to `"4.5.1"`.
+The suffix identifies the package in clangup. CMake reports `4.5.1`, so keep the project's usual numeric version in `cmake_minimum_required()`. To use Kitware's build, set `tools.cmake` to `"4.5.1"`.
 
 Use separate named modules such as `net.http` when consumers need independent imports. Dots in a module name confer no access to another module's partitions. The helper can build multiple named modules in one target.
 

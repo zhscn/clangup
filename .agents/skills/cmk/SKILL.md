@@ -103,14 +103,16 @@ it with the output of `cmk modules cmake` before replacing it.
 
 ## Configuration
 
-Use quoted `cmake.version` and `cmake.ninja` to manage CMake (including
-`ctest`) and Ninja. cmk pins downloads by platform in `cmk.lock` and uses
-the corresponding tools from `PATH` when their version fields are omitted.
+Read `clangup.yaml` next to `cmk.yaml` for the compiler selector and exact
+versions in `tools` (`cmake`, `ninja`, `cmk` and `buck2`). `clangup sync`
+installs every declared tool. `clangup exec -- cmk build` selects a pinned
+cmk executable as well. Direct cmk invocations resolve only the compiler,
+CMake with CTest, and Ninja. Omitted tools use `PATH`.
 A numeric CMake version selects Kitware. Use `"4.5.1-clangup.1"` to opt into
 the clangup build that skips unused private implementation partition BMIs
 on Unix with Clang and Ninja. CMake itself reports `4.5.1`.
 For Ninja generators, cmk sets `CMAKE_MAKE_PROGRAM` to the managed Ninja unless
-overridden. Commit updated pins after `cmk config` or `cmk update cmake ninja`
+overridden. Commit updated pins after `cmk config` or `clangup sync`
 before running with `--locked`. Use `cmk doctor` to inspect tool resolution.
 
 With `cmake.generator` omitted, managed projects default to `Ninja Multi-Config`.
@@ -142,9 +144,10 @@ use `clangup list --remote [channel]`.
 
 A release marked deleted upstream can still work from a local installation.
 Check the [toolchain guide](https://github.com/zhscn/clangup/blob/main/docs/toolchains.md) before
-changing pins. `cmk update` respects exact versions in `cmk.yaml`.
-`cmk update toolchain` upgrades the host channel and can rewrite an exact
-selector in `cmk.yaml` as well as its lock entry.
+changing pins. `clangup update --project` respects exact releases.
+`clangup update --project toolchain` upgrades the host channel and can
+rewrite an exact selector in `clangup.yaml` as well as its `cmk.lock` entry.
+`cmk update` refreshes dependency sources.
 
 ## Dependencies
 
