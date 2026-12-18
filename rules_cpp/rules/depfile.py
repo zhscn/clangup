@@ -20,6 +20,22 @@ def list_headers(output, *directories):
     Path(output).write_text(json.dumps(names))
 
 
+def report(kind, chunks, output):
+    entries = {}
+    for group in json.loads(Path(chunks).read_text()):
+        entries.update(group)
+    if kind == "plans":
+        importers = {}
+        for label, units in entries.items():
+            for path, unit in units.items():
+                for name in unit["imports"]:
+                    importers.setdefault(name, []).append([label, path])
+        data = {"units": entries, "importers": importers}
+    else:
+        data = list(entries.values())
+    Path(output).write_text(json.dumps(data, indent=2) + "\n")
+
+
 def compile_source(depfile, *command):
     result = subprocess.run(
         [*command, "-MD", "-MT", "deps", "-MF", depfile], check=False
@@ -44,7 +60,9 @@ def compile_source(depfile, *command):
 
 
 if __name__ == "__main__":
-    if sys.argv[1] == "--list":
+    if sys.argv[1] == "--report":
+        report(*sys.argv[2:])
+    elif sys.argv[1] == "--list":
         list_headers(*sys.argv[2:])
     else:
         sys.exit(compile_source(*sys.argv[1:]))

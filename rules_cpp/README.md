@@ -695,3 +695,27 @@ the executable path if it is outside `PATH`.
 python3 -m unittest discover -s tests
 python3 tests/integration.py
 ```
+
+### Measure planning cost
+
+Run `python3 tests/graph_workload.py --size 31` on Linux with the same
+environment as the integration suite. Use 3n+1 modules for complete diamonds.
+Each graph gets an isolated daemon. The plan time includes startup, analysis,
+scanning and dynamic planning. The following build measures the remaining
+compilations and link. Peak memory is the cumulative daemon high water mark
+from procfs. The edit changes the first module's function body.
+
+A chain of n modules carries n(n−1)/2 prior module references in compiler
+commands, while each fan-out leaf needs just one. Repeatedly flattening all
+prior commands and plans at each target adds another traversal of those
+collections. The rules use Buck2 transitive sets for these two reports and
+expand them only when requested. Compiler actions still receive the full
+BMI closure. A report request incurs a separate local JSON assembly step.
+
+On Linux x86-64 with the pinned toolchain, single cold observations at 31
+modules gave chain, fan-out and diamond plan times of 1.53, 0.45 and 1.08
+seconds respectively. Eager assembly measured 1.67, 0.41 and 1.09 seconds.
+Peak daemon memory for the cold plan and build was 224–237 MiB with shared
+reports and 220–236 MiB with eager assembly. These observations show the
+effect of graph shape. They do not establish a general speed or memory win.
+Use larger sizes and repeated samples on the target host for capacity estimates.
