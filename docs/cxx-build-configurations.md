@@ -52,6 +52,8 @@ Buck2 resolves configurations and transitions to produce a [configured target gr
 
 This distinction matters even on a single machine. A generator should still run when the application targets a different platform. A project might also choose an optimized third-party library for a debug application. [Buck2 configurations](https://buck2.build/docs/rule_authors/configurations/) and [transitions](https://buck2.build/docs/rule_authors/configuration_transitions/) give rule authors the mechanism to express those choices. The project defines the meaning of settings such as hardening.
 
+The [rules_cpp example](../rules_cpp/README.md#build-configurations) puts hardening and sanitizers on separate constraints. From `rules_cpp/`, run `buck2 build '//example/app:app?debug' '//example/app:app?debug+hardening_fast'` to build the same application with two hardening modes. The toolchain selects the flags before compiling `std`, so each application imports the BMI built with its own checks.
+
 ### Cargo limits the choices to common cases
 
 Cargo's [profiles and overrides](https://doc.rust-lang.org/cargo/reference/profiles.html#overrides) let the workspace root set defaults and make exceptions by package or build role. A development build can keep workspace code easy to debug while optimizing external dependencies and build tools.

@@ -1,20 +1,2 @@
 export_file(name = "depfile.py", visibility = ["PUBLIC"])
-
-constraint_setting(name = "mode", visibility = ["PUBLIC"])
-constraint_value(name = "optimized", constraint_setting = ":mode", visibility = ["PUBLIC"])
-constraint_setting(name = "sanitizer", visibility = ["PUBLIC"])
-constraint_value(name = "address", constraint_setting = ":sanitizer", visibility = ["PUBLIC"])
-
-platform(
-    name = "release",
-    constraint_values = [":optimized"],
-    deps = ["prelude//platforms:default"],
-    visibility = ["PUBLIC"],
-)
-
-platform(
-    name = "asan",
-    constraint_values = [":address"],
-    deps = ["prelude//platforms:default"],
-    visibility = ["PUBLIC"],
-)
+export_file(name = "stdlib.py", visibility = ["PUBLIC"])

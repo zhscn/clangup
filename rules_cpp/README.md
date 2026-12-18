@@ -1,9 +1,10 @@
 # C++ modules with Buck2
 
-`rules_cpp` is an experimental Buck2 cell for local Linux builds with the clangup
-`libcxx` toolchain. Buck2 runs Clang's dependency scanner and compiles each
-translation unit. It builds binary module interfaces for implementation
-partitions on demand and tracks header dependencies separately for each source.
+`rules_cpp` is an experimental Buck2 cell for local Linux builds with Clang.
+The project selects the compiler and build settings. Buck2 runs Clang's
+dependency scanner and compiles each translation unit. It builds binary module
+interfaces for implementation partitions on demand and tracks header
+dependencies separately for each source.
 
 ```python
 load("@rules_cpp//:defs.bzl", "cpp_module")
@@ -34,8 +35,8 @@ clangup sync
 eval "$(clangup env --project)"
 buck2 run //example/app:app
 buck2 test //example/net:net
-buck2 run //example/app:app --target-platforms rules_cpp//:release
-buck2 test //example/net:net --target-platforms rules_cpp//:asan
+buck2 run //example/app:app -m release
+buck2 test //example/net:net -m asan
 ```
 
 For a single invocation, `clangup exec -- buck2 run //example/app:app`
@@ -54,8 +55,12 @@ in two steps using the private update function.
 2. For a new workspace, copy the complete [.buckconfig](.buckconfig), including
    the aliases used by the bundled prelude. Set `rules_cpp = external/rules_cpp`
    under `[cells]`.
-3. Add the [clang target](toolchains/BUCK) to `toolchains//:clang` and
-   copy or adapt [clangup.yaml](clangup.yaml). Run `clangup sync`, commit
+3. Define `toolchains//:clang`. To use this project's presets, copy
+   [toolchains/BUCK](toolchains/BUCK), [platforms/BUCK](platforms/BUCK) and
+   the root [PACKAGE](PACKAGE). If your project already has a configuration
+   constructor, add the aliases to it. The rules also accept a
+   `clang_toolchain` with your own flags and constraints.
+4. Copy or adapt [clangup.yaml](clangup.yaml). Run `clangup sync`, commit
    `cmk.lock`, and ignore `.clangup/`.
 
 The [public macros](rules/defs.bzl) can then be loaded from any package.
@@ -160,25 +165,68 @@ or the search order for a name, so the rules track directory membership
 separately. This can invalidate the whole target. After a daemon restart
 Buck2 may need to rebuild to recover its dependency records.
 
+## Build configurations
+
+This project defines [independent constraints](platforms/BUCK) and groups
+them into two presets in [PACKAGE](PACKAGE). The default build uses the
+Debug settings. Pass `-m` repeatedly to override individual choices. The
+last value for each constraint wins.
+
+| Preset | C++ | libc++ checks | LTO | Inline tests |
+| --- | --- | --- | --- | --- |
+| `debug` | `-O0 -g` | Debug | Off | Enabled |
+| `release` | `-O2 -DNDEBUG` | Fast | Thin | Disabled |
+
+```sh
+buck2 run //example/app:app -m release -m asan
+buck2 test //example/net:net -m release -m tests
+buck2 run //example/app:app -m no_exceptions -m no_rtti -m hardening_fast
+buck2 build '//example/app:app?debug' '//example/app:app?release+asan'
+```
+
+The last command requests two configurations of one target in the same build.
+Each gets its own dependency graph, including the standard library modules.
+Use the following aliases with either preset.
+
+| Setting | Modifiers |
+| --- | --- |
+| Sanitizer | `asan`, `tsan`, `ubsan`, `no_sanitize` (default) |
+| libc++ checks | `hardening_none`, `hardening_fast`, `hardening_extensive`, `hardening_debug` |
+| Standard library | `libcxx`, `libstdcxx`, `stdlib_driver` (default) |
+| Exceptions | `exceptions` (default), `no_exceptions` |
+| RTTI | `rtti` (default), `no_rtti` |
+| Link-time optimization | `no_lto`, `thinlto`, `full_lto` |
+| Inline tests | `tests`, `no_tests` |
+
 ### Toolchain settings
 
-The [toolchain](rules/toolchain.bzl) builds `std` and `std.compat` on demand.
-It defaults to C++23 and accepts `standard = "26"`. Configure ABI and language
-options shared by the whole build on `clang_toolchain`. Its `compile_flags`
-apply to all C++ compilations. Use `cxx_flags` for language-specific
-options and `link_flags` for the final link. A module's `compiler_flags` affect
-its own scans and compilations. Its `link_flags` follow the objects into the
-final link.
+The [project toolchain](toolchains/BUCK) uses `select` to turn constraints
+such as `root//platforms:sanitizer[address]` into compiler and linker flags.
+`clang_toolchain` defaults to C++23 and accepts `standard = "26"`.
+The compiler receives `compile_flags` and `cxx_flags`. The linker receives
+`link_flags`. Sanitizers and LTO need flags at both compile and link
+time. Prebuilt archives retain their
+original instrumentation and ABI.
 
-### Configurations and inline tests
+With `import std`, the compiler reads library definitions from a BMI.
+Set hardening, exception handling, RTTI and the standard library choice on the
+toolchain so they reach both the BMI and its consumers. A target's private
+`compiler_flags` affect only its own scans and compilations. Its `link_flags`
+follow the objects into the final link.
 
-The default platform uses Debug. The [release and asan platforms](rules/BUCK)
-select Release and Debug with AddressSanitizer, respectively. These settings
-apply to libc++ modules and project code. Targets can also use `select`
-with `rules_cpp//:optimized` or `rules_cpp//:address`.
+The [standard library action](rules/stdlib.py) asks the selected Clang driver
+for `-print-library-module-manifest-path` with the configured C++ flags.
+It resolves source paths and system include directories relative to the
+manifest and compiles `std` and `std.compat` on demand. The example pins
+clangup's `libcxx` toolchain. Switching to libstdc++ requires a compatible
+host installation with module sources and a manifest for `import std`.
+Targets that only use headers do not query the manifest.
 
-Set `inline_tests = True` to add a test runner for a module in Debug. Put
-tests in the same translation unit as the private functions they exercise.
+### Inline tests
+
+Set `inline_tests = True` on modules that contain tests. Buck2 adds a runner
+when the configured toolchain also sets `enable_tests = True`. Put tests in
+the same translation unit as the private functions they exercise.
 
 ```cpp
 #ifdef CPP_TEST
@@ -192,9 +240,9 @@ The [test macros](rules/test/test.h) register function pointers in a separate
 ELF section for each module. The test executable links the module's objects
 with a [runner](rules/test/main.cc) that visits just that section. Include at
 least one case in an enabled module. The application link uses section garbage
-collection to discard unused cases. Release leaves `CPP_TEST` undefined and
-omits the runner. A test can use private functions without adding an import
-that would force an otherwise unused partition to produce a BMI.
+collection to discard unused cases. Disabling tests leaves `CPP_TEST`
+undefined and omits the runner. A test can use private functions without
+adding an import that would force an otherwise unused partition to produce a BMI.
 
 ## Inspect and verify a build
 
@@ -214,10 +262,11 @@ Changes in place to system packages, tools, or the sysroot can require a
 clean build. These host inputs make the rules unsuitable for shared remote
 caches.
 
-The integration suite uses the local configuration above and runs Buck2 in
-disposable workspaces. Set `BUCK2` to the executable path if it is outside
-`PATH`.
+Run the unit tests with Python. The integration suite uses the local
+configuration above and runs Buck2 in disposable workspaces. Set `BUCK2` to
+the executable path if it is outside `PATH`.
 
 ```sh
+python3 -m unittest discover -s tests
 python3 tests/integration.py
 ```

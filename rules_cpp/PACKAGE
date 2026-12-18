@@ -1,0 +1,48 @@
+load(
+    "@prelude//cfg/modifier:cfg_constructor.bzl",
+    "cfg_constructor_post_constraint_analysis",
+    "cfg_constructor_pre_constraint_analysis",
+)
+load("@prelude//cfg/modifier:common.bzl", "MODIFIER_METADATA_KEY")
+
+# Presets set several constraints together. Later modifiers can override any one.
+native.set_cfg_constructor(
+    stage0 = cfg_constructor_pre_constraint_analysis,
+    stage1 = cfg_constructor_post_constraint_analysis,
+    key = MODIFIER_METADATA_KEY,
+    aliases = struct(
+        debug = [
+            "root//platforms:mode[debug]",
+            "root//platforms:hardening[debug]",
+            "root//platforms:lto[none]",
+            "root//platforms:tests[on]",
+        ],
+        release = [
+            "root//platforms:mode[release]",
+            "root//platforms:hardening[fast]",
+            "root//platforms:lto[thin]",
+            "root//platforms:tests[off]",
+        ],
+        asan = "root//platforms:sanitizer[address]",
+        tsan = "root//platforms:sanitizer[thread]",
+        ubsan = "root//platforms:sanitizer[undefined]",
+        no_sanitize = "root//platforms:sanitizer[none]",
+        hardening_none = "root//platforms:hardening[none]",
+        hardening_fast = "root//platforms:hardening[fast]",
+        hardening_extensive = "root//platforms:hardening[extensive]",
+        hardening_debug = "root//platforms:hardening[debug]",
+        exceptions = "root//platforms:exceptions[on]",
+        no_exceptions = "root//platforms:exceptions[off]",
+        rtti = "root//platforms:rtti[on]",
+        no_rtti = "root//platforms:rtti[off]",
+        thinlto = "root//platforms:lto[thin]",
+        full_lto = "root//platforms:lto[full]",
+        no_lto = "root//platforms:lto[none]",
+        tests = "root//platforms:tests[on]",
+        no_tests = "root//platforms:tests[off]",
+        stdlib_driver = "root//platforms:stdlib[driver]",
+        libcxx = "root//platforms:stdlib[libc++]",
+        libstdcxx = "root//platforms:stdlib[libstdc++]",
+    ),
+    extra_data = struct(),
+)

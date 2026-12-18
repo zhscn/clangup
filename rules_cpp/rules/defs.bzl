@@ -35,7 +35,7 @@ def _impl(ctx):
     owner = ctx.attrs.module
     flags = tc.cxxflags + ctx.attrs.compiler_flags
     section_flag = None
-    if ctx.attrs.inline_tests and tc.mode == "Debug":
+    if ctx.attrs.inline_tests and tc.enable_tests:
         section = "rules_cpp_" + owner.replace("_", "_u").replace(".", "_d")
         section_flag = '-DRULES_CPP_SECTION="' + section + '"'
         flags += ["-DCPP_TEST=1", section_flag, "-include", ctx.attrs._test_header]

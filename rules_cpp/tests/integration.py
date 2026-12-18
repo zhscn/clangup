@@ -11,8 +11,8 @@ import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-RELEASE = ("--target-platforms", "rules_cpp//:release")
-ASAN = ("--target-platforms", "rules_cpp//:asan")
+RELEASE = ("-m", "release")
+ASAN = ("-m", "asan")
 APP = "//example/app:app"
 NET = "//example/net:net"
 
@@ -26,7 +26,7 @@ class Project(unittest.TestCase):
         temp = tempfile.TemporaryDirectory(prefix="rules-cpp-")
         self.addCleanup(temp.cleanup)
         self.work = Path(temp.name)
-        for name in ("example", "toolchains"):
+        for name in ("example", "toolchains", "PACKAGE", "platforms"):
             src = ROOT / name
             if src.is_dir():
                 shutil.copytree(src, self.work / name)
@@ -278,6 +278,7 @@ class Project(unittest.TestCase):
         self.assertEqual(self.buck2("run", APP).strip(), "cbf43926")
         self.buck2("test", NET)
         self.assertCountEqual(self.actions(), ["cpp_test_main", "cpp_test_link"])
+        self.buck2("test", NET, *RELEASE, "-m", "tests")
         self.replace("example/net/checksum.cc", "== 0xcbf43926UL", "== 0")
         self.buck2("test", NET, error="check failed")
         changed = self.actions()
@@ -286,8 +287,96 @@ class Project(unittest.TestCase):
             ["cpp_compile root//example/net:net checksum.cc"],
         )
         self.assertEqual(self.buck2("run", APP).strip(), "cbf43926")
-        release = self.read(NET + "[compilation-database]", *RELEASE)
-        self.assertFalse(any("-DCPP_TEST=1" in e["arguments"] for e in release))
+        for flags in (RELEASE, ("-m", "no_tests")):
+            entries = self.read(NET + "[compilation-database]", *flags)
+            self.assertFalse(any("-DCPP_TEST=1" in e["arguments"] for e in entries))
+
+    def test_modifiers(self):
+        self.write(
+            "client/BUCK",
+            """
+            load("@rules_cpp//:defs.bzl", "cpp_binary")
+            cpp_binary(name = "app")
+            """,
+        )
+        self.write(
+            "client/main.cc",
+            """
+            import std.compat;
+            int main() { return std::array{1, 2}.front() != 1; }
+            """,
+        )
+        app = "//client:app"
+        self.buck2("build", app, app + "?hardening_fast", app + "?release+asan")
+        log = self.buck2("log", "what-ran")
+        for name in ("std", "std.compat"):
+            commands = [
+                line for line in log.splitlines() if f"(cpp_std {name})" in line
+            ]
+            self.assertEqual(len(commands), 3, commands)
+            asan = [cmd for cmd in commands if "-fsanitize=address" in cmd]
+            self.assertEqual(len(asan), 1, commands)
+            self.assertIn("-flto=thin", asan[0])
+            self.assertIn(
+                "-D_LIBCPP_HARDENING_MODE=_LIBCPP_HARDENING_MODE_FAST", asan[0]
+            )
+            self.assertEqual(
+                sum("_LIBCPP_HARDENING_MODE_DEBUG" in cmd for cmd in commands), 1
+            )
+
+        def modules(*flags):
+            (entry,) = self.read(app + "[compilation-database]", *flags)
+            result = {}
+            for arg in entry["arguments"]:
+                if arg.startswith("-fmodule-file="):
+                    _, name, path = arg.split("=", 2)
+                    result[name] = path
+            return result
+
+        debug = modules()
+        fast = modules("-m", "hardening_fast")
+        self.assertEqual(debug.keys(), {"std", "std.compat"})
+        for name in debug:
+            self.assertNotEqual(debug[name], fast[name])
+        self.buck2("run", app, *RELEASE, *ASAN)
+        self.assertFalse(self.actions())
+        self.buck2("run", app)
+        self.assertFalse(self.actions())
+
+    def test_custom_toolchain(self):
+        # A consumer can use the rules without the example's constraints or aliases.
+        (self.work / "PACKAGE").unlink()
+        (self.work / "platforms/BUCK").unlink()
+        self.write(
+            "toolchains/BUCK",
+            """
+            load("@rules_cpp//:defs.bzl", "clang_toolchain")
+            clang_toolchain(
+                name = "clang",
+                prefix = read_root_config("clangup", "prefix"),
+                cxx_flags = ["-DAPP_VALUE=42"],
+                visibility = ["PUBLIC"],
+            )
+            """,
+        )
+        self.write(
+            "client/BUCK",
+            """
+            load("@rules_cpp//:defs.bzl", "cpp_binary")
+            cpp_binary(name = "app")
+            """,
+        )
+        self.write(
+            "client/main.cc",
+            """
+            #if defined(_LIBCPP_HARDENING_MODE) || defined(CPP_TEST) || defined(NDEBUG)
+            #error Unexpected project settings
+            #endif
+            int main() { return APP_VALUE != 42; }
+            """,
+        )
+        self.buck2("run", "//client:app")
+        self.assertFalse(any(a.startswith("cpp_std") for a in self.actions()))
 
     def test_partitions(self):
         self.write(
@@ -391,7 +480,12 @@ class Project(unittest.TestCase):
             int main() { return !left_ok() || !right_ok(); }
         """,
         )
-        for flags in ((), RELEASE, ASAN):
+        for flags in (
+            (),
+            RELEASE,
+            ASAN,
+            (*ASAN, "-m", "no_exceptions", "-m", "no_rtti"),
+        ):
             self.buck2("run", APP, *flags)
             actions = self.actions()
             self.assertEqual(

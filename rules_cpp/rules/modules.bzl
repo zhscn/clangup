@@ -122,7 +122,7 @@ def _compile(actions, spec, usage, modules, path, unit, emit):
 
 def _link(actions, spec, inputs, output, test):
     tc = spec.tc
-    cmd = cmd_args(tc.cxx, tc.ldflags, "-Wl,--gc-sections", hidden = tc.inputs)
+    cmd = cmd_args(tc.cxx, tc.ldflags, hidden = tc.inputs)
     if test:
         runner = actions.declare_output("test_main.o", has_content_based_path = True)
         actions.run(

@@ -3,8 +3,50 @@ load("@rules_cpp//:defs.bzl", "clang_toolchain")
 
 system_genrule_toolchain(name = "genrule", visibility = ["PUBLIC"])
 
+# The driver needs both the instrumentation and LTO options at the final link.
+RUNTIME_FLAGS = select({
+    "root//platforms:sanitizer[address]": ["-fsanitize=address"],
+    "root//platforms:sanitizer[thread]": ["-fsanitize=thread"],
+    "root//platforms:sanitizer[undefined]": ["-fsanitize=undefined"],
+    "root//platforms:sanitizer[none]": [],
+}) + select({
+    "root//platforms:lto[thin]": ["-flto=thin"],
+    "root//platforms:lto[full]": ["-flto=full"],
+    "root//platforms:lto[none]": [],
+})
+
+STDLIB_FLAGS = select({
+    "root//platforms:stdlib[driver]": [],
+    "root//platforms:stdlib[libc++]": ["-stdlib=libc++"],
+    "root//platforms:stdlib[libstdc++]": ["-stdlib=libstdc++"],
+})
+
 clang_toolchain(
     name = "clang",
     prefix = read_root_config("clangup", "prefix", ""),
+    enable_tests = select({
+        "root//platforms:tests[on]": True,
+        "root//platforms:tests[off]": False,
+    }),
+    compile_flags = ["-ffunction-sections", "-fdata-sections"] + select({
+        "root//platforms:mode[debug]": ["-O0", "-g"],
+        "root//platforms:mode[release]": ["-O2", "-DNDEBUG"],
+    }) + RUNTIME_FLAGS + select({
+        "root//platforms:sanitizer[none]": [],
+        "DEFAULT": ["-fno-omit-frame-pointer"],
+    }),
+    cxx_flags = STDLIB_FLAGS + select({
+        "root//platforms:hardening[none]": ["-D_LIBCPP_HARDENING_MODE=_LIBCPP_HARDENING_MODE_NONE"],
+        "root//platforms:hardening[fast]": ["-D_LIBCPP_HARDENING_MODE=_LIBCPP_HARDENING_MODE_FAST"],
+        "root//platforms:hardening[extensive]": ["-D_LIBCPP_HARDENING_MODE=_LIBCPP_HARDENING_MODE_EXTENSIVE"],
+        "root//platforms:hardening[debug]": ["-D_LIBCPP_HARDENING_MODE=_LIBCPP_HARDENING_MODE_DEBUG"],
+    }) + select({
+        "root//platforms:exceptions[off]": ["-fno-exceptions"],
+        "DEFAULT": [],
+    }) + select({
+        "root//platforms:rtti[off]": ["-fno-rtti"],
+        "DEFAULT": [],
+    }),
+    link_flags = ["-Wl,--gc-sections"] + RUNTIME_FLAGS + STDLIB_FLAGS,
     visibility = ["PUBLIC"],
 )

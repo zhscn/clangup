@@ -1,0 +1,38 @@
+constraint(
+    name = "mode",
+    default = "debug",
+    values = ["debug", "release"],
+    visibility = ["PUBLIC"],
+)
+
+constraint(
+    name = "sanitizer",
+    default = "none",
+    values = ["none", "address", "thread", "undefined"],
+    visibility = ["PUBLIC"],
+)
+
+constraint(
+    name = "hardening",
+    default = "debug",
+    values = ["none", "fast", "extensive", "debug"],
+    visibility = ["PUBLIC"],
+)
+
+constraint(
+    name = "stdlib",
+    default = "driver",
+    values = ["driver", "libc++", "libstdc++"],
+    visibility = ["PUBLIC"],
+)
+
+constraint(
+    name = "lto",
+    default = "none",
+    values = ["none", "thin", "full"],
+    visibility = ["PUBLIC"],
+)
+
+constraint(name = "exceptions", default = "on", values = ["on", "off"], visibility = ["PUBLIC"])
+constraint(name = "rtti", default = "on", values = ["on", "off"], visibility = ["PUBLIC"])
+constraint(name = "tests", default = "on", values = ["on", "off"], visibility = ["PUBLIC"])

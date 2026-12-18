@@ -1,9 +1,9 @@
-"""Local clangup toolchain and lazily built libc++ modules for a target configuration."""
+"""Build standard library modules with the project's configured Clang driver."""
 
 load("@prelude//utils:source_listing.bzl", "SourceListingInfo")
 
 ClangInfo = provider(fields = [
-    "cxx", "scanner", "mode", "cxxflags",
+    "cxx", "scanner", "enable_tests", "cxxflags",
     "ldflags", "stdlib", "inputs", "dep_processor",
 ])
 
@@ -14,12 +14,11 @@ def _stdlib(ctx, cxx, flags):
     # Each module has a separate action. Only actual imports pull them into the build.
     result = {}
     for name in ["std", "std.compat"]:
-        src = ctx.attrs.prefix + "/share/libc++/v1/" + name + ".cppm"
         obj = ctx.actions.declare_output(name + ".o", has_content_based_path = True)
         pcm = ctx.actions.declare_output(name + ".pcm", has_content_based_path = True)
         imports = {}
         objects = [obj]
-        cmd = cmd_args(cxx, flags, "-x", "c++-module", "-c", src, hidden = ctx.attrs.inputs)
+        cmd = cmd_args("/usr/bin/python3", ctx.attrs._stdlib, name, cxx, flags, "--", hidden = ctx.attrs.inputs)
         if name == "std.compat":
             imports["std"] = result["std"].pcm
             objects.extend(result["std"].objects)
@@ -32,16 +31,9 @@ def _stdlib(ctx, cxx, flags):
 def _toolchain(ctx):
     prefix = ctx.attrs.prefix
     if not prefix.startswith("/"):
-        fail("Select libcxx in clangup.yaml and run 'clangup sync' to set [clangup] prefix")
+        fail("Select a Clang toolchain in clangup.yaml and run 'clangup sync' to set [clangup] prefix")
     cxx = prefix + "/bin/clang++"
-    common = ["-ffunction-sections", "-fdata-sections"]
-    common += ["-O0", "-g"] if ctx.attrs.mode == "debug" else ["-O2", "-DNDEBUG"]
-    link = []
-    if ctx.attrs.sanitizer != "none":
-        link.append("-fsanitize=" + ctx.attrs.sanitizer)
-        common += link + ["-fno-omit-frame-pointer"]
-    common += ctx.attrs.compile_flags
-    flags = ["-std=c++" + ctx.attrs.standard] + common + ctx.attrs.cxx_flags
+    flags = ["-std=c++" + ctx.attrs.standard] + ctx.attrs.compile_flags + ctx.attrs.cxx_flags
 
     # Keep the prelude's Make escaping and path normalization, and check the
     # resulting paths against the local action's inputs in the same process.
@@ -57,9 +49,9 @@ def _toolchain(ctx):
             cxx = cxx,
             scanner = prefix + "/bin/clang-scan-deps",
             dep_processor = cmd_args("/usr/bin/python3", "-B", processor.project("depfile.py"), hidden = processor),
-            mode = "Debug" if ctx.attrs.mode == "debug" else "Release",
+            enable_tests = ctx.attrs.enable_tests,
             cxxflags = flags,
-            ldflags = link + ctx.attrs.link_flags,
+            ldflags = ctx.attrs.link_flags,
             stdlib = _stdlib(ctx, cxx, flags),
             inputs = ctx.attrs.inputs,
         ),
@@ -70,20 +62,14 @@ clang_toolchain = rule(
     attrs = {
         "prefix": attrs.string(),
         "standard": attrs.enum(["23", "26"], default = "23"),
-        "mode": attrs.enum(["debug", "release"], default = select({
-            "rules_cpp//:optimized": "release",
-            "DEFAULT": "debug",
-        })),
-        "sanitizer": attrs.enum(["none", "address", "thread", "undefined"], default = select({
-            "rules_cpp//:address": "address",
-            "DEFAULT": "none",
-        })),
+        "enable_tests": attrs.bool(default = False),
         "compile_flags": attrs.list(attrs.string(), default = []),
         "cxx_flags": attrs.list(attrs.string(), default = []),
         "link_flags": attrs.list(attrs.string(), default = []),
         "inputs": attrs.list(attrs.source(), default = []),
         "_cxx_tools": attrs.dep(default = "prelude//cxx/tools:source_listing"),
         "_depfile": attrs.source(default = "rules_cpp//:depfile.py"),
+        "_stdlib": attrs.source(default = "rules_cpp//:stdlib.py"),
     },
     is_toolchain_rule = True,
 )
