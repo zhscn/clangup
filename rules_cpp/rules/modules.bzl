@@ -4,7 +4,11 @@ load("@prelude//utils:graph_utils.bzl", "post_order_traversal")
 load(":cmake.bzl", "CMakeModules", "compile_args", "link_args")
 
 _Usage = provider(fields = ["flags", "link", "inputs", "tag", "modules"])
-_Index = provider(fields = ["plans", "primaries", "objects", "commands", "owners", "link_flags"])
+_Reports = transitive_set(json_projections = {
+    "commands": lambda item: item.commands,
+    "plans": lambda item: item.plans,
+})
+_Index = provider(fields = ["reports", "primaries", "objects", "owners", "link_flags"])
 
 def _clang_action(actions, spec, usage, path, category, cmd, filter_bmis = False):
     # Macros can change imports, and a value change can leave P1689 identical.
@@ -207,7 +211,7 @@ def _graph(actions, spec, scan_info, scans, ordinary, deps, external, outputs):
     owners = {}
     link = []
     link_flags = {spec.label: spec.link_flags}
-    plans = {}
+    children = []
     commands = {}
     if external:
         cmake = external[0].providers[CMakeModules]
@@ -228,8 +232,7 @@ def _graph(actions, spec, scan_info, scans, ordinary, deps, external, outputs):
             published.update(index.primaries)
         link.extend(index.objects)
         link_flags.update(index.link_flags)
-        commands.update(index.commands)
-        plans.update(index.plans)
+        children.append(index.reports)
 
     units, needed, order, primaries = _parse(scans, ordinary, spec, modules, owners)
     exposed = primaries if spec.exported_modules == None else spec.exported_modules
@@ -280,23 +283,25 @@ def _graph(actions, spec, scan_info, scans, ordinary, deps, external, outputs):
             )
         if outputs:
             actions.run(cmd_args("/bin/cp", archive, outputs["archive"]), category = "cpp_archive_output", local_only = True)
-    plans[spec.label] = plan
+    reports = actions.tset(
+        _Reports,
+        value = struct(commands = commands, plans = {spec.label: plan}),
+        children = children,
+    )
     if outputs:
-        importers = {}
-        for label, entries in plans.items():
-            for path, decision in entries.items():
-                for name in decision["imports"]:
-                    importers.setdefault(name, []).append([label, path])
-        actions.write_json(outputs["impact"], {"units": plans, "importers": importers}, pretty = True)
         actions.write_json(outputs["plan"], plan, pretty = True)
-        # Serializing artifact paths alone does not build the referenced PCMs.
-        # Consume the manifest locally so a fresh checkout is ready for clangd.
-        entries = actions.write_json("entries.json", commands.values(), absolute = True, pretty = True, with_inputs = True)
-        actions.run(
-            cmd_args("/bin/cp", entries, outputs["database"]),
-            category = "cpp_compilation_database",
-            local_only = True,
-        )
+        # Project reports only for explicit requests. Compilation database
+        # consumers also need the referenced sources and BMIs materialized.
+        for kind, key in [("plans", "impact"), ("commands", "database")]:
+            chunks = actions.write_json(
+                kind + ".json", reports.project_as_json(kind, ordering = "postorder"),
+                absolute = True, with_inputs = kind == "commands",
+            )
+            actions.run(
+                cmd_args(spec.tc.dep_processor, "--report", kind, chunks, outputs[key]),
+                category = "cpp_compilation_database" if kind == "commands" else "cpp_impact",
+                local_only = True,
+            )
         link_inputs = all_objs + usage.link + link_flags.values()
         if spec.binary:
             _link(actions, spec, link_inputs, outputs["default"], False)
@@ -309,11 +314,10 @@ def _graph(actions, spec, scan_info, scans, ordinary, deps, external, outputs):
     owners.update({name: spec.label for name in primaries})
     published.update({name: modules[name] for name in exposed})
     return [_Index(
-        plans = plans,
+        reports = reports,
         primaries = published,
         owners = owners,
         objects = [archive] + link if spec.archive else all_objs,
-        commands = commands,
         link_flags = link_flags,
     )]
 
