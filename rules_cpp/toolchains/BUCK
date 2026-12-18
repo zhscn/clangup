@@ -1,5 +1,5 @@
 load("@prelude//toolchains:genrule.bzl", "system_genrule_toolchain")
-load("@rules_cpp//:defs.bzl", "cc_args", "cc_feature", "cc_toolchain")
+load("@rules_cpp//:defs.bzl", "cc_args", "cc_feature", "cc_toolchain", "clangup_llvm")
 load(":features.bzl", "instrumentation", "optimization")
 
 system_genrule_toolchain(name = "genrule", visibility = ["PUBLIC"])
@@ -83,7 +83,6 @@ cc_feature(name = "full_lto", feature_name = "full_lto", args = [":full_lto_flag
 
 cc_toolchain(
     name = "clang",
-    prefix = read_root_config("clangup", "prefix", ""),
     args = [":stdlib", ":linker", ":rtlib", ":unwindlib", ":language", ":sections", ":gc_sections"],
     known_features = [
         ":fastbuild", ":dbg", ":opt",
@@ -119,4 +118,5 @@ cc_toolchain(
         "DEFAULT": False,
     }),
     visibility = ["PUBLIC"],
+    **clangup_llvm()
 )

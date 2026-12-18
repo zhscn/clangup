@@ -802,3 +802,21 @@ CMake and Ninja are only needed for CMake dependencies.
 For an upgrade, install the new revision in a sibling directory and switch the
 cell path. Run the project's builds and tests. Switch the path back to roll
 back. Executable pins in `clangup.yaml` remain independent.
+
+### Toolchain identity
+
+`clangup sync` writes a prefix-independent identity to the ignored
+`.clangup/tools.buckconfig`. The `clangup.build-inputs/v1` record in
+`.clangup/environment.json` describes the selected archive, target,
+resource directory, bundled runtime candidates, module manifests and hashes
+of the installed driver tools. The archive digest identifies bundled headers
+and libraries. Treat those files as immutable and rerun sync after replacing
+an installation.
+
+The sample `cc_toolchain` reads this selection with `**clangup_llvm()`.
+For an independently managed LLVM installation, supply `prefix` directly
+and optionally set `identity` to its immutable content digest. The rules
+include this identity in compilation, standard module, archive and link
+actions. An absent identity keeps the local path-based workflow available.
+Host sysroots, dynamic loaders and system runtimes remain unresolved inputs.
+The identity alone cannot authorize cross-host cache reuse.
