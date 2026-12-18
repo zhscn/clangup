@@ -190,6 +190,25 @@ Use `select` for ABI-specific archives or pass a generated artifact such as
 Its link dependencies travel with the archive. Use `exported_deps` for dependencies
 whose headers or modules must also be accessible to the SDK consumer.
 
+### Install a native module library
+
+Build `//lib:math[install]` with inline tests disabled. Copy the resulting
+directory to a new Buck package, for example `third_party/math`. Depend on
+`//third_party/math:library` in a workspace with the same rule cell, compiler
+and configuration. Keep separate directories for different variants.
+
+The generated BUCK file and version 1 `package.json` record the public entry
+point, private dependency targets, imports, compile requirements and static
+archives. The package stages interface units, partitions, declared headers
+and include directories. Consumers rebuild the BMIs and link the shipped
+archives. The rule compares the standard and compiler and linker flags before
+compiling. Use matching compiler and sysroot pins as well.
+
+This output covers self-contained native static libraries. Use package-relative
+headers, declared include directories and portable flags. Shared libraries,
+test instrumentation, arbitrary extra inputs and CMake dependencies require
+separate packaging.
+
 ### Linux shared libraries
 
 Set `link_style = "shared"` on a library. Its own objects use `-fPIC` and
