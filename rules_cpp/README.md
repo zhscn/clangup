@@ -820,3 +820,29 @@ include this identity in compilation, standard module, archive and link
 actions. An absent identity keeps the local path-based workflow available.
 Host sysroots, dynamic loaders and system runtimes remain unresolved inputs.
 The identity alone cannot authorize cross-host cache reuse.
+
+### Execution and target platforms
+
+The sample registers the bundled local execution platform. A generator
+referenced by `$(exe :generator)` runs in that configuration. The generated
+C++ sources follow the consuming configuration. Use `select` on
+`cc_toolchain(target_triple = ..., sysroot = ...)` to pass the target
+selection to scans, standard modules, compilations, links and CMake.
+Choose a compiler with the corresponding backend and a compatible runtime.
+CMake cross builds require a sysroot. A target triple alone suffices for
+freestanding object generation.
+
+The default is fully local. To delegate static archive creation, provide
+an `archiver` execution dependency exposing `RunInfo` with all tool inputs,
+and set `remote_archive = True`. Register an execution platform with a
+compatible REAPI worker, immutable worker image, matching host architecture
+and an executor permitting local actions. Set the endpoint and credentials
+in machine-local Buck2 configuration. The worker needs the archiver's loader
+and libraries unless it is statically linked. Only the archive action becomes
+eligible. Object creation, CMake, staging and editor paths still need the
+local host. Set `remote_archive = False` to force local execution.
+
+Build the archive subtarget and inspect `buck2 log what-ran` for the
+`cpp_archive` executor and cache status. The local copy step materializes the
+archive. If a tool cannot run on the worker, verify its architecture, loader,
+declared inputs and platform image before enabling shared cache uploads.

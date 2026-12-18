@@ -287,9 +287,10 @@ def _graph(actions, spec, scan_info, scans, ordinary, deps, external, outputs):
         if not archive:
             archive = actions.declare_output("static/library.a", has_content_based_path = True)
             actions.run(
-                cmd_args(spec.tc.prefix + "/bin/llvm-ar", "rcsD", archive.as_output(), objects.values(), hidden = spec.tc.inputs),
+                cmd_args(spec.tc.archiver, "rcsD", archive.as_output(), objects.values(), hidden = [] if spec.tc.remote_archive else spec.tc.inputs),
                 category = "cpp_archive",
-                local_only = True,
+                local_only = not spec.tc.remote_archive,
+                allow_cache_upload = spec.tc.remote_archive,
             )
         if outputs:
             actions.run(cmd_args("/bin/cp", archive, outputs["archive"]), category = "cpp_archive_output", local_only = True)

@@ -368,6 +368,19 @@ def configure(request, probe, src, build):
     cmake = program(request["cmake"])
     ninja = program(request["ninja"])
     flags = []
+    if request["target"]:
+        flags.extend(
+            [
+                "-DCMAKE_SYSTEM_NAME=Linux",
+                "-DCMAKE_SYSTEM_PROCESSOR=" + request["target"].split("-")[0],
+            ]
+        )
+        flags.extend(
+            f"-DCMAKE_{lang}_COMPILER_TARGET=" + request["target"]
+            for lang in ("C", "CXX")
+        )
+    if request["sysroot"]:
+        flags.append("-DCMAKE_SYSROOT=" + request["sysroot"])
     # Replace CMake's per-configuration defaults. Otherwise its trailing -O3
     # could override the optimization level selected by the Buck2 toolchain.
     for var, key in [

@@ -118,6 +118,8 @@ def _link_flags(tc):
 def _resolve(ctx):
     project = ctx.attrs.project[CMakeProject]
     tc = project.tc
+    if tc.target_triple and not tc.sysroot:
+        fail("CMake dependencies with an explicit target triple require a matching sysroot")
     # Separate outputs allow changes to archive contents to stop at the final link.
     headers = ctx.actions.declare_output("include", dir = True, has_content_based_path = True)
     libs = ctx.actions.declare_output("lib", dir = True, has_content_based_path = True)
@@ -127,6 +129,8 @@ def _resolve(ctx):
         "ninja": project.ninja,
         "prefix": tc.prefix,
         "standard": tc.standard,
+        "target": tc.target_triple,
+        "sysroot": tc.sysroot,
         "mode": {"dbg": "Debug", "opt": "Release"}.get(tc.compilation_mode, ""),
         "cflags": tc.cflags,
         "cxxflags": tc.cxxflags,
