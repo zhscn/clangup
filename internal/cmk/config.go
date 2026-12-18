@@ -136,6 +136,7 @@ var presetNameRe = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9_.-]*$`)
 var cmakeCacheNameRe = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
 var toolchainPlatformRe = regexp.MustCompile(`^(linux|macos)-(x86_64|aarch64)$`)
 var sha256Re = regexp.MustCompile(`^[0-9a-f]{64}$`)
+var clangupCMakeVersionRe = regexp.MustCompile(`^[0-9]+\.[0-9]+\.[0-9]+-clangup\.[1-9][0-9]*$`)
 var toolVersionRe = regexp.MustCompile(`^[0-9]+(?:\.[0-9]+)*$`)
 
 func mappingValue(mapping *yaml.Node, key string) *yaml.Node {
@@ -352,8 +353,8 @@ func validateConfig(cfg *Config, root string) error {
 			return fmt.Errorf("toolchain.%s: selector is empty", platform)
 		}
 	}
-	if cfg.Configure.Version != "" && !toolVersionRe.MatchString(cfg.Configure.Version) {
-		return fmt.Errorf("cmake.version: invalid version %q (expected dotted numbers like 4.5.0)", cfg.Configure.Version)
+	if cfg.Configure.Version != "" && !toolVersionRe.MatchString(cfg.Configure.Version) && !clangupCMakeVersionRe.MatchString(cfg.Configure.Version) {
+		return fmt.Errorf("cmake.version: invalid version %q (expected a version like 4.5.1 or 4.5.1-clangup.1)", cfg.Configure.Version)
 	}
 	if cfg.Configure.Ninja != "" && !toolVersionRe.MatchString(cfg.Configure.Ninja) {
 		return fmt.Errorf("cmake.ninja: invalid version %q (expected dotted numbers like 1.13.2)", cfg.Configure.Ninja)

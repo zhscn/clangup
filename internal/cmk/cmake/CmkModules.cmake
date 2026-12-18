@@ -3,19 +3,14 @@
 # Standalone pure-CMake module (zero dependency on the `cmk` binary).
 # Requires CMake 3.28+ (CMake 4.5+ recommended for `import std;`).
 #
-# Conventions:
-#   - `*.cppm` (configurable via INTERFACE_EXTENSIONS) are BMI-producing units
-#     (`export module M;`, `export module M:P;`, or `module M:P;`) placed in a
-#     `FILE_SET` of type `CXX_MODULES`.
-#   - `*.cc`, `*.cpp`, `*.cxx` (configurable via SOURCE_EXTENSIONS) are regular
-#     translation units or module implementation units (`module M;`) placed in
-#     `PRIVATE` target sources.
-#   - `<ROOT>/private/**` (configurable via PRIVATE_DIR) holds BMI-producing
-#     units imported exclusively by implementation units, placed in a `PRIVATE`
-#     `CXX_MODULES` file set.
-#   - `<ROOT>/platform/<os>/**` (configurable via PLATFORM_DIR) scopes
-#     platform-specific files to the active target platform (`linux`, `macos` /
-#     `darwin`, `windows`, `freebsd`, `unix`).
+# Every discovered file must provide a module interface or partition. Add
+# ordinary sources and non-partition implementation units (module M;) with
+# target_sources() outside discovery.
+#
+# Libraries publish .cppm files except under detail/ (PRIVATE_DIR) at any depth.
+# Implementation partitions (.cc, .cpp, .cxx) and all executable module files
+# belong to PRIVATE CXX_MODULES file sets. ROOT/PLATFORM_DIR/<os>/ selects
+# files for the target platform.
 
 include_guard(GLOBAL)
 
@@ -71,31 +66,55 @@ function(_cmk_modules_resolve_root caller root_arg out_var)
   set(${out_var} "${_root}" PARENT_SCOPE)
 endfunction()
 
-function(_cmk_modules_normalize_ext ext out_var)
-  if("${ext}" MATCHES "^\\.")
-    set(${out_var} "${ext}" PARENT_SCOPE)
-  else()
-    set(${out_var} ".${ext}" PARENT_SCOPE)
+function(_cmk_module_target kind target)
+  set(_opts "")
+  set(_one ROOT PRIVATE_DIR PLATFORM_DIR CXX_STANDARD)
+  if(kind STREQUAL "library")
+    set(_opts STATIC SHARED OBJECT)
+    list(APPEND _one ALIAS)
   endif()
-endfunction()
+  set(_multi BASE_DIRS INTERFACE_EXTENSIONS SOURCE_EXTENSIONS EXCLUDE_DIRS EXCLUDE_FILES EXCLUDE_REGEX)
+  cmake_parse_arguments(PARSE_ARGV 2 ARG "${_opts}" "${_one}" "${_multi}")
 
-function(_cmk_modules_filter_paths
-  root
-  in_files
-  private_dir
-  platform_dir
-  exclude_dirs
-  exclude_files
-  exclude_regexes
-  out_normal
-  out_private
-)
+  set(_caller "cmk_module_${kind}(${target})")
+  if(ARG_UNPARSED_ARGUMENTS)
+    message(FATAL_ERROR "${_caller}: unexpected arguments: ${ARG_UNPARSED_ARGUMENTS}")
+  endif()
+
+  _cmk_modules_resolve_root("${_caller}" "${ARG_ROOT}" _root)
+  if(NOT ARG_BASE_DIRS)
+    set(ARG_BASE_DIRS "${_root}")
+  endif()
+  if(NOT ARG_PRIVATE_DIR)
+    set(ARG_PRIVATE_DIR "detail")
+  endif()
+  if(NOT ARG_PLATFORM_DIR)
+    set(ARG_PLATFORM_DIR "platform")
+  endif()
+  if(NOT ARG_INTERFACE_EXTENSIONS)
+    set(ARG_INTERFACE_EXTENSIONS ".cppm")
+  endif()
+  if(NOT ARG_SOURCE_EXTENSIONS)
+    set(ARG_SOURCE_EXTENSIONS ".cc" ".cpp" ".cxx")
+  endif()
+
+  set(_patterns "")
+  set(_interface_exts "")
+  foreach(_ext IN LISTS ARG_INTERFACE_EXTENSIONS ARG_SOURCE_EXTENSIONS)
+    string(REGEX REPLACE "^[.]" "" _suffix "${_ext}")
+    list(APPEND _patterns "${_root}/*.${_suffix}")
+    if(_ext IN_LIST ARG_INTERFACE_EXTENSIONS)
+      list(APPEND _interface_exts ".${_suffix}")
+    endif()
+  endforeach()
+  file(GLOB_RECURSE _files CONFIGURE_DEPENDS LIST_DIRECTORIES FALSE ${_patterns})
+
   _cmk_modules_active_platforms(_active_platforms)
-  set(_normal "")
+  set(_public "")
   set(_private "")
 
   set(_norm_exclude_dirs "")
-  foreach(_d IN LISTS exclude_dirs)
+  foreach(_d IN LISTS ARG_EXCLUDE_DIRS)
     string(REGEX REPLACE "^/+|/+$" "" _clean "${_d}")
     if(NOT "${_clean}" STREQUAL "")
       list(APPEND _norm_exclude_dirs "${_clean}")
@@ -103,72 +122,52 @@ function(_cmk_modules_filter_paths
   endforeach()
 
   set(_norm_exclude_files "")
-  foreach(_f IN LISTS exclude_files)
+  foreach(_f IN LISTS ARG_EXCLUDE_FILES)
     string(REGEX REPLACE "^/+" "" _clean "${_f}")
     if(NOT "${_clean}" STREQUAL "")
       list(APPEND _norm_exclude_files "${_clean}")
     endif()
   endforeach()
 
-  string(REGEX REPLACE "^/+|/+$" "" _priv_clean "${private_dir}")
-  string(REGEX REPLACE "^/+|/+$" "" _plat_clean "${platform_dir}")
+  string(REGEX REPLACE "^/+|/+$" "" _priv_clean "${ARG_PRIVATE_DIR}")
+  string(REGEX REPLACE "^/+|/+$" "" _plat_clean "${ARG_PLATFORM_DIR}")
 
-  foreach(_abs IN LISTS in_files)
-    file(RELATIVE_PATH _rel "${root}" "${_abs}")
+  foreach(_abs IN LISTS _files)
+    file(RELATIVE_PATH _rel "${_root}" "${_abs}")
 
     # Skip hidden files or files inside hidden directories (e.g. .git, .#swap).
     if("${_rel}" MATCHES "(^|/)\\.[^/]+")
       continue()
     endif()
 
-    set(_skip FALSE)
-
     if(_rel IN_LIST _norm_exclude_files)
-      set(_skip TRUE)
+      continue()
     endif()
 
-    if(NOT _skip)
-      foreach(_ed IN LISTS _norm_exclude_dirs)
-        string(FIND "${_rel}" "${_ed}/" _ed_pos)
-        if("${_rel}" STREQUAL "${_ed}" OR _ed_pos EQUAL 0)
-          set(_skip TRUE)
-          break()
-        endif()
-      endforeach()
-    endif()
-
-    set(_is_priv FALSE)
-    set(_rel_for_plat "${_rel}")
-    if(NOT _skip AND NOT "${_priv_clean}" STREQUAL "")
-      string(FIND "${_rel}" "${_priv_clean}/" _priv_pos)
-      if(_priv_pos EQUAL 0)
-        set(_is_priv TRUE)
-        string(LENGTH "${_priv_clean}/" _priv_prefix_len)
-        string(SUBSTRING "${_rel}" ${_priv_prefix_len} -1 _rel_for_plat)
+    string(FIND "${_rel}" "${_plat_clean}/" _plat_pos)
+    if(_plat_pos EQUAL 0)
+      string(LENGTH "${_plat_clean}/" _plat_prefix_len)
+      string(SUBSTRING "${_rel}" ${_plat_prefix_len} -1 _after_plat)
+      if(NOT _after_plat MATCHES "^([^/]+)/")
+        continue()
+      endif()
+      string(TOLOWER "${CMAKE_MATCH_1}" _file_plat)
+      if(NOT _file_plat IN_LIST _active_platforms)
+        continue()
       endif()
     endif()
 
-    if(NOT _skip AND NOT "${_plat_clean}" STREQUAL "")
-      string(FIND "${_rel_for_plat}" "${_plat_clean}/" _plat_pos)
-      if(_plat_pos EQUAL 0)
-        string(LENGTH "${_plat_clean}/" _plat_prefix_len)
-        string(SUBSTRING "${_rel_for_plat}" ${_plat_prefix_len} -1 _after_plat)
-        string(FIND "${_after_plat}" "/" _slash_pos)
-        if(_slash_pos GREATER 0)
-          string(SUBSTRING "${_after_plat}" 0 ${_slash_pos} _file_plat)
-          string(TOLOWER "${_file_plat}" _file_plat_lower)
-          if(NOT _file_plat_lower IN_LIST _active_platforms)
-            set(_skip TRUE)
-          endif()
-        else()
-          # Loose file directly inside platform/ without an OS subdirectory.
-          set(_skip TRUE)
-        endif()
+    set(_skip FALSE)
+    foreach(_ed IN LISTS _norm_exclude_dirs)
+      string(FIND "${_rel}" "${_ed}/" _ed_pos)
+      if(_ed_pos EQUAL 0)
+        set(_skip TRUE)
+        break()
       endif()
-    endif()
+    endforeach()
 
     if(NOT _skip)
-      foreach(_rx IN LISTS exclude_regexes)
+      foreach(_rx IN LISTS ARG_EXCLUDE_REGEX)
         if("${_rel}" MATCHES "${_rx}")
           set(_skip TRUE)
           break()
@@ -180,238 +179,58 @@ function(_cmk_modules_filter_paths
       continue()
     endif()
 
-    if(_is_priv)
+    cmake_path(GET _abs EXTENSION LAST_ONLY _ext)
+    string(FIND "/${_rel}" "/${_priv_clean}/" _priv_pos)
+    if(kind STREQUAL "executable" OR NOT _priv_pos EQUAL -1 OR NOT _ext IN_LIST _interface_exts)
       list(APPEND _private "${_abs}")
     else()
-      list(APPEND _normal "${_abs}")
+      list(APPEND _public "${_abs}")
     endif()
   endforeach()
 
-  list(REMOVE_DUPLICATES _normal)
-  list(REMOVE_DUPLICATES _private)
-  list(SORT _normal)
-  list(SORT _private)
-
-  set(${out_normal} "${_normal}" PARENT_SCOPE)
-  set(${out_private} "${_private}" PARENT_SCOPE)
-endfunction()
-
-function(_cmk_modules_collect)
-  set(_one ROOT PRIVATE_DIR PLATFORM_DIR OUT_PUBLIC_MODULES OUT_PRIVATE_MODULES OUT_SOURCES)
-  set(_multi INTERFACE_EXTENSIONS SOURCE_EXTENSIONS EXCLUDE_DIRS EXCLUDE_FILES EXCLUDE_REGEX)
-  cmake_parse_arguments(ARG "" "${_one}" "${_multi}" ${ARGN})
-
-  set(_iface_raw "")
-  foreach(_ext IN LISTS ARG_INTERFACE_EXTENSIONS)
-    _cmk_modules_normalize_ext("${_ext}" _norm_ext)
-    file(GLOB_RECURSE _found CONFIGURE_DEPENDS LIST_DIRECTORIES FALSE "${ARG_ROOT}/*${_norm_ext}")
-    list(APPEND _iface_raw ${_found})
-  endforeach()
-
-  set(_src_raw "")
-  foreach(_ext IN LISTS ARG_SOURCE_EXTENSIONS)
-    _cmk_modules_normalize_ext("${_ext}" _norm_ext)
-    file(GLOB_RECURSE _found CONFIGURE_DEPENDS LIST_DIRECTORIES FALSE "${ARG_ROOT}/*${_norm_ext}")
-    list(APPEND _src_raw ${_found})
-  endforeach()
-
-  _cmk_modules_filter_paths(
-    "${ARG_ROOT}"
-    "${_iface_raw}"
-    "${ARG_PRIVATE_DIR}"
-    "${ARG_PLATFORM_DIR}"
-    "${ARG_EXCLUDE_DIRS}"
-    "${ARG_EXCLUDE_FILES}"
-    "${ARG_EXCLUDE_REGEX}"
-    _pub_mods
-    _priv_mods
-  )
-
-  _cmk_modules_filter_paths(
-    "${ARG_ROOT}"
-    "${_src_raw}"
-    "${ARG_PRIVATE_DIR}"
-    "${ARG_PLATFORM_DIR}"
-    "${ARG_EXCLUDE_DIRS}"
-    "${ARG_EXCLUDE_FILES}"
-    "${ARG_EXCLUDE_REGEX}"
-    _srcs
-    _priv_srcs
-  )
-  list(APPEND _srcs ${_priv_srcs})
-
-  if(ARG_OUT_PUBLIC_MODULES)
-    set(${ARG_OUT_PUBLIC_MODULES} "${_pub_mods}" PARENT_SCOPE)
-  endif()
-  if(ARG_OUT_PRIVATE_MODULES)
-    set(${ARG_OUT_PRIVATE_MODULES} "${_priv_mods}" PARENT_SCOPE)
-  endif()
-  if(ARG_OUT_SOURCES)
-    set(${ARG_OUT_SOURCES} "${_srcs}" PARENT_SCOPE)
-  endif()
-endfunction()
-
-function(_cmk_modules_parse_common_defaults out_priv out_plat out_ifaces out_srcs)
-  if("${${out_priv}}" STREQUAL "")
-    set(${out_priv} "private" PARENT_SCOPE)
-  endif()
-  if("${${out_plat}}" STREQUAL "")
-    set(${out_plat} "platform" PARENT_SCOPE)
-  endif()
-  if("${${out_ifaces}}" STREQUAL "")
-    set(${out_ifaces} ".cppm" PARENT_SCOPE)
-  endif()
-  if("${${out_srcs}}" STREQUAL "")
-    set(${out_srcs} ".cc;.cpp;.cxx" PARENT_SCOPE)
-  endif()
-endfunction()
-
-# cmk_module_library(<target> [STATIC|SHARED|OBJECT] [ROOT <dir>] ...)
-#
-# Creates a C++ module library target from a directory tree.
-function(cmk_module_library target)
-  set(_opts STATIC SHARED OBJECT)
-  set(_one ROOT ALIAS PRIVATE_DIR PLATFORM_DIR CXX_STANDARD)
-  set(_multi BASE_DIRS INTERFACE_EXTENSIONS SOURCE_EXTENSIONS EXCLUDE_DIRS EXCLUDE_FILES EXCLUDE_REGEX)
-  cmake_parse_arguments(ARG "${_opts}" "${_one}" "${_multi}" ${ARGN})
-
-  if(ARG_UNPARSED_ARGUMENTS)
-    message(FATAL_ERROR "cmk_module_library(${target}): unexpected arguments: ${ARG_UNPARSED_ARGUMENTS}")
+  if(NOT _public AND NOT _private)
+    message(FATAL_ERROR "${_caller}: no module files found under ${_root}")
   endif()
 
-  set(_lib_type "")
-  set(_type_count 0)
-  foreach(_t IN ITEMS STATIC SHARED OBJECT)
-    if(ARG_${_t})
-      set(_lib_type "${_t}")
-      math(EXPR _type_count "${_type_count} + 1")
-    endif()
-  endforeach()
-  if(_type_count GREATER 1)
-    message(FATAL_ERROR "cmk_module_library(${target}): pass at most one of STATIC, SHARED, OBJECT")
-  endif()
-
-  _cmk_modules_resolve_root("cmk_module_library(${target})" "${ARG_ROOT}" _root)
-  _cmk_modules_parse_common_defaults(ARG_PRIVATE_DIR ARG_PLATFORM_DIR ARG_INTERFACE_EXTENSIONS ARG_SOURCE_EXTENSIONS)
-
-  _cmk_modules_collect(
-    ROOT "${_root}"
-    PRIVATE_DIR "${ARG_PRIVATE_DIR}"
-    PLATFORM_DIR "${ARG_PLATFORM_DIR}"
-    INTERFACE_EXTENSIONS ${ARG_INTERFACE_EXTENSIONS}
-    SOURCE_EXTENSIONS ${ARG_SOURCE_EXTENSIONS}
-    EXCLUDE_DIRS ${ARG_EXCLUDE_DIRS}
-    EXCLUDE_FILES ${ARG_EXCLUDE_FILES}
-    EXCLUDE_REGEX ${ARG_EXCLUDE_REGEX}
-    OUT_PUBLIC_MODULES _pub_mods
-    OUT_PRIVATE_MODULES _priv_mods
-    OUT_SOURCES _srcs
-  )
-
-  if(NOT _pub_mods AND NOT _priv_mods AND NOT _srcs)
-    message(FATAL_ERROR "cmk_module_library(${target}): no module interfaces or sources found under ${_root}")
-  endif()
-
-  if("${_lib_type}" STREQUAL "")
-    add_library(${target})
-  else()
+  if(kind STREQUAL "library")
+    set(_lib_type "")
+    foreach(_t IN ITEMS STATIC SHARED OBJECT)
+      if(ARG_${_t})
+        if(_lib_type)
+          message(FATAL_ERROR "${_caller}: pass at most one of STATIC, SHARED, OBJECT")
+        endif()
+        set(_lib_type "${_t}")
+      endif()
+    endforeach()
     add_library(${target} ${_lib_type})
-  endif()
-
-  if(ARG_ALIAS)
-    add_library(${ARG_ALIAS} ALIAS ${target})
-  endif()
-
-  set(_base_dirs ${ARG_BASE_DIRS})
-  if(NOT _base_dirs)
-    set(_base_dirs "${_root}")
-  endif()
-
-  if(_pub_mods)
-    target_sources(${target}
-      PUBLIC
-        FILE_SET CXX_MODULES
-        BASE_DIRS ${_base_dirs}
-        FILES ${_pub_mods}
-    )
-  endif()
-
-  if(_priv_mods)
-    string(REGEX REPLACE "^/+|/+$" "" _priv_clean "${ARG_PRIVATE_DIR}")
-    target_sources(${target}
-      PRIVATE
-        FILE_SET cmk_private_modules
-        TYPE CXX_MODULES
-        BASE_DIRS "${_root}/${_priv_clean}"
-        FILES ${_priv_mods}
-    )
-  endif()
-
-  if(_srcs)
-    target_sources(${target} PRIVATE ${_srcs})
+    if(ARG_ALIAS)
+      add_library(${ARG_ALIAS} ALIAS ${target})
+    endif()
+    if(_public)
+      target_sources(${target} PUBLIC FILE_SET CXX_MODULES
+        BASE_DIRS ${ARG_BASE_DIRS} FILES ${_public})
+    endif()
+    if(_private)
+      target_sources(${target} PRIVATE FILE_SET cmk_private_modules TYPE CXX_MODULES
+        BASE_DIRS "${_root}" FILES ${_private})
+    endif()
+    set(_feature_scope PUBLIC)
+  else()
+    add_executable(${target})
+    target_sources(${target} PRIVATE FILE_SET CXX_MODULES
+      BASE_DIRS ${ARG_BASE_DIRS} FILES ${_private})
+    set(_feature_scope PRIVATE)
   endif()
 
   if(ARG_CXX_STANDARD)
-    target_compile_features(${target} PUBLIC "cxx_std_${ARG_CXX_STANDARD}")
+    target_compile_features(${target} ${_feature_scope} "cxx_std_${ARG_CXX_STANDARD}")
   endif()
 endfunction()
 
-# cmk_module_executable(<target> [ROOT <dir>] ...)
-#
-# Creates a C++ module executable target from a directory tree.
-# All discovered module interfaces are attached to a PRIVATE CXX_MODULES file set.
+function(cmk_module_library target)
+  _cmk_module_target(library "${target}" ${ARGN})
+endfunction()
+
 function(cmk_module_executable target)
-  set(_one ROOT PRIVATE_DIR PLATFORM_DIR CXX_STANDARD)
-  set(_multi BASE_DIRS INTERFACE_EXTENSIONS SOURCE_EXTENSIONS EXCLUDE_DIRS EXCLUDE_FILES EXCLUDE_REGEX)
-  cmake_parse_arguments(ARG "" "${_one}" "${_multi}" ${ARGN})
-
-  if(ARG_UNPARSED_ARGUMENTS)
-    message(FATAL_ERROR "cmk_module_executable(${target}): unexpected arguments: ${ARG_UNPARSED_ARGUMENTS}")
-  endif()
-
-  _cmk_modules_resolve_root("cmk_module_executable(${target})" "${ARG_ROOT}" _root)
-  _cmk_modules_parse_common_defaults(ARG_PRIVATE_DIR ARG_PLATFORM_DIR ARG_INTERFACE_EXTENSIONS ARG_SOURCE_EXTENSIONS)
-
-  _cmk_modules_collect(
-    ROOT "${_root}"
-    PRIVATE_DIR "${ARG_PRIVATE_DIR}"
-    PLATFORM_DIR "${ARG_PLATFORM_DIR}"
-    INTERFACE_EXTENSIONS ${ARG_INTERFACE_EXTENSIONS}
-    SOURCE_EXTENSIONS ${ARG_SOURCE_EXTENSIONS}
-    EXCLUDE_DIRS ${ARG_EXCLUDE_DIRS}
-    EXCLUDE_FILES ${ARG_EXCLUDE_FILES}
-    EXCLUDE_REGEX ${ARG_EXCLUDE_REGEX}
-    OUT_PUBLIC_MODULES _mods
-    OUT_PRIVATE_MODULES _priv_mods
-    OUT_SOURCES _srcs
-  )
-  list(APPEND _mods ${_priv_mods})
-
-  if(NOT _mods AND NOT _srcs)
-    message(FATAL_ERROR "cmk_module_executable(${target}): no module interfaces or sources found under ${_root}")
-  endif()
-
-  add_executable(${target})
-
-  set(_base_dirs ${ARG_BASE_DIRS})
-  if(NOT _base_dirs)
-    set(_base_dirs "${_root}")
-  endif()
-
-  if(_mods)
-    target_sources(${target}
-      PRIVATE
-        FILE_SET CXX_MODULES
-        BASE_DIRS ${_base_dirs}
-        FILES ${_mods}
-    )
-  endif()
-
-  if(_srcs)
-    target_sources(${target} PRIVATE ${_srcs})
-  endif()
-
-  if(ARG_CXX_STANDARD)
-    target_compile_features(${target} PRIVATE "cxx_std_${ARG_CXX_STANDARD}")
-  endif()
+  _cmk_module_target(executable "${target}" ${ARGN})
 endfunction()

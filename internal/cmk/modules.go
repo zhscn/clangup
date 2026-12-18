@@ -541,9 +541,27 @@ type moduleCheckOptions struct {
 	StrictNames   bool
 	ModuleName    string
 	InterfaceExts []string
+	SourceExts    []string
 	PrivateDir    string
 	PlatformDir   string
 	JSON          bool
+}
+
+func (opts *moduleCheckOptions) applyLayoutDefaults() {
+	opts.InterfaceExts = normalizeExtensions(opts.InterfaceExts, []string{".cppm"})
+	opts.SourceExts = normalizeExtensions(opts.SourceExts, []string{".cc", ".cpp", ".cxx"})
+	opts.PrivateDir = strings.Trim(opts.PrivateDir, "/")
+	if opts.PrivateDir == "" {
+		opts.PrivateDir = "detail"
+	}
+	opts.PlatformDir = strings.Trim(opts.PlatformDir, "/")
+	if opts.PlatformDir == "" {
+		opts.PlatformDir = "platform"
+	}
+}
+
+func (opts moduleCheckOptions) implementationExt(ext string) bool {
+	return slices.Contains(opts.SourceExts, ext) && !slices.Contains(opts.InterfaceExts, ext)
 }
 
 type moduleFileEntry struct {
@@ -559,23 +577,24 @@ type moduleFileEntry struct {
 // Directory checks cover all target platforms. A common file participates in
 // every build, and CMake can enable several platform directories together.
 func platformScopesOverlap(a, b string) bool {
-	if a == "" || b == "" || a == b {
+	return platformIncludes(a, b) || platformIncludes(b, a)
+}
+
+func platformIncludes(platform, scope string) bool {
+	if scope == "" || scope == platform {
 		return true
 	}
-	for _, active := range [][]string{
-		{"unix", "linux"},
-		{"unix", "freebsd"},
-		{"unix", "darwin", "macos"},
-	} {
-		if slices.Contains(active, a) && slices.Contains(active, b) {
-			return true
-		}
+	switch platform {
+	case "linux", "freebsd":
+		return scope == "unix"
+	case "macos", "darwin":
+		return scope == "unix" || scope == "macos" || scope == "darwin"
 	}
 	return false
 }
 
 // inspectTargetEntries runs the core consistency checks over one target.
-func inspectTargetEntries(targetName, moduleName, privateDir, platformDir string, entries []moduleFileEntry, strictNames bool) []moduleFinding {
+func inspectTargetEntries(targetName, moduleName string, entries []moduleFileEntry, opts moduleCheckOptions) []moduleFinding {
 	var findings []moduleFinding
 
 	providers := make(map[string][]moduleFileEntry)
@@ -584,12 +603,11 @@ func inspectTargetEntries(targetName, moduleName, privateDir, platformDir string
 		u := e.Parsed
 		if e.InModuleSet {
 			if !u.Kind.providesBMI() {
-				msg := fmt.Sprintf("in CXX_MODULES file set but is a %s", u.Kind)
+				msg := fmt.Sprintf("in CXX_MODULES but is a %s", u.Kind)
 				if u.Kind == moduleKindImplementation {
-					msg += fmt.Sprintf(" (`module %s;`); move to a regular source (.cc/.cpp)", u.Primary)
-				} else {
-					msg += "; move to a regular source (.cc/.cpp) or add an `export module` declaration"
+					msg += fmt.Sprintf(" (`module %s;`)", u.Primary)
 				}
+				msg += ". Exclude it from discovery and add it as a regular target source, or declare a module interface or partition"
 				findings = append(findings, moduleFinding{
 					Code:    "non-bmi-in-module-set",
 					Target:  targetName,
@@ -615,8 +633,8 @@ func inspectTargetEntries(targetName, moduleName, privateDir, platformDir string
 			}
 			providers[full] = append(providers[full], e)
 
-			if strictNames && e.BaseDir != "" && moduleName != "" {
-				if errMsg := checkModulePathName(moduleName, e.BaseDir, e.AbsPath, privateDir, platformDir, u); errMsg != "" {
+			if opts.StrictNames && e.BaseDir != "" && moduleName != "" {
+				if errMsg := checkModulePathName(moduleName, e.BaseDir, e.AbsPath, opts, u); errMsg != "" {
 					findings = append(findings, moduleFinding{
 						Code:    "module-name-mismatch",
 						Target:  targetName,
@@ -628,11 +646,7 @@ func inspectTargetEntries(targetName, moduleName, privateDir, platformDir string
 			}
 		} else if u.Kind.providesBMI() {
 			msg := fmt.Sprintf("declares %s `%s` but is not in a CXX_MODULES file set", u.Kind, u.fullName())
-			if u.Kind == moduleKindInternalPartition {
-				msg += " (C++ treats `module M:P;` as an internal partition that produces a BMI; use `module M;` for implementation units or rename to .cppm)"
-			} else {
-				msg += " (rename to .cppm or add to FILE_SET CXX_MODULES)"
-			}
+			msg += " (add it to a FILE_SET of type CXX_MODULES)"
 			findings = append(findings, moduleFinding{
 				Code:    "bmi-outside-module-set",
 				Target:  targetName,
@@ -643,54 +657,133 @@ func inspectTargetEntries(targetName, moduleName, privateDir, platformDir string
 		}
 	}
 
-	// Check PUBLIC -> PRIVATE visibility rule (CMake dyndep rejects this).
+	interfaces := make(map[string][]moduleFileEntry)
 	for _, e := range entries {
-		if !e.InModuleSet || e.Visibility != "PUBLIC" || !e.Parsed.Kind.providesBMI() {
+		u := e.Parsed
+		if !e.InModuleSet || !u.Kind.providesBMI() {
 			continue
 		}
-		for _, imp := range e.Parsed.Imports {
-			dep := e.Parsed.resolvedImportName(imp)
-			for _, priv := range providers[dep] {
-				if priv.Visibility != "PRIVATE" || !platformScopesOverlap(e.PlatformScope, priv.PlatformScope) {
+		isInterface := u.Kind == moduleKindPrimaryInterface || u.Kind == moduleKindPartitionInterface
+		if isInterface {
+			interfaces[u.Primary] = append(interfaces[u.Primary], e)
+		}
+		for _, imp := range u.Imports {
+			dep := u.resolvedImportName(imp)
+			f := moduleFinding{Target: targetName, File: e.RelDisplay, Line: imp.Line}
+			for _, provider := range providers[dep] {
+				if !platformScopesOverlap(e.PlatformScope, provider.PlatformScope) {
 					continue
 				}
-				findings = append(findings, moduleFinding{
-					Code:   "public-imports-private",
-					Target: targetName,
-					File:   e.RelDisplay,
-					Line:   imp.Line,
-					Message: fmt.Sprintf(
-						"PUBLIC module `%s` imports `%s`, which is provided by PRIVATE module %s "+
-							"(move %s out of private/ into PUBLIC CXX_MODULES, or only import it from .cc implementation units)",
-						e.Parsed.fullName(), dep, priv.RelDisplay, priv.RelDisplay,
-					),
-				})
+				switch {
+				case e.Visibility == "PUBLIC" && provider.Visibility == "PRIVATE":
+					f.Code = "public-imports-private"
+					f.Message = fmt.Sprintf("PUBLIC module `%s` imports `%s`, which is provided by PRIVATE module %s "+
+						"(move the import to an implementation file or make the required declarations part of a public interface)",
+						u.fullName(), dep, provider.RelDisplay)
+				case isInterface && provider.Parsed.Kind == moduleKindInternalPartition:
+					f.Code = "interface-imports-impl-partition"
+					f.Message = fmt.Sprintf("interface `%s` imports implementation partition `%s` from %s. Its declarations may be unreachable to consumers. Move the import to an implementation unit or share declarations through an interface partition",
+						u.fullName(), dep, provider.RelDisplay)
+				}
+				if f.Code == "public-imports-private" {
+					break
+				}
+			}
+			if f.Code != "" {
+				findings = append(findings, f)
 			}
 		}
 	}
-
+	for _, units := range interfaces {
+		findings = append(findings, checkPartitionExports(targetName, units)...)
+	}
 	return findings
 }
 
-func checkModulePathName(moduleName, baseDir, absFile, privateDir, platformDir string, u parsedModuleUnit) string {
+// A platform-specific interface can re-export different partitions on each
+// platform. Follow each platform's export chain separately so a Linux export
+// cannot satisfy an unrelated macOS build.
+func checkPartitionExports(target string, units []moduleFileEntry) []moduleFinding {
+	scopes := []string{}
+	for _, e := range units {
+		if e.PlatformScope != "" && !slices.Contains(scopes, e.PlatformScope) {
+			scopes = append(scopes, e.PlatformScope)
+		}
+	}
+	if len(scopes) == 0 {
+		scopes = append(scopes, "")
+	}
+	var findings []moduleFinding
+	reported := make(map[string]bool)
+	for _, scope := range scopes {
+		active := make(map[string]moduleFileEntry)
+		for _, e := range units {
+			if !platformIncludes(scope, e.PlatformScope) {
+				continue
+			}
+			active[e.Parsed.Partition] = e
+		}
+		exported, complete := exportedPartitions(active)
+		if !complete {
+			continue
+		}
+		for _, e := range active {
+			u := e.Parsed
+			if u.Kind != moduleKindPartitionInterface || exported[u.Partition] || reported[e.RelDisplay] {
+				continue
+			}
+			reported[e.RelDisplay] = true
+			msg := fmt.Sprintf("primary interface `%s` does not re-export `%s`", u.Primary, u.fullName())
+			if scope != "" {
+				msg += " on " + scope
+			}
+			findings = append(findings, moduleFinding{
+				Code:    "unexported-interface-partition",
+				Target:  target,
+				File:    e.RelDisplay,
+				Line:    u.DeclLine,
+				Message: msg + ". Add `export import :" + u.Partition + ";` to the primary interface or a re-exported interface partition",
+			})
+		}
+	}
+	return findings
+}
+
+// Missing interfaces can be generated or outside the inspected directory.
+// An incomplete export chain cannot establish that a partition is unreachable.
+func exportedPartitions(units map[string]moduleFileEntry) (map[string]bool, bool) {
+	seen := map[string]bool{"": true}
+	queue := []string{""}
+	for len(queue) > 0 {
+		unit, ok := units[queue[0]]
+		if !ok {
+			return nil, false
+		}
+		queue = queue[1:]
+		for _, imp := range unit.Parsed.Imports {
+			if imp.Exported && imp.IsPartition && !seen[imp.Name] {
+				seen[imp.Name] = true
+				queue = append(queue, imp.Name)
+			}
+		}
+	}
+	return seen, true
+}
+
+func checkModulePathName(moduleName, baseDir, absFile string, opts moduleCheckOptions, u parsedModuleUnit) string {
 	rel, err := filepath.Rel(baseDir, absFile)
 	if err != nil || strings.HasPrefix(rel, "..") {
 		return ""
 	}
 	rel = filepath.ToSlash(rel)
-	// Strip extension.
-	if ext := filepath.Ext(rel); ext != "" {
-		rel = strings.TrimSuffix(rel, ext)
-	}
-	parts := strings.Split(rel, "/")
-	if privateDir != "" && len(parts) > 1 && parts[0] == strings.Trim(privateDir, "/") {
-		parts = parts[1:]
-	}
-	if platformDir != "" && len(parts) > 2 && parts[0] == strings.Trim(platformDir, "/") {
+	ext := filepath.Ext(rel)
+	path := strings.TrimSuffix(rel, ext)
+	parts := strings.Split(path, "/")
+	if len(parts) > 2 && parts[0] == opts.PlatformDir {
 		parts = parts[2:]
 	}
 	rootName := sanitizeModuleIdentifier(moduleName)
-	expected := expectedModuleNames(rootName, parts)
+	expected := expectedModuleNames(rootName, parts, opts.implementationExt(strings.ToLower(ext)))
 	got := u.fullName()
 	if slices.Contains(expected, got) {
 		return ""
@@ -698,17 +791,16 @@ func checkModulePathName(moduleName, baseDir, absFile, privateDir, platformDir s
 	return fmt.Sprintf("module `%s` does not match path `%s` (expected %s)", got, filepath.ToSlash(rel), strings.Join(expected, " or "))
 }
 
-func expectedModuleNames(rootName string, parts []string) []string {
-	if len(parts) == 0 {
-		return nil
-	}
-	// mod.cppm at source root -> <rootName>
-	if len(parts) == 1 && (parts[0] == "mod" || parts[0] == rootName) {
-		return []string{rootName}
-	}
-	// sub/mod.cppm -> <rootName>.<sub> or <rootName>:<sub>
-	if parts[len(parts)-1] == "mod" {
+func expectedModuleNames(rootName string, parts []string, implementation bool) []string {
+	// mod.cppm names the containing directory. The root can also use M.cppm.
+	if parts[len(parts)-1] == "mod" || (len(parts) == 1 && parts[0] == rootName) {
 		parts = parts[:len(parts)-1]
+	}
+	if implementation {
+		return []string{rootName + ":" + strings.Join(append(parts, "impl"), ".")}
+	}
+	if len(parts) == 0 {
+		return []string{rootName}
 	}
 	dotted := strings.Join(parts, ".")
 	return []string{rootName + ":" + dotted, rootName + "." + dotted}
@@ -798,14 +890,7 @@ func checkBuildTreeModules(buildDir, config string, opts moduleCheckOptions) (*m
 
 	sourceRoot := filepath.Clean(filepath.FromSlash(cm.Paths.Source))
 	buildRoot := filepath.Clean(filepath.FromSlash(cm.Paths.Build))
-	privDir := opts.PrivateDir
-	if privDir == "" {
-		privDir = "private"
-	}
-	platDir := opts.PlatformDir
-	if platDir == "" {
-		platDir = "platform"
-	}
+	opts.applyLayoutDefaults()
 
 	report := &moduleCheckReport{
 		Mode:          "build-tree",
@@ -912,7 +997,7 @@ func checkBuildTreeModules(buildDir, config string, opts moduleCheckOptions) (*m
 				moduleName = opts.ModuleName
 			}
 			report.Findings = append(report.Findings,
-				inspectTargetEntries(tgt.Name, moduleName, privDir, platDir, entries, opts.StrictNames)...)
+				inspectTargetEntries(tgt.Name, moduleName, entries, opts)...)
 		}
 	}
 
@@ -935,16 +1020,7 @@ func checkModuleDirectory(dir, displayRoot string, opts moduleCheckOptions) (*mo
 		return nil, fmt.Errorf("%s is not a directory", dir)
 	}
 
-	ifaceExts := normalizeExtensions(opts.InterfaceExts, []string{".cppm"})
-	srcExts := []string{".cc", ".cpp", ".cxx"}
-	privDir := strings.Trim(opts.PrivateDir, "/")
-	if privDir == "" {
-		privDir = "private"
-	}
-	platDir := strings.Trim(opts.PlatformDir, "/")
-	if platDir == "" {
-		platDir = "platform"
-	}
+	opts.applyLayoutDefaults()
 
 	report := &moduleCheckReport{
 		Mode:          "directory",
@@ -969,25 +1045,28 @@ func checkModuleDirectory(dir, displayRoot string, opts moduleCheckOptions) (*mo
 			return nil
 		}
 		if d.IsDir() {
-			// Skip common build/vendor directories if walking a wide root.
-			if name == "build" || name == "third_party" || name == "vendor" || name == "external" {
-				return filepath.SkipDir
-			}
 			return nil
 		}
 		ext := strings.ToLower(filepath.Ext(name))
-		isIface := slices.Contains(ifaceExts, ext)
-		isSrc := slices.Contains(srcExts, ext)
-		if !isIface && !isSrc {
+		isImpl := opts.implementationExt(ext)
+		if !isImpl && !slices.Contains(opts.InterfaceExts, ext) {
 			return nil
 		}
 
+		relFromDir, _ := filepath.Rel(absDir, path)
+		relSlash := filepath.ToSlash(relFromDir)
+		var platScope string
+		if rest, ok := strings.CutPrefix(relSlash, opts.PlatformDir+"/"); ok {
+			osName, _, scoped := strings.Cut(rest, "/")
+			if !scoped {
+				return nil
+			}
+			platScope = strings.ToLower(osName)
+		}
 		parsed, err := parseCXXModuleFile(path)
 		if err != nil {
 			return err
 		}
-		relFromDir, _ := filepath.Rel(absDir, path)
-		relSlash := filepath.ToSlash(relFromDir)
 		relDisplay := relSlash
 		if displayRoot != "" {
 			if r, err := filepath.Rel(displayRoot, path); err == nil && !strings.HasPrefix(r, "..") {
@@ -995,26 +1074,19 @@ func checkModuleDirectory(dir, displayRoot string, opts moduleCheckOptions) (*mo
 			}
 		}
 
-		visibility := ""
-		baseDir := absDir
-		if isIface {
-			if strings.HasPrefix(relSlash, privDir+"/") {
-				visibility = "PRIVATE"
-				baseDir = filepath.Join(absDir, privDir)
-			} else {
-				visibility = "PUBLIC"
-			}
-			report.ModuleUnits++
+		visibility := "PUBLIC"
+		if isImpl || strings.Contains("/"+relSlash, "/"+opts.PrivateDir+"/") {
+			visibility = "PRIVATE"
 		}
+		report.ModuleUnits++
 		report.SourceFiles++
 
-		platScope := extractPlatformScope(relSlash, privDir, platDir)
 		entries = append(entries, moduleFileEntry{
 			AbsPath:       path,
 			RelDisplay:    relDisplay,
-			InModuleSet:   isIface,
+			InModuleSet:   true,
 			Visibility:    visibility,
-			BaseDir:       baseDir,
+			BaseDir:       absDir,
 			PlatformScope: platScope,
 			Parsed:        parsed,
 		})
@@ -1029,24 +1101,9 @@ func checkModuleDirectory(dir, displayRoot string, opts moduleCheckOptions) (*mo
 		moduleName = filepath.Base(absDir)
 	}
 	report.Targets = 1
-	report.Findings = inspectTargetEntries(moduleName, moduleName, privDir, platDir, entries, opts.StrictNames)
+	report.Findings = inspectTargetEntries(moduleName, moduleName, entries, opts)
 	sortFindings(report.Findings)
 	return report, nil
-}
-
-func extractPlatformScope(relSlash, privDir, platDir string) string {
-	s := relSlash
-	if privDir != "" {
-		s = strings.TrimPrefix(s, privDir+"/")
-	}
-	if platDir == "" || !strings.HasPrefix(s, platDir+"/") {
-		return ""
-	}
-	rest := strings.TrimPrefix(s, platDir+"/")
-	if osName, _, ok := strings.Cut(rest, "/"); ok {
-		return strings.ToLower(osName)
-	}
-	return ""
 }
 
 func normalizeExtensions(exts, defaults []string) []string {
@@ -1130,7 +1187,7 @@ func newModulesCheckCommand() *cobra.Command {
 	var options moduleCheckOptions
 	command := &cobra.Command{
 		Use:   "check [dir...]",
-		Short: "Check C++ module file-set, visibility, and naming consistency",
+		Short: "Check C++ module file sets, visibility, partition imports and exports, and naming",
 		Args:  cobra.ArbitraryArgs,
 		RunE: func(command *cobra.Command, args []string) error {
 			return cmdModulesCheck(args, options, command.OutOrStdout(), command.ErrOrStderr())
@@ -1142,7 +1199,8 @@ func newModulesCheckCommand() *cobra.Command {
 	flags.BoolVar(&options.StrictNames, "strict-names", false, "Also verify module names match directory paths")
 	flags.StringVar(&options.ModuleName, "module", "", "Root module name for --strict-names")
 	flags.StringArrayVar(&options.InterfaceExts, "interface-ext", nil, "Module interface extension (repeatable, default .cppm)")
-	flags.StringVar(&options.PrivateDir, "private-dir", "private", "Subdirectory for PRIVATE CXX_MODULES units")
+	flags.StringArrayVar(&options.SourceExts, "source-ext", nil, "Implementation partition extension (repeatable, default .cc, .cpp, .cxx)")
+	flags.StringVar(&options.PrivateDir, "private-dir", "detail", "Directory name for private module providers at any depth")
 	flags.StringVar(&options.PlatformDir, "platform-dir", "platform", "Subdirectory for platform-scoped module units")
 	flags.BoolVar(&options.JSON, "json", false, "Emit machine-readable JSON output")
 	return command

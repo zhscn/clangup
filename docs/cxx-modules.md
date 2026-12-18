@@ -30,42 +30,25 @@ target_sources(app
 
 ## 2. Directory-based C++ module targets (`CmkModules.cmake`)
 
-Listing every interface and partition in `FILE_SET CXX_MODULES` makes every file addition or rename a build-script change. `CmkModules.cmake` keeps target declarations and dependency links explicit in `CMakeLists.txt` while discovering module interfaces and sources inside each target's directory. It is a standalone pure-CMake helper (CMake 3.28+, zero dependency on the `cmk` binary) that you can commit alongside the project.
+Give each target a directory of **module providers**. The helper puts every file it discovers in a CMake file set of type `CXX_MODULES`. Keep ordinary sources such as application entry points outside that directory and add them explicitly. This lets you add or rename partitions while keeping targets and links explicit in `CMakeLists.txt`.
 
 ```sh
-cmk new myapp --modules
+cmk new myapp --modules -y
 cd myapp
 cmk run myapp
 cmk test
 ```
 
-For an existing project, generate the helper at the project root:
-
-```sh
-cmk modules cmake -o cmake/CmkModules.cmake
-```
-
-### Mental model: one target, one source root
-
-Unlike Rust—where the filesystem hierarchy defines a nested module tree and visibility boundaries—C++20 module names are flat. Dots in a module name (such as `net.http.client`) carry no language-level hierarchy or access control; `net` and `net.http` are independent sibling modules unless one explicitly `export import`s the other.
-
-In CMake, the real unit of encapsulation and dependency management is the **target** (similar to a crate in a Rust workspace):
-
-- **Between targets**, `CMakeLists.txt` defines the dependency graph, compile options, third-party links, and `PUBLIC`/`PRIVATE` boundaries.
-- **Within a target**, `CmkModules.cmake` recursively discovers files under that target's `ROOT`. A library can contain one primary module with partitions, or multiple dotted modules in subdirectories—CMake and the compiler's dependency scanner resolve the intra-target BMI dependency graph automatically.
-
-### Single-library and multi-target layouts
-
-For a small project (`cmk new myapp --modules`), keep the library's module tree in `src/` and place application and test entry points outside it so tests can be disabled with `cmk config -- -DBUILD_TESTING=OFF` without changing the library:
+The generated project builds a library and two consumers. The application and test both use `import myapp;`. Configure with `cmk config -- -DBUILD_TESTING=OFF` to omit the test.
 
 ```text
 myapp/
 ├── CMakeLists.txt
 ├── cmake/CmkModules.cmake
 ├── src/
-│   ├── mod.cppm        # export module myapp;
-│   ├── greet.cppm      # export module myapp:greet;
-│   └── greet.cc        # module myapp;
+│   ├── mod.cppm         # export module myapp;
+│   ├── greet.cppm       # export module myapp:greet;
+│   └── greet.cc         # module myapp:greet.impl;
 ├── app/main.cc
 └── tests/greet_test.cc
 ```
@@ -86,113 +69,142 @@ if(BUILD_TESTING)
 endif()
 ```
 
-If `app/` grows its own modules, replace `add_executable(myapp app/main.cc)` with `cmk_module_executable(myapp ROOT app)` and keep the same `target_link_libraries` call.
+### Pair interfaces with implementation partitions
 
-As a project grows, split subsystems into separate library targets—each with its own `CMakeLists.txt`, properties, dependencies, `private/` directory, and `platform/` directory:
+For a cohesive library, start with one named module. Its primary interface re-exports the interface partitions so consumers can import the library by name. Give each implementation a distinct partition name ending in `.impl` and import the declarations it needs explicitly.
 
-```text
-myproj/
-├── CMakeLists.txt              # include(cmake/CmkModules.cmake) + add_subdirectory(...)
-├── cmake/CmkModules.cmake
-├── libs/
-│   ├── core/
-│   │   ├── CMakeLists.txt      # cmk_module_library(core STATIC ALIAS myproj::core)
-│   │   ├── mod.cppm
-│   │   └── platform/linux/...
-│   └── net/
-│       ├── CMakeLists.txt      # cmk_module_library(net STATIC ROOT src ALIAS myproj::net)
-│       ├── src/
-│       └── tests/
-└── apps/
-    └── server/
-        └── CMakeLists.txt      # cmk_module_executable(server)
+```cpp
+// src/mod.cppm
+export module net;
+export import :http.client;
+export import :address;
+
+// src/http/client.cppm
+export module net:http.client;
+export namespace net { int status(); }
+
+// src/http/client.cc
+module net:http.client.impl;
+import :http.client;
+import :http.detail.codec;
+
+int net::status() { return decode(); }
+
+// src/http/detail/codec.cppm
+module net:http.detail.codec;
+int decode() { return 200; }
+
+// src/address.cppm
+export module net:address;
+export namespace net { struct Address { unsigned port; }; }
 ```
 
-Calling `cmk_module_library` or `cmk_module_executable` from the top-level `CMakeLists.txt` requires an explicit `ROOT` subdirectory. Inside a subdirectory `CMakeLists.txt`, `ROOT` is optional and defaults to `CMAKE_CURRENT_SOURCE_DIR` (or pass `ROOT src` if the subdirectory also holds `tests/` or `examples/`).
+A plain `module net;` implicitly imports the primary interface and therefore depends on every interface partition it re-exports. With `module net:http.client.impl;`, changing `:address` can rebuild the primary interface and its consumers while leaving `client.cc` alone. Upstream CMake 4.5.1 builds a binary module interface (BMI) for the implementation partition even when no source imports it.
 
-### File classification rules
+To skip unused BMIs, select the clangup package in `cmk.yaml` and run `cmk config` to update `cmk.lock`.
 
-`CmkModules.cmake` scans `ROOT` recursively and skips hidden files and directories (names starting with `.`). Discovery depends only on **file extensions** and the top-level **`private/`** and **`platform/<os>/`** directories under `ROOT`—filenames such as `mod.cppm` have no special meaning to CMake or the compiler.
+```yaml
+cmake:
+  version: "4.5.1-clangup.1"
+```
 
-| Path under `ROOT` | Role | CMake attachment |
-| :--- | :--- | :--- |
-| `**/*.cppm` | BMI providers: primary interfaces (`export module M;`), interface partitions (`export module M:P;`), and internal partitions (`module M:detail;`) | Library: `PUBLIC FILE_SET CXX_MODULES`<br>Executable: `PRIVATE FILE_SET CXX_MODULES` |
-| `private/**/*.cppm` | BMI providers imported **only** by `.cc`/`.cpp`/`.cxx` implementation units | Library: `PRIVATE FILE_SET CXX_MODULES`<br>Executable: `PRIVATE FILE_SET CXX_MODULES` |
-| `**/*.{cc,cpp,cxx}` | Ordinary translation units and module implementation units (`module M;`) | `PRIVATE` target sources |
-| `platform/<os>/**`<br>`private/platform/<os>/**` | OS-scoped module units and ordinary sources | Included only when `<os>` matches the active target OS (loose files directly inside `platform/` without an OS subdirectory are skipped) |
+With LLVM Clang's GNU driver on Unix and either Ninja generator, the patched CMake scans the target's imports before deciding which private implementation partitions need BMIs. It still compiles `client.cc` to an object and tracks its imports. If another source imports `:http.client.impl`, the next build generates its BMI automatically. Keep the partition in the private `CXX_MODULES` file set in both cases.
 
-Platform matching enables all matching directories for the active target OS:
+The suffix identifies the package in cmk. CMake reports `4.5.1`, so keep the project's usual numeric version in `cmake_minimum_required()`. To use Kitware's build, set `cmake.version` to `"4.5.1"`.
 
-- **Linux**: common files + `unix/` + `linux/`
-- **macOS**: common files + `unix/` + `darwin/` + `macos/`
-- **Windows**: common files + `windows/`
-- **FreeBSD**: common files + `unix/` + `freebsd/`
+Use separate named modules such as `net.http` when consumers need independent imports. Dots in a module name confer no access to another module's partitions. The helper can build multiple named modules in one target.
 
-Keep these two constraints in mind when arranging files:
+### File sets and visibility
 
-- **`private/` and `platform/<os>/` are recognized only directly under `ROOT`** (plus `private/platform/<os>/`), not inside arbitrary nested subdirectories such as `src/http/private/`. If a subsystem needs its own private modules or platform files, give it its own CMake library target.
-- **`PUBLIC` vs. `PRIVATE` for internal partitions:** CMake requires any module or internal partition (`module net:detail;`) imported by a `PUBLIC` module interface to live in `PUBLIC FILE_SET CXX_MODULES`—not in `private/`. Placing an internal partition in the `PUBLIC` file set does not expose it to consumers, because C++ forbids external targets from importing another module's partitions. Reserve `private/` strictly for modules or partitions imported only by `.cc`/`.cpp`/`.cxx` implementation units.
+CMake uses the compiler's dependency scan to identify providers. A file declaring `export module M;`, `export module M:P;` or `module M:P;` belongs in `CXX_MODULES`. A file declaring `module M;` or only consuming modules with `import` belongs in ordinary target sources. The helper classifies files by path before that scan, so the contents must match the layout.
 
-### Organizing modules inside a target
+| Path under a library's `ROOT` | Recommended declaration | CMake file set |
+| --- | --- | --- |
+| `mod.cppm` or `net.cppm` | `export module net;` | Public `CXX_MODULES` |
+| `http/client.cppm` | `export module net:http.client;` | Public `CXX_MODULES` |
+| `http/client.cc` | `module net:http.client.impl;` | Private `cmk_private_modules` |
+| `http/detail/codec.cppm` | `module net:http.detail.codec;` | Private `cmk_private_modules` |
 
-Within a single target's `ROOT`, you can organize `.cppm` files into subdirectories freely (for example `src/http/mod.cppm` and `src/http/client.cppm`):
+Libraries publish `.cppm` files except under a `detail/` directory at any depth. All discovered `.cc`, `.cpp`, and `.cxx` files are private. Both file sets have type `CXX_MODULES`. Executables put all discovered files in one private `CXX_MODULES` set.
 
-- **Dotted modules (`net.http`, `net.http.client`)** work well for semi-independent features inside one library: consumers that only `import net.http;` do not recompile when an unrelated module changes.
-- **Partitions (`net:addr`, `net:detail`)** work well when several files share module-internal state behind one primary interface (`export module net;`).
+A public file cannot import a private provider. Consumers rebuilding the public BMI need its dependencies, and only the public file set ships with the library. Implementation partitions can import other private partitions in the same target. If an interface needs a shared type definition, put it in a public interface partition and re-export that partition from the primary interface. Leave the type itself unexported if consumers should not use its name. Relying on an indirectly imported implementation partition for such definitions can cause [reachability errors in Clang](https://clang.llvm.org/docs/StandardCPlusPlusModules.html#reachability-of-internal-partition-units).
 
-### Customizing discovery
+### Declaring targets and ordinary sources
 
-`cmk_module_library` accepts `STATIC`, `SHARED`, or `OBJECT` and an optional `ALIAS`. Both helpers accept `ROOT`, `CXX_STANDARD`, `BASE_DIRS`, `PRIVATE_DIR`, `PLATFORM_DIR`, `INTERFACE_EXTENSIONS`, `SOURCE_EXTENSIONS`, `EXCLUDE_DIRS`, `EXCLUDE_FILES`, and `EXCLUDE_REGEX`. Exclusions are relative to `ROOT`.
+The helper works with CMake 3.28+ independently of the `cmk` binary. Generate it at the project root and commit it with the project. The command overwrites its destination.
+
+```sh
+cmk modules cmake -o cmake/CmkModules.cmake
+```
+
+Keep ordinary sources outside the discovery root. For example, give the server's own modules a directory under `apps/server/src` and add its entry point explicitly.
 
 ```cmake
-cmk_module_library(net STATIC ROOT libs/net ALIAS myproj::net
-  CXX_STANDARD 23 EXCLUDE_DIRS examples)
-cmk_module_executable(server ROOT apps/server)
+include(cmake/CmkModules.cmake)
+
+cmk_module_library(net STATIC ROOT libs/net/src ALIAS myproj::net CXX_STANDARD 23)
+
+cmk_module_executable(server ROOT apps/server/src CXX_STANDARD 23)
+target_sources(server PRIVATE apps/server/main.cc)
 target_link_libraries(server PRIVATE myproj::net)
 ```
 
-The helpers use `file(GLOB_RECURSE ... CONFIGURE_DEPENDS)`, so adding or deleting a matching file triggers reconfiguration on the next build. Attach generated sources explicitly with `target_sources()` so CMake knows about them before they exist.
+For an executable that only consumes modules, use `add_executable(server apps/server/main.cc)` and link it to the library. A file named `main.cc` can stay in discovery if it declares a partition. For an ordinary entry point inside `ROOT`, exclude it from discovery before adding it as a regular source.
+
+```cmake
+cmk_module_executable(server ROOT apps/server EXCLUDE_FILES main.cc)
+target_sources(server PRIVATE apps/server/main.cc)
+```
+
+Run `cmk config` and `cmk modules check` after changing the layout. Use the configured check for targets with exclusions.
+
+### Customizing discovery
+
+At the top level, pass an explicit `ROOT` subdirectory to avoid scanning the project tree. In a subdirectory the default is `CMAKE_CURRENT_SOURCE_DIR`. Use `ROOT src` when tests and examples sit alongside the module tree.
+
+- `cmk_module_library` accepts `STATIC`, `SHARED`, or `OBJECT` and an optional `ALIAS`. Both helpers accept `CXX_STANDARD` and `BASE_DIRS`. A library's private file set always uses `ROOT` as its base.
+- `INTERFACE_EXTENSIONS` replaces the default `.cppm` list. `SOURCE_EXTENSIONS` replaces `.cc`, `.cpp`, and `.cxx` for implementation partitions. `PRIVATE_DIR` sets the directory name that marks providers private at any depth (default `detail`).
+- `EXCLUDE_DIRS`, `EXCLUDE_FILES`, and `EXCLUDE_REGEX` match paths relative to `ROOT`. Discovery skips hidden paths and uses `file(GLOB_RECURSE ... CONFIGURE_DEPENDS)`. Attach generated files explicitly with `target_sources()` so CMake knows about them before they exist.
+- `platform/<os>/` directly under `ROOT` selects files for the target system. Place platform-specific private interfaces in `platform/<os>/detail/`. `PLATFORM_DIR` renames `platform/`. Files directly in the platform directory are skipped. Linux and FreeBSD also select `unix/`. macOS selects `unix/`, `darwin/`, and `macos/`. Windows selects `windows/`.
 
 ## 3. Static module layout checks (`cmk modules check` & `cmk doctor`)
 
-Run `cmk modules check` to catch file-set, visibility, and duplicate-module mistakes before compilation or `dyndep` collation:
-
 ```sh
-cmk modules check                     # inspect configured targets via CMake File API codemodel-v2
-cmk modules check --strict-names      # also verify module names match directory paths
+cmk modules check
+cmk modules check --strict-names
 cmk modules check src/ --strict-names --module myapp
-cmk modules check --json              # machine-readable JSON output
+cmk modules check --json
 ```
 
-- **Build-tree mode (no directory args):** inspects the configured CMake build tree via File API `codemodel-v2`, checking actual targets, executable file sets, exclusions, and the active platform. Re-run `cmk config` after renaming or removing files if cached metadata is stale.
-- **Directory mode (`cmk modules check <dir>`):** pre-configuration check for one library source directory per target under the default library visibility rules (`*.cppm`, `private/`, `platform/`).
+With a configured build tree, `cmk modules check` reads the CMake File API codemodel for actual file sets, visibility, explicit sources, exclusions, and the active platform. This also works for projects that list their own sources. Re-run `cmk config` if the metadata is stale. `cmk doctor` runs the same read-only check alongside its compiler, standard library, scanning, and `import std;` checks.
+
+Before configuration, pass one library root per directory argument. This mode assumes the helper's library layout and checks all platforms, including overlapping scopes such as `unix/` and `linux/`. Use repeated `--interface-ext` or `--source-ext` flags to match custom extension lists and `--private-dir` or `--platform-dir` to match renamed directories. Directory mode cannot see CMake exclusions or executable visibility.
 
 ### Checks performed
 
-Default checks enforce CMake/C++ module correctness:
-
-- `non-bmi-in-module-set` — implementation unit (`module M;`) or non-module source placed in `CXX_MODULES` / `.cppm`.
-- `bmi-outside-module-set` — `export module` or internal partition (`module M:P;`) placed outside `CXX_MODULES` / in `.cc`.
-- `public-imports-private` — `PUBLIC` module importing a `PRIVATE` module from the same target.
-- `duplicate-module` — two files providing the same module/partition in one target (directory mode checks files that can be active together, such as `platform/unix/` and `platform/linux/`).
+- `non-bmi-in-module-set` reports an ordinary source or plain `module M;` unit in a module file set, including any such file discovered under a library root.
+- `bmi-outside-module-set` reports an interface or partition listed as an ordinary source in a configured target.
+- `public-imports-private` reports a public provider importing a private provider in the same target.
+- `interface-imports-impl-partition` flags a primary interface or interface partition that imports an implementation partition. Clang warns that consumers may be unable to reach its declarations. This check also applies to executables with entirely private file sets. When the same import violates CMake visibility, cmk reports only `public-imports-private`.
+- `unexported-interface-partition` reports an interface partition that the primary interface does not export directly or indirectly. For example, if the primary interface has `export import :api;` and `:api` has `export import :types;`, both partitions are exported. A plain `import :types;` does not re-export it. cmk checks each platform separately and skips this check for a module when the scan lacks its primary interface or a partition along the export chain.
+- `duplicate-module` reports files that can provide the same module or partition in the same target and platform.
 
 ### Optional path-to-module naming (`--strict-names`)
 
-Enabling `--strict-names` adds `module-name-mismatch`, checking that each `.cppm` file's declared module name matches its path relative to the target's `ROOT`. This is purely an optional lint convention—CMake and the compiler do not require it.
+`--strict-names` adds `module-name-mismatch`. It uses the target name (stripping a trailing `_lib` for libraries) or directory name as the root. Override it with `--module <name>`. Paths are relative to the file set base or directory root. The check strips a leading `platform/<os>/` prefix and keeps `detail` in the partition name.
 
-The root module name `<root>` defaults to the configured target name (with a trailing `_lib` stripped) or the directory name in directory mode, and can be overridden with `--module <name>`. Leading `private/` and `platform/<os>/` segments are stripped before matching:
+| Relative path for root `net` | Accepted name |
+| --- | --- |
+| `mod.cppm` or `net.cppm` | `net` |
+| `mod.cc` or `net.cc` | `net:impl` |
+| `http/client.cppm` or `http/client/mod.cppm` | `net:http.client` or `net.http.client` |
+| `http/client.cc` or `http/client/mod.cc` | `net:http.client.impl` |
+| `http/detail/codec.cppm` | `net:http.detail.codec` or `net.http.detail.codec` |
+| `http/detail/codec.cc` | `net:http.detail.codec.impl` |
 
-| Relative path under `ROOT` | Accepted module declarations |
-| :--- | :--- |
-| `mod.cppm` or `<root>.cppm` | `<root>` |
-| `greet.cppm` or `greet/mod.cppm` | `<root>:greet` or `<root>.greet` |
-| `http/client.cppm` or `http/client/mod.cppm` | `<root>:http.client` or `<root>.http.client` |
+The naming check assumes one root prefix per target. For layouts with partitions of independent dotted modules such as `net.http:client`, use the default checks. Ordinary target sources are exempt from naming checks.
 
-> **Note:** `--strict-names` assumes one root module prefix per target. For `http/client.cppm` under root `net`, it accepts `net.http.client` or `net:http.client`, but not `net.http:client` (a partition of a dotted sub-module). If a sub-module needs its own partitions, give it its own library target.
-
-`cmk modules check` exits with `0` for a clean check, `1` for layout issues, and `2` if the check could not finish.
-
-`cmk doctor` inspects every configured C++ build tree for its compiler, standard library, Ninja scan rules, `import std;` manifest/sources, and runs the same read-only layout check automatically.
+`cmk modules check` exits with `0` for a clean check, `1` for findings, and `2` if the check could not finish.
 
 ## 4. Preparing module dependencies for tools (`cmk prepare`)
 

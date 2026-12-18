@@ -14,7 +14,7 @@ add_library(net STATIC)
 target_compile_features(net PUBLIC cxx_std_20)
 target_sources(net
   PUBLIC FILE_SET CXX_MODULES FILES src/net.cppm src/foo.cppm src/bar.cppm
-  PRIVATE FILE_SET impl TYPE CXX_MODULES FILES src/foo.cc src/bar.cc src/codec.cppm)
+  PRIVATE FILE_SET impl TYPE CXX_MODULES FILES src/foo.cc src/bar.cc src/codec.cppm src/unused_detail.cppm)
 add_executable(app main.cc)
 target_link_libraries(app PRIVATE net)
 install(TARGETS net EXPORT netTargets ARCHIVE DESTINATION lib FILE_SET CXX_MODULES DESTINATION modules)
@@ -23,6 +23,7 @@ CMAKE
 printf 'export module net;\nexport import :foo;\nexport import :bar;\n' >src/net.cppm
 printf 'export module net:foo;\nexport int foo();\n' >src/foo.cppm
 printf 'export module net:bar;\nexport int bar();\n' >src/bar.cppm
+printf 'module net:unused;\nint unused() { return 1; }\n' >src/unused_detail.cppm
 printf 'module net:codec;\nint offset(){return 4;}\n' >src/codec.cppm
 printf 'module net:foo.impl;\nimport :foo;\nimport :codec;\nint foo(){return offset()+36;}\n' >src/foo.cc
 printf 'module net:bar.impl;\nimport :bar;\nint bar(){return 2;}\n' >src/bar.cc
@@ -40,6 +41,9 @@ ninja -C optimized
 optimized/app
 d=optimized/CMakeFiles/net.dir
 test -s "$d/net-codec.pcm"
+test -s "$d/src/unused_detail.cppm.o"
+test ! -e "$d/net-unused.pcm"
+grep -Fxq -- '-x c++' "$d/src/unused_detail.cppm.o.modmap"
 test -s "$d/src/foo.cc.o"
 test ! -e "$d/net-foo.impl.pcm"
 test ! -e "$d/net-bar.impl.pcm"

@@ -279,6 +279,9 @@ func verifyLockedTools(cfg *Config, lock *Lock) error {
 }
 
 func ensureCMake(version string, lock *Lock, goos, goarch string) (binDir string, lockDirty bool, err error) {
+	if clangupCMakeVersionRe.MatchString(version) {
+		return ensureClangupTool("cmake", version, lock, goos, goarch)
+	}
 	asset, err := cmakeAssetName(version, goos, goarch)
 	if err != nil {
 		return "", false, err
@@ -332,9 +335,13 @@ type toolReleaseManifest struct {
 }
 
 func ensureNinja(version string, lock *Lock, goos, goarch string) (binDir string, lockDirty bool, err error) {
+	return ensureClangupTool("ninja", version, lock, goos, goarch)
+}
+
+func ensureClangupTool(tool, version string, lock *Lock, goos, goarch string) (binDir string, lockDirty bool, err error) {
 	var pin *LockTool
 	if lock != nil {
-		pin = lock.toolFor("ninja", goos, goarch)
+		pin = lock.toolFor(tool, goos, goarch)
 	}
 	archiveURL := ""
 	digest := ""
@@ -344,10 +351,10 @@ func ensureNinja(version string, lock *Lock, goos, goarch string) (binDir string
 	} else {
 		target := hostTarget()
 		base := toolsR2BaseURL()
-		releaseURL := fmt.Sprintf("%s/tools/ninja/%s/release.json", base, version)
-		archiveURL, digest, err = fetchToolReleaseTarget(releaseURL, base, "ninja", version, target)
+		releaseURL := fmt.Sprintf("%s/tools/%s/%s/release.json", base, tool, version)
+		archiveURL, digest, err = fetchToolReleaseTarget(releaseURL, base, tool, version, target)
 		if err != nil {
-			return "", false, fmt.Errorf("resolving ninja %s (%s): %w", version, target, err)
+			return "", false, fmt.Errorf("resolving %s %s (%s): %w", tool, version, target, err)
 		}
 		if pin != nil {
 			*pin = LockTool{Version: version, URL: archiveURL, SHA256: digest}
@@ -355,13 +362,16 @@ func ensureNinja(version string, lock *Lock, goos, goarch string) (binDir string
 		}
 	}
 
-	installDir := toolInstallDir("ninja", version, goos, goarch)
-	if err := ensureExtractedTool("ninja", version, archiveURL, digest, installDir, "tar.zst", false); err != nil {
+	installDir := toolInstallDir(tool, version, goos, goarch)
+	if err := ensureExtractedTool(tool, version, archiveURL, digest, installDir, "tar.zst", false); err != nil {
 		return "", lockDirty, err
 	}
-	binDir, ok := ninjaBinDir(installDir)
-	if !ok {
-		return "", lockDirty, fmt.Errorf("extracted ninja %s in %s is missing bin/ninja", version, installDir)
+	binDir = filepath.Join(installDir, "bin")
+	if !fileExists(filepath.Join(binDir, tool)) {
+		return "", lockDirty, fmt.Errorf("extracted %s %s in %s is missing bin/%s", tool, version, installDir, tool)
+	}
+	if tool == "cmake" && !fileExists(filepath.Join(binDir, "ctest")) {
+		return "", lockDirty, fmt.Errorf("extracted cmake %s in %s is missing bin/ctest", version, installDir)
 	}
 	return binDir, lockDirty, nil
 }

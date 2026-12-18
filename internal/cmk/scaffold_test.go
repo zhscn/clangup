@@ -212,7 +212,7 @@ func TestNewDetectsEnvironmentAndScaffoldsModernTemplate(t *testing.T) {
 	cmkYAMLText := string(cmkYAMLData)
 	for _, want := range []string{
 		schemaModeline,
-		"# version: \"4.5.0\"",
+		"# version: \"4.5.1\"  # Use \"4.5.1-clangup.1\" for the patched build.",
 		"# ninja: \"1.13.2\"",
 		"# rust:",
 		"# install:",

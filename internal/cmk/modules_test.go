@@ -89,15 +89,18 @@ func TestModulesCheckDirectory(t *testing.T) {
 
 	// Clean layout with dotted submodule, partition, private impl-only partition,
 	// and platform-scoped modules (same logical name on linux & macos).
-	write("net/mod.cppm", "export module net;\nexport import :addr;\n")
+	write("net/mod.cppm", "export module net;\nexport import :addr;\nexport import :sys;\n")
 	write("net/addr.cppm", "export module net:addr;\nexport int addr();\n")
-	write("net/addr.cc", "module net;\nimport :codec;\nint addr() { return codec(); }\n")
+	write("net/addr.cc", "module net:addr.impl;\nimport :addr;\nimport :detail.codec;\nint addr() { return codec(); }\n")
 	write("net/http/mod.cppm", "export module net.http;\nexport import net.http.client;\n")
 	write("net/http/client.cppm", "export module net.http.client;\nexport int get() { return 200; }\n")
-	write("net/private/codec.cppm", "module net:codec;\nint codec() { return 1; }\n")
+	write("net/detail/codec.cppm", "module net:detail.codec;\nint codec() { return 1; }\n")
 	write("net/platform/linux/sys.cppm", "export module net:sys;\nexport int os() { return 1; }\n")
 	write("net/platform/macos/sys.cppm", "export module net:sys;\nexport int os() { return 2; }\n")
-	write("net/main.cc", "import net;\nint main() { return addr() - 1; }\n")
+	write("net/http/detail/parser.cppm", "module net:http.detail.parser;\n")
+	write("net/http/detail/parser.cpp", "module net:http.detail.parser.impl;\nimport :http.detail.parser;\n")
+	write("net/platform/linux/sys.cxx", "module net:sys.impl;\nimport :sys;\n")
+	write("net/platform/unscoped.cc", "#error ignored\n")
 
 	t.Chdir(root)
 	var out, errBuf bytes.Buffer
@@ -105,11 +108,10 @@ func TestModulesCheckDirectory(t *testing.T) {
 		t.Fatalf("clean directory check exited %d:\nstdout:\n%s\nstderr:\n%s", code, out.String(), errBuf.String())
 	}
 
-	// Now inject all 5 categories of issues and verify JSON output & exit code 1.
-	write("net/bad_impl.cppm", "module net;\nint nope() { return 0; }\n")
-	write("net/bad_iface.cc", "export module net:oops;\nexport int oops() { return 0; }\n")
-	write("net/bad_part.cc", "module net:accidental;\nint x() { return 0; }\n")
-	write("net/pub_uses_priv.cppm", "export module net:pub_uses_priv;\nimport :codec;\n")
+	write("net/bad_impl.cc", "module net;\nint nope() { return 0; }\n")
+	write("net/main.cc", "import net;\nint main() { return addr() - 1; }\n")
+	write("net/bad_part.cc", "module net:bad_part;\n")
+	write("net/pub_uses_priv.cppm", "export module net:pub_uses_priv;\nimport :detail.codec;\nimport :addr.impl;\nimport :http.detail.parser;\n")
 	write("net/dup_addr.cppm", "export module net:addr;\n")
 
 	out.Reset()
@@ -123,22 +125,51 @@ func TestModulesCheckDirectory(t *testing.T) {
 	if err := json.Unmarshal(out.Bytes(), &report); err != nil {
 		t.Fatalf("invalid json output: %v\n%s", err, out.String())
 	}
-	wantCodes := map[string]bool{
-		"non-bmi-in-module-set":  false,
-		"bmi-outside-module-set": false,
-		"public-imports-private": false,
-		"duplicate-module":       false,
-		"module-name-mismatch":   false,
+	want := map[string]int{
+		"non-bmi-in-module-set":          2,
+		"public-imports-private":         3,
+		"unexported-interface-partition": 1,
+		"duplicate-module":               1,
+		"module-name-mismatch":           2,
 	}
 	for _, f := range report.Findings {
-		if _, ok := wantCodes[f.Code]; ok {
-			wantCodes[f.Code] = true
+		want[f.Code]--
+		if f.File == "net/bad_part.cc" && !strings.Contains(f.Message, "net:bad_part.impl") {
+			t.Errorf("expected paired implementation name in %q", f.Message)
 		}
 	}
-	for c, seen := range wantCodes {
-		if !seen {
-			t.Errorf("missing expected finding code %q in %+v", c, report.Findings)
+	for c, count := range want {
+		if count != 0 {
+			t.Errorf("unexpected count for %q (difference %d) in %+v", c, count, report.Findings)
 		}
+	}
+}
+
+func TestModulesCheckCustomExtensions(t *testing.T) {
+	root := t.TempDir()
+	t.Chdir(root)
+	for name, body := range map[string]string{
+		"mod.ixx":    "export module demo;\nexport import :math;\n",
+		"math.ixx":   "export module demo:math;\n",
+		"math.c++":   "module demo:math.impl;\nimport :math;\n",
+		"unused.cc":  "int main() {}\n",
+		"other.cppm": "module demo;\n",
+	} {
+		if err := os.WriteFile(name, []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var out, stderr bytes.Buffer
+	args := []string{"modules", "check", ".", "--strict-names", "--module", "demo", "--interface-ext", "ixx", "--source-ext", ".c++", "--json"}
+	if code := Run(args, &out, &stderr, "test"); code != 0 {
+		t.Fatalf("check exited %d: %s %s", code, out.String(), stderr.String())
+	}
+	var report moduleCheckReport
+	if err := json.Unmarshal(out.Bytes(), &report); err != nil {
+		t.Fatal(err)
+	}
+	if report.ModuleUnits != 3 || report.SourceFiles != 3 {
+		t.Errorf("unexpected custom extension selection: %+v", report)
 	}
 }
 
@@ -155,10 +186,11 @@ func TestModulesCheckBuildTreeAndDoctor(t *testing.T) {
 		}
 	}
 
-	write(filepath.Join(root, "src/mod.cppm"), "export module demo;\nimport :priv;\n")
-	write(filepath.Join(root, "src/private/priv.cppm"), "module demo:priv;\n")
+	write(filepath.Join(root, "src/mod.cppm"), "export module demo;\nimport :detail.priv;\n")
+	write(filepath.Join(root, "src/detail/priv.cppm"), "module demo:detail.priv;\n")
 	write(filepath.Join(root, "src/wrong.cppm"), "module demo;\n")
-	write(filepath.Join(root, "src/leak.cc"), "export module demo:leak;\n")
+	write(filepath.Join(root, "src/leak.cc"), "module demo:leak.impl;\n")
+	write(filepath.Join(root, "src/extra.cc"), "module demo;\n")
 
 	replyDir := filepath.Join(buildDir, ".cmake/api/v1/reply")
 	write(filepath.Join(replyDir, "index-1.json"), `{"cmake":{"version":{"string":"4.5.0"}},"reply":{"codemodel-v2":{"jsonFile":"codemodel.json"}}}`)
@@ -174,13 +206,14 @@ func TestModulesCheckBuildTreeAndDoctor(t *testing.T) {
   "type": "STATIC_LIBRARY",
   "fileSets": [
     {"name": "CXX_MODULES", "type": "CXX_MODULES", "visibility": "PUBLIC", "baseDirectories": ["src"]},
-    {"name": "cmk_private_modules", "type": "CXX_MODULES", "visibility": "PRIVATE", "baseDirectories": ["src/private"]}
+    {"name": "cmk_private_modules", "type": "CXX_MODULES", "visibility": "PRIVATE", "baseDirectories": ["src"]}
   ],
   "compileGroups": [{"language": "CXX"}],
   "sources": [
     {"path": "src/mod.cppm", "compileGroupIndex": 0, "fileSetIndex": 0},
     {"path": "src/wrong.cppm", "compileGroupIndex": 0, "fileSetIndex": 0},
-    {"path": "src/private/priv.cppm", "compileGroupIndex": 0, "fileSetIndex": 1},
+    {"path": "src/detail/priv.cppm", "compileGroupIndex": 0, "fileSetIndex": 1},
+    {"path": "src/extra.cc", "compileGroupIndex": 0},
     {"path": "src/leak.cc", "compileGroupIndex": 0}
   ]
 }`)
@@ -189,7 +222,7 @@ func TestModulesCheckBuildTreeAndDoctor(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if report.ModuleUnits != 3 || report.SourceFiles != 4 {
+	if report.ModuleUnits != 3 || report.SourceFiles != 5 || len(report.Findings) != 3 {
 		t.Fatalf("unexpected counts: %+v", report)
 	}
 	codes := map[string]bool{}
@@ -347,7 +380,7 @@ func TestModulePlatformOverlap(t *testing.T) {
 			}
 			write(importer, "export module demo;\nimport helper;")
 			write("platform/"+tc.b+"/b.cppm", "export module demo;")
-			write("private/platform/"+tc.b+"/helper.cppm", "export module helper;")
+			write("platform/"+tc.b+"/detail/helper.cppm", "export module helper;")
 			if tc.b == "linux" {
 				// A public Windows provider cannot satisfy the Linux import.
 				write("platform/windows/helper.cppm", "export module helper;")
@@ -366,6 +399,96 @@ func TestModulePlatformOverlap(t *testing.T) {
 				if found != tc.overlap {
 					t.Errorf("want %s=%v, got %+v", code, tc.overlap, report.Findings)
 				}
+			}
+		})
+	}
+}
+
+func TestModulePartitionChecks(t *testing.T) {
+	unit := func(scope, visibility, file, source string) moduleFileEntry {
+		return moduleFileEntry{InModuleSet: true, PlatformScope: scope, Visibility: visibility, RelDisplay: file, Parsed: parseCXXModuleSource([]byte(source))}
+	}
+	root := unit("", "PRIVATE", "mod.cppm", "export module net;\nexport import :api;")
+	api := unit("", "PRIVATE", "api.cppm", "export module net:api;\nexport import :types;")
+	types := unit("", "PRIVATE", "types.cppm", "export module net:types;")
+	impl := unit("", "PRIVATE", "impl.cc", "module net:impl;")
+	for _, tc := range []struct {
+		name       string
+		entries    []moduleFileEntry
+		code, file string
+		line       int
+	}{
+		{"transitive export", []moduleFileEntry{types, api, root}, "", "", 0},
+		{"plain import",
+			[]moduleFileEntry{
+				root, types,
+				unit("", "PRIVATE", "api.cppm", "export module net:api;\nimport :types;"),
+			},
+			"unexported-interface-partition", "types.cppm", 1,
+		},
+		{"partial scan without primary", []moduleFileEntry{api, types}, "", "", 0},
+		{"missing intermediate", []moduleFileEntry{root, types}, "", "", 0},
+		{"separate modules",
+			[]moduleFileEntry{
+				root, api, types,
+				unit("", "PRIVATE", "other.cppm", "export module other;"),
+				unit("", "PRIVATE", "other_types.cppm", "export module other:types;"),
+			},
+			"unexported-interface-partition", "other_types.cppm", 1,
+		},
+		{"private executable interface",
+			[]moduleFileEntry{
+				impl,
+				unit("", "PRIVATE", "mod.cppm", "export module net;\nimport :impl;"),
+			},
+			"interface-imports-impl-partition", "mod.cppm", 2,
+		},
+		{"public implementation provider",
+			[]moduleFileEntry{
+				root,
+				unit("", "PUBLIC", "api.cppm", "export module net:api;\nimport :impl;"),
+				unit("", "PUBLIC", "impl.cppm", "module net:impl;"),
+			},
+			"interface-imports-impl-partition", "api.cppm", 2,
+		},
+		{"visibility takes precedence",
+			[]moduleFileEntry{
+				impl,
+				unit("", "PUBLIC", "mod.cppm", "export module net;\nimport :impl;"),
+			},
+			"public-imports-private", "mod.cppm", 2,
+		},
+		{"implementation imports implementation",
+			[]moduleFileEntry{
+				impl,
+				unit("", "PRIVATE", "foo.cc", "module net:foo.impl;\nimport :impl;"),
+			},
+			"", "", 0,
+		},
+		{"platform-specific re-export",
+			[]moduleFileEntry{
+				root, types,
+				unit("linux", "PRIVATE", "linux.cppm", "export module net:api;\nexport import :types;"),
+				unit("macos", "PRIVATE", "mac.cppm", "export module net:api;"),
+			},
+			"unexported-interface-partition", "types.cppm", 1,
+		},
+		{"incompatible platforms",
+			[]moduleFileEntry{
+				unit("linux", "PUBLIC", "mod.cppm", "export module net;\nimport :impl;"),
+				unit("macos", "PRIVATE", "impl.cc", "module net:impl;"),
+				unit("macos", "PUBLIC", "types.cppm", "export module net:types;"),
+			},
+			"", "", 0,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			got := inspectTargetEntries("app", "net", tc.entries, moduleCheckOptions{})
+			if tc.code == "" && len(got) == 0 {
+				return
+			}
+			if len(got) != 1 || got[0].Code != tc.code || got[0].File != tc.file || got[0].Line != tc.line || got[0].Target != "app" {
+				t.Fatalf("want %s at %s:%d, got %+v", tc.code, tc.file, tc.line, got)
 			}
 		})
 	}

@@ -554,7 +554,7 @@ func renderCmkYAML(plan initPlan) string {
 	b.WriteString("\n# Defaults when omitted: Ninja Multi-Config in ./build with Debug and Release.\n")
 	b.WriteString("cmake:\n")
 	b.WriteString("  # Pin managed cmake/ninja binaries (downloaded and locked per platform in cmk.lock).\n")
-	b.WriteString("  # version: \"4.5.0\"\n")
+	b.WriteString("  # version: \"4.5.1\"  # Use \"4.5.1-clangup.1\" for the patched build.\n")
 	b.WriteString("  # ninja: \"1.13.2\"\n")
 	b.WriteString("  compile-commands: default\n")
 	if plan.Launcher != "" {
@@ -1020,7 +1020,9 @@ const modulesGreetCcTemplate = `module;
 #include <string>
 #include <string_view>
 
-module {mod};
+module {mod}:greet.impl;
+
+import :greet;
 
 namespace {mod} {
 std::string greeting(std::string_view name) {

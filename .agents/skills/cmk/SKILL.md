@@ -75,17 +75,21 @@ discovery, use `cmk modules cmake -o cmake/CmkModules.cmake` (CMake 3.28+).
 The command overwrites its destination. If a helper already exists, compare
 it with the output of `cmk modules cmake` before replacing it.
 
-- Declare targets and links explicitly in `CMakeLists.txt`. Assign each
-  helper a dedicated source directory, e.g. `cmk_module_library(net ROOT libs/net)`
-  or `cmk_module_executable(server ROOT apps/server)`. A single entry point
-  can use `add_executable(server app/main.cc)`. Link with
-  `target_link_libraries(server PRIVATE net)`.
-- Put BMI providers including internal partitions (`module net:detail;`) in
-  `.cppm`. Use `.cc`, `.cpp`, or `.cxx` for implementation units (`module net;`).
-  A public interface importing a partition needs that partition in a public
-  file set. Reserve `private/` for providers used only by implementation files.
-  See the [module guide](https://github.com/zhscn/clangup/blob/main/docs/cxx-modules.md) for platform
-  filtering, file sets, `import std;`, and installation.
+- Give each helper a directory of module providers, e.g.
+  `cmk_module_library(net ROOT libs/net/src)`. Every discovered file enters
+  `CXX_MODULES`. Keep ordinary consumers and plain `module net;` units outside
+  discovery or use `EXCLUDE_FILES` and add them with `target_sources()`.
+  Use `add_executable(server app/main.cc)` for a consumer and
+  `target_link_libraries(server PRIVATE net)` to link the library.
+- Pair `http/client.cppm` (`export module net:http.client;`) with
+  `http/client.cc` (`module net:http.client.impl;` and `import :http.client;`).
+  Re-export interface partitions directly or transitively from the primary
+  interface. Keep imports of implementation partitions in implementation
+  units so consumers can reach the interface declarations. Libraries use
+  a private file set for `.cc`, `.cpp`, `.cxx`, and providers under `detail/`
+  at any depth. Only import them from private files.
+  See the [module guide](https://github.com/zhscn/clangup/blob/main/docs/cxx-modules.md)
+  for file sets, platform filtering, `import std;`, and installation.
 - Before configuring, `cmk modules check src --strict-names --module myapp`
   checks a library directory under the naming conventions. After `cmk config`,
   use `cmk modules check` for the actual targets, visibility, and platform.
@@ -102,6 +106,9 @@ it with the output of `cmk modules cmake` before replacing it.
 Use quoted `cmake.version` and `cmake.ninja` to manage CMake (including
 `ctest`) and Ninja. cmk pins downloads by platform in `cmk.lock` and uses
 the corresponding tools from `PATH` when their version fields are omitted.
+A numeric CMake version selects Kitware. Use `"4.5.1-clangup.1"` to opt into
+the clangup build that skips unused private implementation partition BMIs
+on Unix with Clang and Ninja. CMake itself reports `4.5.1`.
 For Ninja generators, cmk sets `CMAKE_MAKE_PROGRAM` to the managed Ninja unless
 overridden. Commit updated pins after `cmk config` or `cmk update cmake ninja`
 before running with `--locked`. Use `cmk doctor` to inspect tool resolution.

@@ -327,4 +327,55 @@ func TestConfigToolVersionValidation(t *testing.T) {
 	if err := validateConfig(cfg, t.TempDir()); err != nil {
 		t.Fatalf("valid versions rejected: %v", err)
 	}
+	cfg.Configure.Version = "4.5.1-clangup.1"
+	if err := validateConfig(cfg, t.TempDir()); err != nil {
+		t.Fatal(err)
+	}
+	for _, v := range []string{"4.5.1-clangup", "4.5-clangup.1", "4.5.1-clangup.0", "4.5.1-clangup.1/.."} {
+		cfg.Configure.Version = v
+		if err := validateConfig(cfg, t.TempDir()); err == nil {
+			t.Errorf("accepted %q", v)
+		}
+	}
+}
+
+func TestClangupCMakePackage(t *testing.T) {
+	const version = "4.5.1-clangup.1"
+	t.Setenv("CMK_TOOLS_DIR", t.TempDir())
+	t.Setenv("CMK_CMAKE_DOWNLOAD_BASE", "invalid://kitware")
+	archive, sha := makeTarZst(t, map[string]string{
+		"bin/cmake": "#!/bin/sh\necho cmake version 4.5.1\n",
+		"bin/ctest": "#!/bin/sh\necho ctest version 4.5.1\n",
+	})
+	base := "tools/cmake/" + version
+	key := base + "/targets/" + hostTarget() + "/cmake.tar.zst"
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/" + base + "/release.json":
+			fmt.Fprintf(w, `{"schema":"clangup.tool-release/v1","tool":"cmake","version":%q,"artifacts":[{"target":%q,"artifact":{"key":%q,"sha256":%q}}]}`, version, hostTarget(), key, sha)
+		case "/" + key:
+			_, _ = w.Write(archive)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer srv.Close()
+	t.Setenv("CMK_TOOLS_BASE_URL", srv.URL)
+	cfg := &Config{Version: 1, Configure: ConfigureCfg{Version: version}}
+	lock := &Lock{Version: 1}
+	bt, dirty, err := resolveBuildTools(cfg, lock)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pin := lock.toolPin("cmake", runtime.GOOS, runtime.GOARCH)
+	if !dirty || pin == nil || pin.Version != version || pin.URL != srv.URL+"/"+key || pin.SHA256 != sha {
+		t.Fatalf("unexpected CMake pin: %+v", pin)
+	}
+	if !fileExists(bt.CMakeBin) || !fileExists(bt.CTestBin) || !strings.Contains(bt.CMakeBin, version) {
+		t.Fatalf("wrong package: %+v", bt)
+	}
+	cfg.Configure.Version = "4.5.1"
+	if err := verifyLockedTools(cfg, lock); err == nil {
+		t.Fatal("private package satisfied an upstream lock request")
+	}
 }

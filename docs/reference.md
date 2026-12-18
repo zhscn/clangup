@@ -36,7 +36,7 @@ toolchain:
   macos: default
 
 cmake:
-  version: "4.5.0"
+  version: "4.5.1"
   ninja: "1.13.2"
   generator: Ninja Multi-Config
   default-preset: default
@@ -142,7 +142,7 @@ Maps host platforms to `clangup` selectors (`<channel>` or `<channel>@<version>-
 
 | Field | Type | Default | Description |
 | --- | --- | --- | --- |
-| `version` | `string` | `""` | Managed CMake version (dotted numbers, e.g. `"4.5.0"`) downloaded from upstream Kitware releases and pinned per platform in `cmk.lock`. When omitted, `cmk` uses `cmake`/`ctest` from `PATH`. |
+| `version` | `string` | `""` | A numeric version such as `"4.5.1"` selects Kitware’s release. Use `"4.5.1-clangup.1"` to select the [patched CMake package](cxx-modules.md#pair-interfaces-with-implementation-partitions) from `tools/cmake/`. Both report CMake 4.5.1. The full package version is pinned per platform in `cmk.lock`. When omitted, `cmk` uses `cmake`/`ctest` from `PATH`. |
 | `ninja` | `string` | `""` | Managed Ninja version (dotted numbers, e.g. `"1.13.2"`) downloaded from `clangup` R2 tool releases (`tools/ninja/`) and pinned per platform in `cmk.lock`. Automatically injected as `CMAKE_MAKE_PROGRAM` for Ninja generators unless overridden. When omitted, `cmk` uses `ninja` from `PATH`. |
 | `generator` | `string` | `"Ninja Multi-Config"` | Default CMake generator across presets (unless a preset sets `build-type` without an explicit top-level `generator`, in which case that preset defaults to `"Ninja"`). |
 | `default-preset` | `string` | `"default"` (or sole preset) | Preset selected when `-p/--preset` and `-b/--build` are omitted. Required when multiple presets exist without one named `default`. |
@@ -421,8 +421,8 @@ cmk collects exports in dependency name order before appending project, preset, 
 - **`cmk test [regex...] [-t|--target <t>]... [-L|--label <lbl>]... [--no-build] [-- <ctest-args...>]`** (`t`) — Build tests and run `ctest`.
 - **`cmk install [--prefix <dir>] [--component <name>] [--strip] [--no-build]`** — Build and install via `cmake --install`.
 - **[`cmk prepare [source...]`](cxx-modules.md#4-preparing-module-dependencies-for-tools-cmk-prepare)** — Prepare generated Rust headers, Ninja module maps and required BMIs. Omit the source list to cover the selected configuration. Existing unmanaged trees must export `compile_commands.json`.
-- **`cmk modules cmake [-o|--output <file>]`** — Print or write the embedded standalone `CmkModules.cmake` helper (`cmk_module_library` and `cmk_module_executable`).
-- **`cmk modules check [dir...] [-b|-p|-c] [--strict-names] [--module <name>] [--interface-ext <ext>]... [--private-dir <name>] [--platform-dir <name>] [--json]`** — Check C++ module file-set membership, `PUBLIC`/`PRIVATE` visibility, duplicates, and optional path-to-module naming consistency. `--module` sets the root name for `--strict-names`. Exits `0` when clean, `1` on findings, and `2` on usage or operational errors.
+- **`cmk modules cmake [-o|--output <file>]`** — Print or write the embedded standalone `CmkModules.cmake` helper (`cmk_module_library` and `cmk_module_executable`). All discovered files enter `CXX_MODULES`. See [declaring targets and ordinary sources](cxx-modules.md#declaring-targets-and-ordinary-sources).
+- **`cmk modules check [dir...] [-b|-p|-c] [--strict-names] [--module <name>] [--interface-ext <ext>]... [--source-ext <ext>]... [--private-dir <name>] [--platform-dir <name>] [--json]`** — Check C++ module file-set membership, `PUBLIC`/`PRIVATE` visibility, imports of implementation partitions by interfaces, missing interface partition re-exports, duplicates, and optional path-to-module naming consistency. `--module` sets the root name for `--strict-names`. Use `--interface-ext` and `--source-ext` to override the interface and implementation partition suffixes for directory discovery and naming checks. Exits `0` when clean, `1` on findings, and `2` on usage or operational errors.
 - **`cmk build-tu [source-or-target...]`** (`tu`) — Build Ninja object targets resolved from source paths, exact object target names, or unambiguous substrings.
 - **`cmk fmt [path...] [-a|--all | -s|--staged | -u|--unstaged | --commit <rev> | --branch[=<base>]] [-j|--jobs <n>] [-d|--dry-run | --check] [--diff] [--json] [-v|--verbose]`** (`f`) — Run `clang-format` on selected files or directories (directories are walked recursively, skipping hidden directories, CMake/Ninja build trees, and `format.ignore`). Exits `0` when clean/formatted, `1` when check/diff finds unformatted files, and `2` on configuration or tool errors.
 - **`cmk lint [path...] [-b|-p|-c] [-i|--interactive | -a|--all | -s|--staged | -u|--unstaged | --commit <rev> | --branch[=<base>]] [-j|--jobs <n>] [--fix] [-W|--warnings-as-errors] [--json] [-v|--verbose]`** (`l`) — Run `clang-tidy`, deduplicating identical diagnostics across translation units (such as shared headers). With `--fix` and multiple files/jobs, exports fixes in parallel and applies them via `clang-apply-replacements` (falling back to serial `--fix` when unavailable). Exits `0` when clean (or warnings only without `-W`), `1` on lint errors/warnings-as-errors, and `2` on configuration or tool errors.
@@ -498,7 +498,7 @@ index. See [when an upstream release is removed](toolchains.md#when-an-upstream-
 | `CMK_CACHE_DIR` | `$XDG_CACHE_HOME/cmk` or `~/.cache/cmk` | Shared cache root; downloaded dependency source archives live under `downloads/` |
 | `CMK_TOOLS_DIR` | `$CLANGUP_HOME/tools` (`~/.local/share/clangup/tools`) | Shared extracted cache for managed `cmake` and `ninja` binaries |
 | `CMK_CMAKE_DOWNLOAD_BASE` | `https://github.com/Kitware/CMake/releases/download` | Base URL override for upstream Kitware CMake archives and `SHA-256.txt` |
-| `CMK_TOOLS_BASE_URL` | Base of `CLANGUP_INDEX_URL` (`https://dl.clangup.dev`) | Base URL override for `clangup` R2 tool releases (`tools/ninja/<ver>/release.json`) |
+| `CMK_TOOLS_BASE_URL` | Base of `CLANGUP_INDEX_URL` (`https://dl.clangup.dev`) | Base URL override for `clangup` R2 tool releases (`tools/cmake/<ver>/release.json` and `tools/ninja/<ver>/release.json`) |
 | `CMK_DEFAULT_JOBS` | `max(NumCPU - 1, 1)` | Default parallelism when `-j/--jobs` is omitted |
 | `CMK_MAX_DEPTH` | `2` | Directory scan depth when discovering unmanaged CMake build trees |
 | `CC`, `CXX` | Discovered on `PATH` | Fallback compilers when no `clangup` selector applies |

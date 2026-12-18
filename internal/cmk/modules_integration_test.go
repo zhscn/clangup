@@ -104,9 +104,9 @@ func TestIntegrationNewModulesScaffoldLifecycle(t *testing.T) {
 		}
 	}
 
-	write("src/private/secret.cppm", "module hello_mod:secret;\nint secret_offset() { return 40; }\n")
+	write("src/detail/secret.cppm", "module hello_mod:detail.secret;\nint secret_offset() { return 40; }\n")
 	write("src/math.cppm", "export module hello_mod:math;\nexport namespace hello_mod { int answer(); }\n")
-	write("src/math.cc", "module hello_mod;\nimport :secret;\nnamespace hello_mod { int answer() { return secret_offset() + 2; } }\n")
+	write("src/math.cc", "module hello_mod:math.impl;\nimport :math;\nimport :detail.secret;\nnamespace hello_mod { int answer() { return secret_offset() + 2; } }\n")
 	write("src/mod.cppm", "export module hello_mod;\nexport import :greet;\nexport import :math;\n")
 	write("tests/greet_test.cc", "import hello_mod;\nint main() { return hello_mod::answer() == 42 ? 0 : 1; }\n")
 	runCMK("test")
@@ -147,7 +147,7 @@ func TestIntegrationNewModulesScaffoldLifecycle(t *testing.T) {
 	// Removing a partition updates the library's file set on the next build.
 	write("tests/greet_test.cc", strings.ReplaceAll(modulesGreetTestCcTemplate, "{mod}", "hello_mod"))
 	write("src/hello_mod.cppm", "export module hello_mod;\nexport import :greet;\n")
-	for _, path := range []string{"src/math.cppm", "src/math.cc", "src/private/secret.cppm"} {
+	for _, path := range []string{"src/math.cppm", "src/math.cc", "src/detail/secret.cppm"} {
 		if err := os.Remove(filepath.Join(proj, path)); err != nil {
 			t.Fatal(err)
 		}
@@ -184,11 +184,17 @@ include(GNUInstallDirs)
 cmk_module_library(core STATIC
   ROOT targets/core
   ALIAS multi::core
+  INTERFACE_EXTENSIONS cppm .ixx
+  SOURCE_EXTENSIONS cc .cpp cxx
+  EXCLUDE_FILES detail.cc
 )
+target_sources(core PRIVATE targets/core/detail.cc)
 
 cmk_module_executable(app
   ROOT targets/app
+  EXCLUDE_FILES main.cc
 )
+target_sources(app PRIVATE targets/app/main.cc)
 target_link_libraries(app PRIVATE multi::core)
 
 install(TARGETS core
@@ -203,14 +209,15 @@ install(EXPORT coreTargets
 )
 `)
 
-	// Dotted submodules + public internal partition + private impl-only partition
-	// + platform-scoped module (non-matching OS files contain #error).
-	write("targets/core/mod.cppm", "export module core;\nimport :internal_pub;\nexport import core.net;\nexport int core_id() { return pub_helper(); }\n")
-	write("targets/core/internal_pub.cppm", "module core:internal_pub;\nint pub_helper() { return 7; }\n")
+	// Public interfaces can share types via interface partitions. Implementation
+	// partitions use private helpers which must stay out of the installed tree.
+	write("targets/core/mod.cppm", "export module core;\nexport import :internal_pub;\nexport import core.net;\nexport int core_id() { return pub_helper(); }\n")
+	write("targets/core/internal_pub.ixx", "export module core:internal_pub;\nint pub_helper() { return 7; }\n")
 	write("targets/core/net/mod.cppm", "export module core.net;\nexport import core.net.http;\n")
 	write("targets/core/net/http.cppm", "export module core.net.http;\nexport int http_status();\n")
-	write("targets/core/net/http.cc", "module core.net.http;\nimport :codec;\nint http_status() { return codec_ok(); }\n")
-	write("targets/core/private/codec.cppm", "module core.net.http:codec;\nint codec_ok() { return 200; }\n")
+	write("targets/core/net/http.cc", "module core.net.http:impl;\nimport core.net.http;\nimport :codec;\nint http_status() { return codec_ok(); }\n")
+	write("targets/core/net/detail/codec.cppm", "module core.net.http:codec;\nint codec_ok();\n")
+	write("targets/core/net/detail/codec.cpp", "module core.net.http:codec.impl;\nimport :codec;\nint codec_ok() { return 200; }\n")
 	linuxSys := "#error linux file should not compile on this host\nexport module core.sys;\n"
 	macosSys := "#error macos file should not compile on this host\nexport module core.sys;\n"
 	winSys := "#error windows file should not compile on this host\nexport module core.sys;\n"
@@ -232,12 +239,12 @@ install(EXPORT coreTargets
 	write("targets/app/main.cc", "import core;\nimport core.sys;\nimport app.helper;\nimport app.detail;\nint detail();\nint main() { return (detail() == 1 && app_detail() == 1 && core_id() == 7 && http_status() == 200 && sys_code() == 1 && bonus() == 1) ? 0 : 1; }\n")
 
 	for _, target := range []string{"core", "app"} {
-		base := "targets/" + target + "/private/platform/"
+		base := "targets/" + target + "/platform/"
 		write(base+"inactive/bad.cc", "#error inactive implementation\n")
 		write(base+"inactive/bad.cppm", "#error inactive module\n")
-		active := base + runtime.GOOS + "/"
+		active := base + runtime.GOOS + "/detail/"
 		write(active+"helper.cppm", "export module "+target+".detail;\nexport int "+target+"_detail();\n")
-		write(active+"helper.cc", "module "+target+".detail;\nint "+target+"_detail() { return 1; }\n")
+		write(active+"helper.cxx", "module "+target+".detail:impl;\nimport "+target+".detail;\nint "+target+"_detail() { return 1; }\n")
 	}
 	write("targets/core/detail.cc", "import core.detail;\nint detail() { return core_detail(); }\n")
 	// Standalone plain CMake build (zero cmk binary involvement).
@@ -263,15 +270,20 @@ install(EXPORT coreTargets
 		"share/core/modules/mod.cppm",
 		"share/core/modules/net/mod.cppm",
 		"share/core/modules/net/http.cppm",
-		"share/core/modules/internal_pub.cppm",
+		"share/core/modules/internal_pub.ixx",
 	} {
 		if _, err := os.Stat(filepath.Join(installDir, rel)); err != nil {
 			t.Errorf("expected installed module file %s: %v", rel, err)
 		}
 	}
-	// Private impl-only module must NOT be installed.
-	if _, err := os.Stat(filepath.Join(installDir, "share/core/modules/private/codec.cppm")); err == nil {
-		t.Errorf("private module should not have been installed")
+	for _, rel := range []string{
+		"net/http.cc", "net/detail/codec.cppm", "net/detail/codec.cpp",
+		"platform/" + runtime.GOOS + "/detail/helper.cppm",
+		"platform/" + runtime.GOOS + "/detail/helper.cxx",
+	} {
+		if _, err := os.Stat(filepath.Join(installDir, "share/core/modules", rel)); !os.IsNotExist(err) {
+			t.Errorf("expected %s to be absent from the installed modules, got %v", rel, err)
+		}
 	}
 }
 
