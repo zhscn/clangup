@@ -1163,6 +1163,42 @@ cc_toolchain(""",
         self.buck2("test", NET)
         self.buck2("run", APP)
 
+    def test_prepare(self):
+        self.write(
+            "client/BUCK",
+            """
+            load("@rules_cpp//:defs.bzl", "cpp_binary")
+            genrule(name="generated",out="generated.cc",cmd='echo "import core;" > "$OUT" && echo "int main(){return value;}" >> "$OUT"')
+            cpp_binary(name="app",srcs=[":generated","core.cppm","unused.cc"])
+            cpp_binary(name="other",srcs=[":generated","core.cppm"],defines=["OTHER"])
+        """,
+        )
+        self.write(
+            "client/core.cppm", "export module core; export constexpr int value=1;"
+        )
+        self.write("client/unused.cc", "int unused() {return invalid;}")
+        for name, flags in [("app", ()), ("other", RELEASE)]:
+            db = self.read(f"//client:{name}[prepare][generated.cc]", *flags)
+            self.assertEqual(len(db), 1)
+            args = db[0]["arguments"]
+            self.assertEqual("-DOTHER" in args, name == "other")
+            self.assertFalse(
+                any(
+                    a.startswith(
+                        (
+                            "cpp_link",
+                            "cpp_compile root//client:" + name + " generated.cc",
+                        )
+                    )
+                    for a in self.actions()
+                )
+            )
+            subprocess.run(
+                [a for a in args if a != "-c"] + ["-fsyntax-only"],
+                cwd=self.work,
+                check=True,
+            )
+
     def test_unit_outputs(self):
         self.write(
             "client/BUCK",

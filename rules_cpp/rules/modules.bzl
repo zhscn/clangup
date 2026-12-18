@@ -257,6 +257,8 @@ def _graph(actions, spec, scan_info, scans, ordinary, deps, external, outputs):
         plan[path] = decision
         if outputs:
             actions.run(cmd_args("/bin/cp", obj, outputs["object/" + path]), category = "cpp_object_output", identifier = path, local_only = True)
+            prepared = actions.write_json("editor/" + path + ".json", [entry], absolute = True, with_inputs = True)
+            actions.run(cmd_args("/bin/cp", prepared, outputs["prepare/" + path]), category = "cpp_prepare", identifier = path, local_only = True)
             bmi = outputs["bmi/" + path]
             if emit:
                 cmd = cmd_args("/bin/cp", modules[unit.name].pcm, bmi)

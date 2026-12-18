@@ -90,7 +90,7 @@ def _emit(ctx, spec, children, project, groups, bundle, indices):
         "module-sources": [DefaultInfo(default_output = sources, other_outputs = [f for node in graph.values() for f in node["sources"].values()])],
         "compilation-database": [DefaultInfo(default_output = db)],
     }
-    for kind, suffix in [("object", ".o"), ("bmi", ".pcm")]:
+    for kind, suffix in [("object", ".o"), ("bmi", ".pcm"), ("prepare", "/compile_commands.json")]:
         units = {}
         for path in spec.sources:
             file = ctx.actions.declare_output("units/" + path + suffix)
