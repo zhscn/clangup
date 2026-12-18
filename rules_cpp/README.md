@@ -37,6 +37,19 @@ snapshot and `cmk.lock`. Edit `BUCK` for sources and dependencies,
 executable pins. Run `clangup sync` after editing pins. To add CMake
 dependencies later, pin CMake and Ninja and configure a vendor project.
 
+If you already have a [registry manifest](../registry/README.md), install
+`cpp-deps` on PATH and pass the manifest to the starter.
+
+```sh
+python3 new.py ../demo --dependencies /path/to/cpp.yaml
+```
+
+This copies the manifest, includes CMake and Ninja in the tool pins and
+runs `cpp-deps sync` in the new project. Commit both `cpp.yaml` and
+`cpp.lock` alongside the tool lock. The starter ignores generated vendor
+inputs. Add the desired CMake targets to `deps` in BUCK. With `--offline`,
+both the source cache and the installed tools must already be populated.
+
 ## Run the example
 
 Use a recent Buck2 with the bundled prelude, `dynamic_output_new`, and anonymous

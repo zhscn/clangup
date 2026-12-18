@@ -11,7 +11,7 @@ from pin import install, pack
 ROOT = Path(__file__).resolve().parent
 
 
-def create(destination, revision, clangup, offline):
+def create(destination, revision, clangup, offline, dependencies=None):
     if destination.exists() and (
         not destination.is_dir() or any(destination.iterdir())
     ):
@@ -31,13 +31,24 @@ def create(destination, revision, clangup, offline):
             config.split("[rules_cpp]")[0] + "<file:.clangup/tools.buckconfig>\n"
         )
         manifest = (ROOT / "clangup.yaml").read_text()
-        (work / "clangup.yaml").write_text(
-            "".join(
+        if dependencies is None:
+            manifest = "".join(
                 line
                 for line in manifest.splitlines(True)
                 if not line.startswith(("  cmake:", "  ninja:"))
             )
-        )
+        else:
+            shutil.copyfile(dependencies, work / "cpp.yaml")
+            with (work / ".gitignore").open("a") as ignore:
+                ignore.write(
+                    "\n/vendor/BUCK\n/vendor/CMakeLists.txt\n/vendor/registry/\n"
+                )
+            subprocess.run(
+                ["cpp-deps", "sync"] + (["--offline"] if offline else []),
+                cwd=work,
+                check=True,
+            )
+        (work / "clangup.yaml").write_text(manifest)
         (
             work / "BUCK"
         ).write_text("""load("@rules_cpp//:defs.bzl", "cpp_binary", "cpp_module")
@@ -69,5 +80,17 @@ if __name__ == "__main__":
     parser.add_argument("--revision", default="HEAD")
     parser.add_argument("--clangup", default="clangup")
     parser.add_argument("--offline", action="store_true")
+    parser.add_argument(
+        "--dependencies",
+        type=Path,
+        metavar="CPP_YAML",
+        help="Copy a registry manifest, pin CMake and Ninja, and run cpp-deps sync",
+    )
     args = parser.parse_args()
-    create(args.directory.absolute(), args.revision, args.clangup, args.offline)
+    create(
+        args.directory.absolute(),
+        args.revision,
+        args.clangup,
+        args.offline,
+        args.dependencies,
+    )
