@@ -11,7 +11,7 @@ import (
 
 // SchemaURL is the canonical JSON Schema URL emitted in scaffolded cmk.yaml
 // files for yaml-language-server and JetBrains YAML support.
-const SchemaURL = "https://raw.githubusercontent.com/zhscn/clangup/main/internal/cmk/schema/cmk.schema.json"
+const SchemaURL = "https://dl.clangup.dev/schemas/cmk.schema.json"
 
 const schemaModeline = "# yaml-language-server: $schema=" + SchemaURL
 

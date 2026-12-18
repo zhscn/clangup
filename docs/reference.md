@@ -19,7 +19,7 @@ For task-oriented guides, see:
 `cmk init` and `cmk new` emit a `yaml-language-server` modeline on line 1:
 
 ```yaml
-# yaml-language-server: $schema=https://raw.githubusercontent.com/zhscn/clangup/main/internal/cmk/schema/cmk.schema.json
+# yaml-language-server: $schema=https://dl.clangup.dev/schemas/cmk.schema.json
 ```
 
 `cmk schema [-o <file>]` prints or writes the embedded Draft-07 JSON Schema for offline setups.
@@ -27,7 +27,7 @@ For task-oriented guides, see:
 ### Complete annotated example
 
 ```yaml
-# yaml-language-server: $schema=https://raw.githubusercontent.com/zhscn/clangup/main/internal/cmk/schema/cmk.schema.json
+# yaml-language-server: $schema=https://dl.clangup.dev/schemas/cmk.schema.json
 version: 1
 
 toolchain:
