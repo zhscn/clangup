@@ -719,3 +719,25 @@ Peak daemon memory for the cold plan and build was 224–237 MiB with shared
 reports and 220–236 MiB with eager assembly. These observations show the
 effect of graph shape. They do not establish a general speed or memory win.
 Use larger sizes and repeated samples on the target host for capacity estimates.
+
+## Pin the rule cell
+
+Run these commands from the rules_cpp checkout, substituting a reviewed Git
+revision. Share the archive and its trusted digest separately. The format 1
+tar contains only the cell and its helpers. Its version is the source commit.
+
+```sh
+digest=$(python3 pin.py pack HEAD /tmp/rules.tar)
+python3 pin.py vendor /tmp/rules.tar "$digest" /path/to/project/vendor/cpp-v1
+```
+
+Commit the installed snapshot including `rules_cpp.lock`. Set the
+`rules_cpp` cell in `.buckconfig` to `vendor/cpp-v1`. Consumers continue
+to load `@rules_cpp//:defs.bzl`. Keep `PACKAGE`, platforms and toolchain
+policy in the project. The example targets Buck2 2026-12-15 and LLVM Clang
+23.1.8. A project may supply its own LLVM prefix to `cc_toolchain`.
+CMake and Ninja are only needed for CMake dependencies.
+
+For an upgrade, install the new revision in a sibling directory and switch the
+cell path. Run the project's builds and tests. Switch the path back to roll
+back. Executable pins in `clangup.yaml` remain independent.

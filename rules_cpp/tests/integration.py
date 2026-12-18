@@ -1267,6 +1267,39 @@ cc_toolchain(""",
         )
         self.assert_program(target, 7)
 
+    def test_rule_pin(self):
+        import sys
+
+        script = ROOT / "pin.py"
+        archive = self.work / "cell.tar"
+        original = (self.work / ".buckconfig").read_text()
+        self.write(
+            "app/BUCK",
+            'load("@rules_cpp//:defs.bzl","cpp_binary")\ncpp_binary(name="app")',
+        )
+        self.write("app/main.cc", "int main(){return 42;}")
+        for idx, revision in enumerate(["HEAD", "HEAD~1"]):
+            digest = subprocess.check_output(
+                [sys.executable, script, "pack", revision, archive], text=True
+            ).strip()
+            subprocess.run(
+                [
+                    sys.executable,
+                    script,
+                    "vendor",
+                    archive,
+                    digest,
+                    self.work / f"cell{idx}",
+                ],
+                check=True,
+            )
+            self.write(
+                ".buckconfig", original.replace("external/rules_cpp", f"cell{idx}")
+            )
+            self.assert_program("//app:app", 42)
+        self.write(".buckconfig", original.replace("external/rules_cpp", "cell0"))
+        self.assert_program("//app:app", 42)
+
     def test_prepare(self):
         self.write(
             "client/BUCK",
