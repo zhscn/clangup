@@ -587,6 +587,16 @@ buck2 build '//example/app:app[compilation-database]' --show-output
 buck2 run '//example/net:net[test]'
 ```
 
+### Select generated units
+
+Give a multi-output `genrule` named outputs such as
+`outs = {"part": ["api/part.cppm"], "main": ["run/main.cc"]}`. Pass
+`srcs = ["core.cc", ":generate[part]", ":generate[main]"]` to the consuming
+rule. Select individual files rather than the generator's output directory.
+The projected paths `api/part.cppm` and `run/main.cc` are the unit identifiers
+in the plan and subtargets. Use distinct subdirectories to avoid collisions
+between outputs of different generators. Duplicate short paths fail analysis.
+
 ### Prepare one file for an editor
 
 ```sh
