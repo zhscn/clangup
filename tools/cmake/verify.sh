@@ -29,7 +29,7 @@ printf 'module net:bar.impl;\nimport :bar;\nint bar(){return 2;}\n' >src/bar.cc
 printf 'import net;\nint main(){return foo()+bar()!=42;}\n' >main.cc
 export CXX=${CXX:-clang++}
 configure() { "$cmake_bin" -G "${2:-Ninja}" -S . -B "$1"; }
-if command -v g++ >/dev/null && [ "$(g++ -dumpversion | cut -d. -f1)" -ge 14 ]; then
+if [[ $(uname) == Linux ]] && command -v g++ >/dev/null && [ "$(g++ -dumpversion | cut -d. -f1)" -ge 14 ]; then
   CXX=g++ configure gcc
   ninja -C gcc
   gcc/app
