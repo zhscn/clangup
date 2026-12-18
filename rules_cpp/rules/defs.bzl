@@ -2,6 +2,7 @@
 
 load(":cmake.bzl", "CMakeProject", "resolve_cmake", _cmake = "cmake", _cmake_project = "cmake_project")
 load(":features.bzl", _cc_args = "cc_args", _cc_feature = "cc_feature")
+load(":package.bzl", "package_abi")
 load(":modules.bzl", "compile_units")
 load(":toolchain.bzl", "ClangInfo", "clang_dep", _cc_toolchain = "cc_toolchain")
 
@@ -100,6 +101,9 @@ def _emit(ctx, spec, children, project, groups, bundle, indices):
     if bundle:
         sub["cmake"] = [DefaultInfo(default_output = bundle.manifest)]
     if not spec.binary and not spec.shared_lib:
+        install = ctx.actions.declare_output("install", dir = True)
+        outputs["install"] = install.as_output()
+        sub["install"] = [DefaultInfo(default_output = install)]
         archive = ctx.actions.declare_output("lib" + ctx.label.name + ".a")
         outputs["archive"] = archive.as_output()
         sub["archive"] = [DefaultInfo(default_output = archive)]
@@ -202,7 +206,9 @@ def _impl(ctx):
     if names:
         groups = [names] + [group for group in groups if group != names]
     sources = {s.short_path: s for s in ctx.attrs.srcs}
-    if ctx.attrs.static_lib and (sources or ctx.attrs.binary):
+    if ctx.attrs.package_abi and ctx.attrs.package_abi != package_abi(tc):
+        fail("{}: incompatible module package. Match producer standard, runtime and configuration".format(ctx.label))
+    if ctx.attrs.static_lib and ((sources and not ctx.attrs.package_abi) or ctx.attrs.binary):
         fail("A prebuilt archive requires a source-free library")
     if not sources and (ctx.attrs.binary or owner):
         fail("{}: expected non-empty srcs".format(ctx.label))
@@ -237,6 +243,18 @@ def _impl(ctx):
         headers = dedupe(headers),
         public_headers = dedupe(public_headers),
         prebuilt = ctx.attrs.static_lib,
+        package = struct(
+            headers = ctx.attrs.headers + ctx.attrs.exported_headers,
+            exported_headers = ctx.attrs.exported_headers,
+            dirs = ctx.attrs.include_dirs + ctx.attrs.exported_include_dirs,
+            private_count = len(ctx.attrs.include_dirs),
+            deps = [c[_Library].spec.label for c in children],
+            defines = ctx.attrs.defines,
+            public = ctx.attrs.exported_defines,
+            flags = ctx.attrs.compiler_flags,
+            public_flags = ctx.attrs.exported_preprocessor_flags,
+            inputs = ctx.attrs.inputs,
+        ),
         include_dirs = dedupe(includes),
         link_flags = ctx.attrs.link_flags,
     )
@@ -259,6 +277,7 @@ _target = rule(
     attrs = {
         "srcs": attrs.list(attrs.source()),
         "shared_lib": attrs.option(attrs.source(), default = None),
+        "package_abi": attrs.string(default = ""),
         "static_lib": attrs.option(attrs.source(), default = None),
         "exported_headers": attrs.list(attrs.source(), default = []),
         "headers": attrs.list(attrs.source()),

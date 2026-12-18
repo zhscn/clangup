@@ -1150,6 +1150,44 @@ cc_toolchain(""",
             ["leaf.cppm"], ["leaf.cppm", "mid.cppm", "both.cc", "main.cc"]
         )
 
+    def test_install(self):
+        self.write(
+            "lib/BUCK",
+            """
+            load("@rules_cpp//:defs.bzl","cpp_module")
+            cpp_module(name="base",srcs=["base.cppm"])
+            cpp_module(name="math",srcs=["api.cc","part.cppm","impl.cc"], deps=[":base"])
+        """,
+        )
+        self.write("lib/base.cppm", "export module base;\nexport constexpr int k=1;")
+        self.write(
+            "lib/api.cc",
+            "export module math;\nexport import :part;\nexport int value();",
+        )
+        self.write(
+            "lib/part.cppm",
+            "export module math:part;\nimport base;\nexport constexpr int delta=k;",
+        )
+        self.write("lib/impl.cc", "module math;\nint value(){return 41;}")
+        package = self.output("//lib:math[install]")
+        consumer = Project()
+        consumer.setUp()
+        self.addCleanup(consumer.doCleanups)
+        shutil.copytree(package, consumer.work / "moved")
+        self.buck2("clean")
+        shutil.rmtree(self.work / "lib")
+        consumer.write(
+            "app/BUCK",
+            'load("@rules_cpp//:defs.bzl","cpp_binary")\ncpp_binary(name="app",deps=["//moved:library"])',
+        )
+        consumer.write("app/main.cc", "import math;\nint main(){return value()+delta;}")
+        consumer.assert_program("//app:app", 42)
+        consumer.buck2(
+            "build", "//app:app", *RELEASE, error="incompatible module package"
+        )
+        consumer.write("app/main.cc", "import base;\nint main(){}")
+        consumer.buck2("build", "//app:app", error="but not visible")
+
     def test_shared(self):
         self.write(
             "lib/BUCK",

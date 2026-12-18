@@ -1,6 +1,7 @@
 """Translate P1689 results into per-translation-unit Clang actions."""
 
 load("@prelude//utils:graph_utils.bzl", "post_order_traversal")
+load(":package.bzl", "install", "package_entry")
 load(":cmake.bzl", "CMakeModules", "compile_args", "link_args")
 
 _Usage = provider(fields = ["flags", "link", "inputs", "tag", "modules"])
@@ -8,7 +9,7 @@ _Reports = transitive_set(json_projections = {
     "commands": lambda item: item.commands,
     "plans": lambda item: item.plans,
 })
-_Index = provider(fields = ["runtime", "reports", "primaries", "objects", "owners", "link_flags"])
+_Index = provider(fields = ["packages", "runtime", "reports", "primaries", "objects", "owners", "link_flags"])
 
 def _clang_action(actions, spec, usage, path, category, cmd, filter_bmis = False):
     # Macros can change imports, and a value change can leave P1689 identical.
@@ -213,6 +214,7 @@ def _graph(actions, spec, scan_info, scans, ordinary, deps, external, outputs):
     owners = {}
     link = []
     link_flags = {spec.label: spec.link_flags}
+    packages = {}
     runtime = {}
     children = []
     commands = {}
@@ -237,6 +239,7 @@ def _graph(actions, spec, scan_info, scans, ordinary, deps, external, outputs):
             if soname in runtime and runtime[soname] != lib:
                 fail("Conflicting shared libraries named " + soname)
             runtime[soname] = lib
+        packages.update(index.packages)
         link.extend(index.objects)
         link_flags.update(index.link_flags)
         children.append(index.reports)
@@ -290,6 +293,10 @@ def _graph(actions, spec, scan_info, scans, ordinary, deps, external, outputs):
             )
         if outputs:
             actions.run(cmd_args("/bin/cp", archive, outputs["archive"]), category = "cpp_archive_output", local_only = True)
+    if not spec.binary:
+        packages[spec.label] = package_entry(spec, None if spec.shared_lib else archive, units, exposed)
+        if "install" in outputs:
+            install(actions, spec, packages, outputs["install"])
     if "runtime" in outputs:
         actions.copied_dir(outputs["runtime"], runtime)
     selected = all_objs
@@ -347,6 +354,7 @@ def _graph(actions, spec, scan_info, scans, ordinary, deps, external, outputs):
         primaries = published,
         owners = owners,
         objects = selected,
+        packages = packages,
         runtime = runtime,
         link_flags = link_flags,
     )]
