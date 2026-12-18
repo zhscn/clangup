@@ -1,0 +1,2 @@
+#pragma once
+#define API_STANDARD @CMAKE_CXX_STANDARD@

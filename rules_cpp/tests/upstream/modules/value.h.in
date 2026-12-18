@@ -1,0 +1,1 @@
+#define VALUE @CMAKE_CXX_STANDARD@

@@ -21,4 +21,7 @@ target_platform_detector_spec = target:root//...->prelude//platforms:default \
   target:rules_cpp//...->prelude//platforms:default \
   target:toolchains//...->prelude//platforms:default
 
+[rules_cpp]
+cmake_project = root//example/vendor:deps
+
 <file:.clangup/tools.buckconfig>

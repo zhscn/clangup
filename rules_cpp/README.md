@@ -2,16 +2,16 @@
 
 `rules_cpp` is an experimental Buck2 cell for local Linux builds with Clang.
 The project selects the compiler and build settings. Buck2 runs Clang's
-dependency scanner and compiles each translation unit. It builds binary module
-interfaces for implementation partitions on demand and tracks header
-dependencies separately for each source.
+dependency scanner and compiles each translation unit. External libraries can
+keep their CMake projects. Reference a CMake target in `deps` to use its
+headers, libraries and public C++ modules.
 
 ```python
 load("@rules_cpp//:defs.bzl", "cpp_module")
 
 cpp_module(
     name = "net",
-    link_flags = ["-lz"],
+    deps = ["ZLIB::ZLIB"],
     inline_tests = True,
     visibility = ["PUBLIC"],
 )
@@ -19,12 +19,13 @@ cpp_module(
 
 ## Run the example
 
-Use a recent Buck2 with the bundled prelude and `dynamic_output_new`. The
-rules use Python 3.9+ at `/usr/bin/python3`. The example links the system
-zlib development package with `-lz`.
+Use a recent Buck2 with the bundled prelude, `dynamic_output_new`, and anonymous
+targets. The example also uses CMake 4.5+, Ninja, Python 3.9+ at
+`/usr/bin/python3`, and the system zlib development package. The rules work
+independently of `cmk`.
 
-The [project manifest](clangup.yaml) selects the compiler and Buck2.
-`clangup sync` resolves their host pins from [cmk.lock](cmk.lock)
+The [project manifest](clangup.yaml) selects the compiler, Buck2, CMake
+and Ninja. `clangup sync` resolves their host pins from [cmk.lock](cmk.lock)
 and writes absolute paths to `.clangup/tools.buckconfig`. The root
 [.buckconfig](.buckconfig) includes this file before Buck2 analyzes targets.
 Run sync again after changing the manifest or moving the installation.
@@ -54,7 +55,8 @@ in two steps using the private update function.
    consuming workspace.
 2. For a new workspace, copy the complete [.buckconfig](.buckconfig), including
    the aliases used by the bundled prelude. Set `rules_cpp = external/rules_cpp`
-   under `[cells]`.
+   under `[cells]` and adjust `cmake_project` under `[rules_cpp]` to the label
+   of your dependency project. You can omit that setting for a native-only build.
 3. Define `toolchains//:clang`. To use this project's presets, copy
    [toolchains/](toolchains/), [platforms/BUCK](platforms/BUCK) and
    the root [PACKAGE](PACKAGE). If your project already has a configuration
@@ -139,7 +141,7 @@ It needs its own dependency to import a module from `storage`.
   always stay inside their module.
 * `deps` makes a library's public modules and include paths available to the
   current target. `exported_deps` on `cpp_module` and `cpp_library` also
-  forwards them through subsequent export edges. List a native dependency
+  forwards them through subsequent export edges. List each dependency
   once, in the appropriate attribute. Both kinds contribute to the final link.
   If a consumer relied on an indirect include path, move that dependency
   from `deps` to `exported_deps` on each intermediate library that publishes it.
@@ -229,9 +231,9 @@ Buck2 may need to rebuild to recover its dependency records.
 
 The example pins clangup's `default` channel. The [Buck2 toolchain](toolchains/BUCK)
 chooses the C++ runtime explicitly so the scanner, standard library modules,
-application and tests agree on the ABI. You can build
+application, tests and CMake dependencies agree on the ABI. You can build
 against either standard library with the same compiler installation. For
-standalone projects that rely on compiler defaults, clangup's
+standalone CMake projects that rely on compiler defaults, clangup's
 [`libcxx` channel](../docs/toolchains.md#choosing-a-channel) provides the
 LLVM settings in the driver.
 
@@ -274,15 +276,15 @@ using only standard headers can use libstdc++ without them.
 ### Compilation modes and presets
 
 Use `-m dbg`, `-m opt` or `-m fastbuild` to select a compilation mode.
-The mode controls optimization, debug information and `NDEBUG`. The `debug` and
-`release` presets also set hardening, LTO and inline tests.
-For example, `-m opt` alone keeps the default inline tests.
+The mode controls optimization, debug information, `NDEBUG` and the CMake
+build type. The `debug` and `release` presets also set hardening, LTO and
+inline tests. For example, `-m opt` alone keeps the default inline tests.
 
-| Mode | C++ flags |
-| --- | --- |
-| `dbg` (default) | `-g` |
-| `opt` | `-g0 -O2 -DNDEBUG` |
-| `fastbuild` | Compiler defaults |
+| Mode | C and C++ flags | CMake build type |
+| --- | --- | --- |
+| `dbg` (default) | `-g` | Debug |
+| `opt` | `-g0 -O2 -DNDEBUG` | Release |
+| `fastbuild` | Compiler defaults | Empty |
 
 | Preset | Mode | libc++ checks | LTO | Inline tests |
 | --- | --- | --- | --- | --- |
@@ -345,20 +347,27 @@ action groups for the local Clang build.
 
 | Group | Receives the arguments |
 | --- | --- |
+| `c_compile_actions` | C sources in CMake dependencies |
 | `cpp_compile_actions` | Ordinary C++ compilations, including the test runner and object-only partitions |
-| `compile_actions` | Same as `cpp_compile_actions` for C++ sources |
+| `compile_actions` | Both of the above |
 | `cpp20_module_actions` | P1689 scans of all sources and compilations that emit a BMI, including `std` and `std.compat` |
 | `source_compile_actions` | All the above, including scans |
-| `link_actions` | Executable and test links |
+| `link_actions` | Executable and test links, plus links in the CMake project |
 
 A preprocessor definition can change which modules a file imports. Keep it
 consistent across scanning and compilation by choosing `source_compile_actions`,
-which includes both C++ groups. Clang emits the object and BMI together.
+or both C++ groups for C++-only flags. Clang emits the object and BMI together.
 
 `cc_toolchain` defaults to C++23 and accepts `standard = "26"`. Use
-`compile_flags`, `cxx_flags` and `link_flags` for extra flags.
+`compile_flags`, `c_flags`, `cxx_flags` and `link_flags` for extra flags.
 A target's own `compiler_flags` affect only its scans and compilations.
 Its `link_flags` follow its objects into the final link.
+
+CMake uses language flags for both compilation and driver links. The bridge
+passes C and C++ flags separately and adds link-only options to the executable,
+shared library and module linker flags. This keeps `-stdlib` off C links.
+The toolchain's `cmake_build_type` defaults to an empty string. Prebuilt
+archives retain their original instrumentation and ABI.
 
 ### Inline tests
 
@@ -382,17 +391,159 @@ collection to discard unused cases. Disabling tests leaves `CPP_TEST`
 undefined and omits the runner. A test can use private functions without
 adding an import that would force an otherwise unused partition to produce a BMI.
 
+## External CMake libraries
+
+Create one [cmake_project](example/vendor/BUCK) for the dependency tree. The
+default label is `root//vendor:deps`. The example overrides it in `.buckconfig`.
+By default the rule collects files in its Buck package, including `.gitkeep`
+files that preserve empty include directories. To restrict `srcs`, include
+the root `CMakeLists.txt` and all files needed to configure and build the
+selected dependencies.
+
+```python
+load("@rules_cpp//:defs.bzl", "cmake_project")
+
+cmake_project(
+    name = "deps",
+    offline = True,
+    visibility = ["PUBLIC"],
+)
+```
+
+Use [CMakeLists.txt](example/vendor/CMakeLists.txt) to select package versions,
+options, and sources through `find_package`, `add_subdirectory`, or
+`FetchContent`. Requested targets must be visible from the root directory by the
+end of configuration. A name like `"fmt::fmt"` resolves through the configured
+project. Load `cmake` from `defs.bzl` for unqualified names such as
+`cmake("zlibstatic")` or an explicit project such as
+`cmake("fmt::fmt", project = "//vendor:deps")`. Buck queries show the project
+dependency. CMake checks the target names at configuration time.
+
+Buck2 evaluates `select` before collecting names reachable from the requested
+build target. A build with no CMake names skips CMake entirely. Otherwise the
+root receives the selected names in `RULES_CPP_TARGETS`. Use this list to
+avoid configuring or fetching unrelated dependencies.
+
+```cmake
+cmake_minimum_required(VERSION 4.5)
+project(dependencies LANGUAGES CXX)
+if("ZLIB::ZLIB" IN_LIST RULES_CPP_TARGETS)
+  find_package(ZLIB REQUIRED)
+endif()
+```
+
+`offline = True` sets `FETCHCONTENT_FULLY_DISCONNECTED`. Use it for system
+packages or already available sources. For network fetches, pin the upstream
+revision and leave `offline` at its default of `False`. Each new CMake action
+uses a private build tree.
+
+### Import modules from a CMake project
+
+Use the CMake target in `BUCK` and the C++ module name in the source. A target
+can publish several modules, and their names can differ from the target name.
+The bridge discovers the names from the configured sources.
+
+```python
+load("@rules_cpp//:defs.bzl", "cpp_binary")
+
+cpp_binary(
+    name = "report",
+    deps = ["Boost::pfr", "fmt::fmt-module"],
+)
+```
+
+```cpp
+import boost.pfr;
+import fmt;
+
+struct Point { int x, y; };
+
+int main() {
+  fmt::print("{}\n", boost::pfr::get<1>(Point{1, 42}));
+}
+```
+
+The [example dependency project](example/vendor/CMakeLists.txt) expects a
+CMake-ready Boost 1.91 source tree under `example/vendor/boost` and fmt 12.2.1
+under `example/vendor/fmt` when these targets are requested. It enables
+`BOOST_USE_MODULES` and `FMT_MODULE`. The private `FMT_IMPORT_STD` definition
+lets fmt use libc++'s `std` module. For a header or archive dependency, use
+the same `deps` attribute with targets such as `Boost::asio_core` and
+`Boost::filesystem`. The example translates Asio's target names to the
+`asio` component for `BOOST_INCLUDE_LIBRARIES`. Boost resolves the remaining
+dependencies.
+
+For your own project, put the interface sources and interface partitions in a
+`PUBLIC` file set of type `CXX_MODULES`. Configure the package in the vendor
+project using the options it requires. A package found by `find_package`
+can also provide modules when it exports their sources and the matching
+static library inside the declared tree. A prebuilt PCM alone is insufficient.
+
+Use `exported_deps = ["fmt::fmt-module"]` on a Buck2 library when its consumers
+also need to write `import fmt;`. A private dependency still supplies the
+transitive BMIs required to load the library's own interface. Forwarding a
+CMake dependency also forwards its public includes, definitions and options.
+
+### How the bridge works
+
+A library can publish a macro needed by one module while the final executable
+only needs the library at link time. Applying every macro to the executable
+would change what its source imports. The [CMake probes](rules/cmake/probe.cmake)
+therefore model each distinct ordered list of direct dependencies separately.
+A baseline executable identifies options already supplied by the toolchain.
+When there are several lists, a combined link probe uses `LINK_ONLY` for the
+complete link. CMake builds the selected link probe and its dependencies.
+
+The [bridge](rules/cmake/bridge.py) reads the CMake File API codemodel and
+stages exported include directories and archives separately. Buck2 applies
+the resulting usage requirements before scanning. The link preserves CMake's
+library order and repetitions. An archive-only change can relink the program
+without recompiling the module that uses it.
+
+CMake's compile dependency edges determine which targets publish modules to
+each consumer. The bridge follows interface dependencies through aliases and
+interface libraries, excluding link-only edges. Clang scans the public module
+sources using each provider's own definitions, options and include paths. The
+bridge stages each source and the files read by the scanner, including
+generated headers and relative includes.
+
+CMake builds the objects in the archive. Its BMIs can refer to temporary
+paths and a separate instance of the standard library modules. Buck2 therefore
+precompiles the staged interfaces against its own `std` and `std.compat` BMIs,
+sharing one BMI per module within the configured dependency project. This
+repeats interface processing but keeps a single copy of the object code.
+Partitions and private dependencies needed by an interface travel with its
+BMI. Only public primary names enter the consumer's import scope.
+
+A single final link accepts one CMake project. A configured project and
+ordered request lists identify a shared Buck2 anonymous target. A module
+reached along several paths in the same build uses the same objects. Building
+the module alone can request a smaller dependency set than building the
+application. Different sets can require separate CMake builds and module
+compilations, including when running the module's tests.
+
+Keep global includes and definitions off the dependency root. Exported
+include trees, module sources and their project headers must be self-contained
+inside the project source or build directory. Use the same language standard,
+runtime and ABI settings throughout the build. The bridge accepts local static
+archives and common system libraries. It rejects unsupported compiler and
+linker fragments, local shared libraries that need deployment, and ordinary
+`INTERFACE_SOURCES` requiring extra consumer compilation.
+
 ## Inspect and verify a build
 
 ```sh
 buck2 build '//example/net:net[plan]' --show-output
+buck2 build '//example/app:app[cmake]' --show-output
 buck2 build '//example/app:app[compilation-database]' --show-output
 buck2 run '//example/net:net[test]'
 ```
 
-The plan records each local source's imports and BMI decision. The
-compilation database includes reachable project sources and materializes the
-BMI files that their commands reference. Point clangd at its output directory.
+The plan records each local source's imports and BMI decision. The CMake
+manifest lists request groups, compile usage, visible module names, provider
+settings, imports and ordered link inputs. The compilation database includes
+project sources and staged CMake interfaces and materializes the BMI files
+that their commands reference. Point clangd at its output directory.
 
 For an optional source-level check, build the target's source manifest.
 This resolves `srcs`, `select` and generated files without compiling the
