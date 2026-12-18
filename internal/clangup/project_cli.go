@@ -140,9 +140,6 @@ func (env *ProjectEnvironment) writeLocal() error {
 	var config strings.Builder
 	config.WriteString("[clangup]\n")
 	paths := env.paths()
-	if env.Toolchain != nil && env.Toolchain.Install != nil && env.Toolchain.Install.BuildInputs != nil {
-		fmt.Fprintf(&config, "identity = %s\n", env.Toolchain.Install.BuildInputs.identity())
-	}
 	for _, key := range slices.Sorted(maps.Keys(paths)) {
 		if strings.ContainsAny(paths[key], "\r\n") {
 			return fmt.Errorf("invalid path for %s", key)

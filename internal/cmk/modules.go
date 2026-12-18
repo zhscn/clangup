@@ -33,7 +33,6 @@ type moduleCheckReport struct {
 
 type moduleCheckOptions struct {
 	treeOptions
-	Buck          bool
 	Advisory      bool
 	StrictNames   bool
 	ModuleName    string
@@ -138,10 +137,6 @@ func checkModulePathName(moduleName, baseDir, absFile string, opts moduleCheckOp
 	}
 	rootName := sanitizeModuleIdentifier(moduleName)
 	implementation := opts.implementationExt(strings.ToLower(ext))
-	if opts.Buck {
-		rootName = moduleName
-		implementation = u.Kind == cxxmodules.InternalPartition
-	}
 	expected := expectedModuleNames(rootName, parts, implementation)
 	got := u.FullName()
 	if slices.Contains(expected, got) {
@@ -569,7 +564,7 @@ func newModulesCMakeCommand() *cobra.Command {
 func newModulesCheckCommand() *cobra.Command {
 	var options moduleCheckOptions
 	command := &cobra.Command{
-		Use:   "check [dir... | --buck manifest...]",
+		Use:   "check [dir...]",
 		Short: "Check C++ module file sets, visibility, partition imports and exports, and naming",
 		Args:  cobra.ArbitraryArgs,
 		RunE: func(command *cobra.Command, args []string) error {
@@ -580,7 +575,6 @@ func newModulesCheckCommand() *cobra.Command {
 	addTreeFlags(flags, &options.treeOptions)
 	registerTreeFlagCompletions(command, &options.treeOptions)
 	flags.BoolVar(&options.Advisory, "advisory", false, "Review unused module edges and public visibility in configured graphs")
-	flags.BoolVar(&options.Buck, "buck", false, "Read rules_cpp [module-sources] manifests instead of module directories")
 	flags.BoolVar(&options.StrictNames, "strict-names", false, "Also verify module names match directory paths")
 	flags.StringVar(&options.ModuleName, "module", "", "Root module name for --strict-names")
 	flags.StringArrayVar(&options.InterfaceExts, "interface-ext", nil, "Module interface extension (repeatable, default .cppm)")
@@ -592,12 +586,6 @@ func newModulesCheckCommand() *cobra.Command {
 }
 
 func cmdModulesCheck(dirs []string, options moduleCheckOptions, stdout, stderr io.Writer) error {
-	if options.Buck && (options.BuildDir != "" || options.Preset != "" || options.Config != "") {
-		return exitErr(2, fmt.Errorf("--buck cannot be combined with CMake build-tree flags (-b/-p/-c)"))
-	}
-	if options.Buck && len(dirs) == 0 {
-		return exitErr(2, fmt.Errorf("--buck requires a rules_cpp [module-sources] manifest"))
-	}
 	if len(dirs) > 0 && (options.BuildDir != "" || options.Preset != "" || options.Config != "") {
 		return exitErr(2, fmt.Errorf("pass directory path(s) or build-tree flags (-b/-p/-c), not both"))
 	}
@@ -612,13 +600,8 @@ func cmdModulesCheck(dirs []string, options moduleCheckOptions, stdout, stderr i
 			StrictNames: options.StrictNames,
 			Findings:    []cxxmodules.Finding{},
 		}
-		read := checkModuleDirectory
-		if options.Buck {
-			combined.Mode = "buck"
-			read = checkBuckModules
-		}
 		for _, d := range dirs {
-			r, rerr := read(d, cwd, options)
+			r, rerr := checkModuleDirectory(d, cwd, options)
 			if rerr != nil {
 				return exitErr(2, rerr)
 			}

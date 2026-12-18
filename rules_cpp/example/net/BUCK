@@ -1,8 +1,0 @@
-load("@rules_cpp//:defs.bzl", "cpp_module")
-
-cpp_module(
-    name = "net",
-    deps = ["ZLIB::ZLIB"],
-    inline_tests = True,
-    visibility = ["PUBLIC"],
-)

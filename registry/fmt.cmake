@@ -1,7 +1,0 @@
-if("fmt::fmt-module" IN_LIST requested)
-  set(FMT_MODULE ON CACHE BOOL "")
-endif()
-add_subdirectory("${source}" "${binary}" EXCLUDE_FROM_ALL)
-if(TARGET fmt-module)
-  target_compile_definitions(fmt-module PRIVATE FMT_IMPORT_STD=1)
-endif()

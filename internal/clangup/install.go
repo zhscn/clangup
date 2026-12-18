@@ -31,7 +31,6 @@ func (r *ResolveResult) CXXStdlib() string {
 }
 
 type InstallResult struct {
-	BuildInputs        *BuildInputs      `json:"build_inputs,omitempty"`
 	Schema             string            `json:"schema"`
 	Channel            string            `json:"channel"`
 	Version            string            `json:"version"`
@@ -190,10 +189,6 @@ func installationResult(record *toolchain.InstallRecord) *InstallResult {
 	}
 	if path := filepath.Join(record.Prefix, "toolchain.cmake"); fileExists(path) {
 		result.ToolchainFile = path
-	}
-	if cc != "bin/gcc" {
-		inputs := buildInputs(record.Prefix, record.Target, record.Version, record.ArtifactSHA256)
-		result.BuildInputs = &inputs
 	}
 	if record.Driver.CXXStdlib.Name == "libc++" {
 		if path := filepath.Join(record.Prefix, "lib", "libc++.modules.json"); fileExists(path) {

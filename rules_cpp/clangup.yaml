@@ -1,7 +1,0 @@
-version: 1
-toolchain:
-  default: default@23.1.8-1
-tools:
-  buck2: "2026-12-15"
-  cmake: "4.5.1"
-  ninja: "1.13.2"

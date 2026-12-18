@@ -1,2 +1,0 @@
-export_file(name = "depfile.py", visibility = ["PUBLIC"])
-export_file(name = "stdlib.py", visibility = ["PUBLIC"])

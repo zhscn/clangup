@@ -338,3 +338,33 @@ func TestModulePlatformOverlap(t *testing.T) {
 		})
 	}
 }
+
+func TestConfiguredCMakeVisibility(t *testing.T) {
+	root := t.TempDir()
+	build := filepath.Join(root, "build")
+	reply := filepath.Join(build, ".cmake/api/v1/reply")
+	if err := os.MkdirAll(reply, 0755); err != nil {
+		t.Fatal(err)
+	}
+	write := func(path, data string) {
+		t.Helper()
+		if err := os.WriteFile(path, []byte(data), 0644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	main := filepath.Join(root, "main.cc")
+	api := filepath.Join(root, "core.cppm")
+	write(main, "import core;")
+	write(api, "export module core;")
+	write(filepath.Join(reply, "index-1.json"), `{"reply":{"codemodel-v2":{"jsonFile":"model.json"}}}`)
+	write(filepath.Join(reply, "model.json"), `{"paths":{"source":`+jsonString(root)+`,"build":`+jsonString(build)+`},"configurations":[{"name":"Debug","targets":[{"name":"core","jsonFile":"core.json"},{"name":"app","jsonFile":"app.json"}]}]}`)
+	write(filepath.Join(reply, "core.json"), `{"id":"core","name":"core","type":"STATIC_LIBRARY","fileSets":[{"type":"CXX_MODULES","visibility":"PRIVATE"}],"sources":[{"path":"core.cppm","fileSetIndex":0}]}`)
+	write(filepath.Join(reply, "app.json"), `{"id":"app","name":"app","compileDependencies":[{"id":"core"}],"compileGroups":[{"language":"CXX"}],"sources":[{"path":"main.cc","compileGroupIndex":0}]}`)
+	cm, err := checkBuildTreeModules(build, "Debug", moduleCheckOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(cm.Findings) != 1 || cm.Findings[0].Code != "hidden-provider" || cm.Findings[0].Line != 1 || cm.Findings[0].File != "main.cc" {
+		t.Fatalf("%+v", cm)
+	}
+}

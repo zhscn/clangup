@@ -75,7 +75,6 @@ Documentation is split into **core tools** (for every C/C++ project), **speciali
 ### Specialized features
 
 - **[C++20 and C++23 modules](docs/cxx-modules.md)** — `import std;` with CMake 4.5+, per-target source discovery with `CmkModules.cmake` (`cmk new --modules`), static layout checks (`cmk modules check`), `cmk prepare` for `clangd`/`clice`, and exporting modular libraries.
-- **[C++ modules with Buck2](rules_cpp/README.md)** — Experimental Linux rules for Clang modules, inline tests, and direct references to external CMake targets in `deps`.
 - **[External dependency store & recipes](docs/dependencies.md)** — When to use `FetchContent` vs. `cmk` recipes, content-addressed caching, patches, `cmk dev` local overlays, `.cmk-exports`, `pkg-config`, and prerequisite ordering (`needs`).
 - **[In-tree Rust crates](docs/rust.md)** — Exposing Cargo `staticlib` crates as CMake `find_package()` targets, `cxxbridge`/`cbindgen` generated headers, LTO, and calling Rust from C++ modules.
 

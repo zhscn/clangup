@@ -1,7 +1,0 @@
-load("@rules_cpp//:defs.bzl", "cmake_project")
-
-cmake_project(
-    name = "deps",
-    offline = True,
-    visibility = ["PUBLIC"],
-)

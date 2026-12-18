@@ -1,9 +1,0 @@
-load("@rules_cpp//:defs.bzl", "cmake_project")
-
-cmake_project(
-    name = "deps",
-    srcs = glob(["**", "**/.gitkeep"], exclude = ["BUCK", "registry/**"]) + [
-@INPUTS@    ],
-    offline = True,
-    visibility = ["PUBLIC"],
-)
