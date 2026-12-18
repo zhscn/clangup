@@ -246,6 +246,15 @@ def _graph(actions, spec, scan_info, scans, ordinary, deps, external, outputs):
         objects[path + ".o"] = obj
         commands[spec.label + "/" + path] = entry
         plan[path] = decision
+        if outputs:
+            actions.run(cmd_args("/bin/cp", obj, outputs["object/" + path]), category = "cpp_object_output", identifier = path, local_only = True)
+            bmi = outputs["bmi/" + path]
+            if emit:
+                cmd = cmd_args("/bin/cp", modules[unit.name].pcm, bmi)
+            else:
+                # Only a request for this subtarget should fail.
+                cmd = cmd_args("/bin/sh", "-c", 'echo "$1 does not emit a BMI. See the plan subtarget." >&2; exit 1', "bmi", path, bmi)
+            actions.run(cmd, category = "cpp_bmi_output", identifier = path, local_only = True)
     all_objs = dedupe(objects.values() + link)
     if outputs:
         actions.write_json(outputs["plan"], plan, pretty = True)

@@ -550,6 +550,14 @@ linker fragments, local shared libraries that need deployment, and ordinary
 
 ## Inspect and verify a build
 
+Use the package-relative source path from the plan, including any subdirectories
+or generated file name. For example, a target containing `src/api.cppm` exposes
+`//lib:net[object][src/api.cppm]` and `//lib:net[bmi][src/api.cppm]`.
+These selectors reuse the configured compilation and its imported BMIs. Discovery
+can scan other units. Unrelated objects and final links stay out of the request.
+The BMI selector reports an error for an object-only source.
+
+
 ```sh
 buck2 build '//example/net:net[plan]' --show-output
 buck2 build '//example/app:app[cmake]' --show-output

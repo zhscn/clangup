@@ -75,6 +75,13 @@ def _emit(ctx, spec, children, project, groups, bundle, indices):
         "module-sources": [DefaultInfo(default_output = sources, other_outputs = spec.sources.values())],
         "compilation-database": [DefaultInfo(default_output = db)],
     }
+    for kind, suffix in [("object", ".o"), ("bmi", ".pcm")]:
+        units = {}
+        for path in spec.sources:
+            file = ctx.actions.declare_output("units/" + path + suffix)
+            outputs[kind + "/" + path] = file.as_output()
+            units[path] = [DefaultInfo(default_output = file)]
+        sub[kind] = [DefaultInfo(sub_targets = units)]
     if bundle:
         sub["cmake"] = [DefaultInfo(default_output = bundle.manifest)]
     infos = []
