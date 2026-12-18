@@ -202,6 +202,15 @@ The scanner's dependency edges do not distinguish `export import` from `import`.
 
 ### Experimental non-cascading builds
 
+The pinned Clang 23.1.8 driver enables reduced BMIs by default for these
+one-step compilations. Inspect the driver with
+`clang++ -### -std=c++23 -x c++-module -c /dev/null -fmodule-output=out.pcm`
+and look for `-fmodules-reduced-bmi` in the frontend invocation. Compare
+with `-fno-modules-reduced-bmi` to check the override. Buck2's experimental
+modifier changes dependency filtering independently of this driver choice.
+Keep the default conservative mode for other compiler versions until their
+serialized interface dependencies have been checked.
+
 If `main.cc` imports `mid` and `mid` imports `leaf`, editing `leaf` can change
 the object code of `mid` while leaving its BMI identical. By default a change
 to either BMI invalidates `main.cc`. To try reusing its object in this case,

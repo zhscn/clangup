@@ -978,6 +978,82 @@ cc_toolchain(""",
         )
         self.assertFalse(self.actions())
 
+    def test_incremental_matrix(self):
+        prefix = next(
+            line.split(" = ")[1]
+            for line in (self.work / ".clangup/tools.buckconfig")
+            .read_text()
+            .splitlines()
+            if line.startswith("prefix = ")
+        )
+        driver = [
+            prefix + "/bin/clang++",
+            "-###",
+            "-std=c++23",
+            "-x",
+            "c++-module",
+            "-c",
+            "/dev/null",
+            "-fmodule-output=out.pcm",
+        ]
+        for extra, expected in [([], True), (["-fno-modules-reduced-bmi"], False)]:
+            trace = subprocess.run(
+                driver + extra, capture_output=True, check=True, text=True
+            )
+            self.assertEqual('"-fmodules-reduced-bmi"' in trace.stderr, expected)
+
+        def fixture(folder, value):
+            self.write(
+                folder + "/BUCK",
+                """
+                load("@rules_cpp//:defs.bzl", "cpp_binary")
+                cpp_binary(name="app")
+            """,
+            )
+            self.write(folder + "/config.h", f"#define VALUE {value}")
+            self.write(
+                folder + "/part.cppm",
+                """
+                module;
+                #include "config.h"
+                export module api:part;
+                export template<class T> concept Fits = sizeof(T) <= VALUE;
+                export template<class T> constexpr int size_of(){return Fits<T> ? VALUE : 0;}
+            """,
+            )
+            self.write(folder + "/api.cppm", "export module api;\nexport import :part;")
+            self.write(
+                folder + "/extra.cc", "module api:extra;\nint extra(){return 0;}"
+            )
+            self.write(
+                folder + "/main.cc", "import api;\nint main(){return size_of<int>();}"
+            )
+            return "//" + folder + ":app"
+
+        for folder, flags in [
+            ("normal", ()),
+            ("opt", ("-m", "experimental_non_cascading")),
+        ]:
+            target = fixture(folder, 3)
+            self.assert_program(target, 0, *flags)
+            self.assert_program(target, 0, *flags)
+            self.assertFalse(self.actions())
+            self.write(folder + "/config.h", "#define VALUE 5")
+            self.assert_program(target, 5, *flags)
+            self.assert_units(["part.cppm"], ["part.cppm", "api.cppm", "main.cc"])
+            self.assertIn("cpp_link", self.actions())
+            self.write(
+                folder + "/extra.cc", "module api:extra;\nint extra(){return 1;}"
+            )
+            self.assert_program(target, 5, *flags)
+            self.assert_units(["extra.cc"], ["extra.cc"])
+            self.assertIn("cpp_link", self.actions())
+            self.assert_program(fixture(folder + "_clean", 5), 5, *flags)
+            self.buck2("kill")
+            self.write(folder + "/config.h", "#define VALUE 6")
+            self.assert_program(target, 6, *flags)
+            self.assert_program(target, 6, *flags, *RELEASE)
+
     def test_non_cascading(self):
         for name, deps in (("leaf", []), ("mid", ["//leaf:leaf"])):
             self.write(
