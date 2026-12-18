@@ -150,6 +150,26 @@ It needs its own dependency to import a module from `storage`.
   the dependency in `deps`. Only move it to `exported_deps` if consumers
   should also be able to import its modules by name or use its headers.
 
+### Prebuilt SDKs
+
+```python
+load("@rules_cpp//:defs.bzl", "cpp_prebuilt_library")
+
+cpp_prebuilt_library(
+    name = "sdk",
+    static_lib = "lib/libsdk.a",
+    include_dirs = ["include"],
+    headers = glob(["include/**/*.h"]),
+    exported_defines = ["SDK_ABI=2"],
+    deps = ["//support:codec"],
+)
+```
+
+Use `select` for ABI-specific archives or pass a generated artifact such as
+`":producer[archive]"`. The library publishes its headers and include directories.
+Its link dependencies travel with the archive. Use `exported_deps` for dependencies
+whose headers or modules must also be accessible to the SDK consumer.
+
 ### Static libraries
 
 Build `//lib:net[archive]` for a deterministic archive of the target's own

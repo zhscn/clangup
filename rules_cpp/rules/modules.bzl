@@ -270,12 +270,14 @@ def _graph(actions, spec, scan_info, scans, ordinary, deps, external, outputs):
     link = list(reversed(dedupe(list(reversed(link)))))
     all_objs = objects.values() + link
     if not spec.binary:
-        archive = actions.declare_output("static/library.a", has_content_based_path = True)
-        actions.run(
-            cmd_args(spec.tc.prefix + "/bin/llvm-ar", "rcsD", archive.as_output(), objects.values(), hidden = spec.tc.inputs),
-            category = "cpp_archive",
-            local_only = True,
-        )
+        archive = spec.prebuilt
+        if not archive:
+            archive = actions.declare_output("static/library.a", has_content_based_path = True)
+            actions.run(
+                cmd_args(spec.tc.prefix + "/bin/llvm-ar", "rcsD", archive.as_output(), objects.values(), hidden = spec.tc.inputs),
+                category = "cpp_archive",
+                local_only = True,
+            )
         if outputs:
             actions.run(cmd_args("/bin/cp", archive, outputs["archive"]), category = "cpp_archive_output", local_only = True)
     plans[spec.label] = plan
