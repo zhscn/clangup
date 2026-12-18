@@ -63,3 +63,41 @@ func TestModulesCheckBuck(t *testing.T) {
 	check(2)
 	check(2, "-b", "build", "sources.json")
 }
+
+func TestConfiguredVisibilityAdapters(t *testing.T) {
+	root := t.TempDir()
+	build := filepath.Join(root, "build")
+	reply := filepath.Join(build, ".cmake/api/v1/reply")
+	if err := os.MkdirAll(reply, 0755); err != nil {
+		t.Fatal(err)
+	}
+	write := func(path, data string) {
+		t.Helper()
+		if err := os.WriteFile(path, []byte(data), 0644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	main := filepath.Join(root, "main.cc")
+	api := filepath.Join(root, "core.cppm")
+	write(main, "import core;")
+	write(api, "export module core;")
+	write(filepath.Join(reply, "index-1.json"), `{"reply":{"codemodel-v2":{"jsonFile":"model.json"}}}`)
+	write(filepath.Join(reply, "model.json"), `{"paths":{"source":`+jsonString(root)+`,"build":`+jsonString(build)+`},"configurations":[{"name":"Debug","targets":[{"name":"core","jsonFile":"core.json"},{"name":"app","jsonFile":"app.json"}]}]}`)
+	write(filepath.Join(reply, "core.json"), `{"id":"core","name":"core","type":"STATIC_LIBRARY","fileSets":[{"type":"CXX_MODULES","visibility":"PRIVATE"}],"sources":[{"path":"core.cppm","fileSetIndex":0}]}`)
+	write(filepath.Join(reply, "app.json"), `{"id":"app","name":"app","compileDependencies":[{"id":"core"}],"compileGroups":[{"language":"CXX"}],"sources":[{"path":"main.cc","compileGroupIndex":0}]}`)
+	cm, err := checkBuildTreeModules(build, "Debug", moduleCheckOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(root, "buck.json")
+	write(path, `{"version":1,"target":"app","sources":{},"graph":{"app":{"deps":["core"],"sources":{"main.cc":`+jsonString(main)+`}},"core":{"exports":[],"sources":{"core.cppm":`+jsonString(api)+`}}}}`)
+	buck, err := checkBuckModules(path, root, moduleCheckOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, r := range []*moduleCheckReport{cm, buck} {
+		if len(r.Findings) != 1 || r.Findings[0].Code != "hidden-provider" || r.Findings[0].Line != 1 || r.Findings[0].File != "main.cc" {
+			t.Fatalf("%+v", r)
+		}
+	}
+}

@@ -602,7 +602,13 @@ manifest=$(buck2 build '//example/net:net[module-sources]' --show-full-simple-ou
 cmk modules check --buck "$manifest" --strict-names
 ```
 
-The checker reads each target separately and follows the source spelling of
+The manifest records configured dependencies and export edges, including
+the selected source files of transitive native libraries. The checker reports
+duplicate and hidden providers with dependency paths. It reports missing
+providers only for complete graphs. Imported packages and unbuilt generated
+sources can leave CMake metadata incomplete. Add `--advisory` for findings
+about edges with no direct module imports. Check header, link and downstream
+uses before reducing their visibility. The checker follows the spelling of
 `export import` through interface partitions. It also checks duplicate
 providers and interfaces importing implementation partitions. It skips
 preprocessor directives, so use the actual build to resolve conditional
