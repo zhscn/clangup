@@ -769,6 +769,25 @@ cc_toolchain(""",
         )
         self.buck2("build", target, error="partition imports differ")
 
+    def test_tool_identity(self):
+        self.write(
+            "local/BUCK",
+            'load("@rules_cpp//:defs.bzl","cpp_binary")\ncpp_binary(name="app")',
+        )
+        self.write("local/main.cc", "int main(){return 42;}")
+        path = self.work / ".clangup/tools.buckconfig"
+        contents = "".join(
+            line
+            for line in path.read_text().splitlines(True)
+            if not line.startswith("identity =")
+        )
+        for digest in ["a", "b"]:
+            self.write(
+                ".clangup/tools.buckconfig", contents + "identity = " + digest * 64
+            )
+            self.assert_program("//local:app", 42)
+            self.assert_units(["main.cc"], ["main.cc"])
+
     def test_custom_toolchain(self):
         # A consumer can use the rules without the example's constraints or aliases.
         (self.work / "PACKAGE").unlink()

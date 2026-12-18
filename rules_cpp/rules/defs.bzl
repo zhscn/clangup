@@ -16,6 +16,13 @@ cmake_project = _cmake_project
 _Library = provider(fields = ["spec", "children", "project", "groups", "index", "graph"])
 _Variant = provider(fields = ["index"])
 
+def clangup_llvm():
+    """Read the workspace's machine-local compiler selection."""
+    return {
+        "prefix": read_root_config("clangup", "prefix", ""),
+        "identity": read_root_config("clangup", "identity", ""),
+    }
+
 def _specialize(ctx):
     library = ctx.attrs.library[_Library]
 

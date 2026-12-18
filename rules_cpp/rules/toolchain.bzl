@@ -12,7 +12,7 @@ ClangInfo = provider(fields = [
 def clang_dep():
     return attrs.toolchain_dep(default = "toolchains//:clang", providers = [ClangInfo])
 
-def _stdlib(ctx, cxx, flags):
+def _stdlib(ctx, cxx, flags, inputs):
     # Each module has a separate action. Only actual imports pull them into the build.
     result = {}
     for name in ["std", "std.compat"]:
@@ -20,7 +20,7 @@ def _stdlib(ctx, cxx, flags):
         pcm = ctx.actions.declare_output(name + ".pcm", has_content_based_path = True)
         imports = {}
         objects = [obj]
-        cmd = cmd_args("/usr/bin/python3", ctx.attrs._stdlib, name, cxx, flags, "--", hidden = ctx.attrs.inputs)
+        cmd = cmd_args("/usr/bin/python3", ctx.attrs._stdlib, name, cxx, flags, "--", hidden = inputs)
         if name == "std.compat":
             imports["std"] = result["std"].pcm
             objects.extend(result["std"].objects)
@@ -35,6 +35,9 @@ def _toolchain(ctx):
     if not prefix.startswith("/"):
         fail("Select a Clang toolchain in clangup.yaml and run 'clangup sync' to set [clangup] prefix")
     cxx = prefix + "/bin/clang++"
+    inputs = list(ctx.attrs.inputs)
+    if ctx.attrs.identity:
+        inputs.append(ctx.actions.write("llvm.identity", ctx.attrs.identity))
     options = action_flags(ctx)
     standard = ["-std=c++" + ctx.attrs.standard]
     extra = ctx.attrs.compile_flags + ctx.attrs.cxx_flags
@@ -66,8 +69,8 @@ def _toolchain(ctx):
             ldflags = options.link + ctx.attrs.link_flags,
             action_groups = options.groups,
             extra_link_flags = ctx.attrs.link_flags,
-            stdlib = _stdlib(ctx, cxx, module_flags),
-            inputs = ctx.attrs.inputs,
+            stdlib = _stdlib(ctx, cxx, module_flags, inputs),
+            inputs = inputs,
         ),
     ]
 
@@ -75,6 +78,7 @@ cc_toolchain = rule(
     impl = _toolchain,
     attrs = {
         "prefix": attrs.string(),
+        "identity": attrs.string(default = ""),
         "standard": attrs.enum(["23", "26"], default = "23"),
         "compilation_mode": attrs.string(default = ""),
         "enable_tests": attrs.bool(default = False),
