@@ -451,6 +451,72 @@ class Project(unittest.TestCase):
         self.assert_program(APP, 84)
         self.assert_program(APP, 84, *RELEASE)
 
+    @unittest.skipUnless(os.environ.get("CPP_DEPS"), "needs a populated registry cache")
+    def test_registry(self):
+        self.replace(".buckconfig", "root//example/vendor:deps", "root//vendor:deps")
+        self.write(
+            "cpp.yaml",
+            """
+            dependencies:
+              fmt: "12.2.1"
+              boost: "1.91.0"
+              abseil: "20260107.0"
+        """,
+        )
+        self.write(
+            "vendor/local.cmake",
+            """
+            add_library(custom INTERFACE)
+            add_library(local::custom ALIAS custom)
+            target_compile_definitions(custom INTERFACE EXPECTED=42)
+        """,
+        )
+        sync = [str(Path(os.environ["CPP_DEPS"]).resolve()), "sync", "--offline"]
+        subprocess.run(sync, cwd=self.work, check=True)
+        subprocess.run([*sync, "--locked"], cwd=self.work, check=True)
+        self.write(
+            "client/BUCK",
+            """
+            load("@rules_cpp//:defs.bzl", "cpp_binary")
+            cpp_binary(name="app", deps=["fmt::fmt-module", "Boost::pfr",
+                "Boost::asio_core", "absl::flat_hash_map", "local::custom"])
+        """,
+        )
+        self.write(
+            "client/main.cc",
+            """
+            #include <absl/container/flat_hash_map.h>
+            #include <boost/asio/io_context.hpp>
+            import fmt;
+            import boost.pfr;
+            struct Point { int x, y; };
+            int main() {
+                absl::flat_hash_map<int, int> m = {{1, EXPECTED}};
+                Point p{0, m.at(1)};
+                return fmt::format("{}", boost::pfr::get<1>(p)) == "42" ? 0 : 1;
+            }
+        """,
+        )
+        self.assert_program("//client:app", 0)
+        subprocess.run([*sync, "--locked"], cwd=self.work, check=True)
+        self.assert_program("//client:app", 0)
+        self.assertFalse(self.actions())
+        self.write(
+            "client/BUCK",
+            """
+            load("@rules_cpp//:defs.bzl", "cpp_binary")
+            cpp_binary(name="app",deps=["fmt::fmt","local::custom"])
+        """,
+        )
+        self.write(
+            "client/main.cc",
+            """
+            #include <fmt/format.h>
+            int main(){return fmt::format("{}", EXPECTED) != "42";}
+        """,
+        )
+        self.assert_program("//client:app", 0)
+
     def test_cmake_generated_headers(self):
         self.install_upstream()
         self.write(

@@ -1,0 +1,11 @@
+# Boost filters source libraries. Asio publishes several targets from one library.
+set(BOOST_INCLUDE_LIBRARIES)
+foreach(dep IN LISTS requested)
+  if(dep MATCHES "^Boost::asio_(core|deadline_timer|spawn)$")
+    list(APPEND BOOST_INCLUDE_LIBRARIES asio)
+  elseif(dep MATCHES "^Boost::(.+)$")
+    list(APPEND BOOST_INCLUDE_LIBRARIES "${CMAKE_MATCH_1}")
+  endif()
+endforeach()
+list(REMOVE_DUPLICATES BOOST_INCLUDE_LIBRARIES)
+add_subdirectory("${source}" "${binary}" EXCLUDE_FROM_ALL)

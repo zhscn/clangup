@@ -508,6 +508,11 @@ adding an import that would force an otherwise unused partition to produce a BMI
 
 ## External CMake libraries
 
+For fmt, Boost and Abseil, [the source registry](../registry/README.md)
+generates the vendor project from exact versions in `cpp.yaml`. Run
+`cpp-deps sync` before Buck2 analysis and reference upstream targets in
+`deps`. The following steps describe a handwritten vendor project.
+
 Create one [cmake_project](example/vendor/BUCK) for the dependency tree. The
 default label is `root//vendor:deps`. The example overrides it in `.buckconfig`.
 By default the rule collects files in its Buck package, including `.gitkeep`
