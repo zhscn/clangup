@@ -1,0 +1,4 @@
+load(":defs.bzl", "archiver", "platforms")
+
+platforms(name = "platforms")
+archiver(name = "ar", script = "ar.sh", visibility = ["PUBLIC"])

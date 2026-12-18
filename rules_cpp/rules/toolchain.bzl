@@ -47,7 +47,11 @@ def _toolchain(ctx):
         target.append("--sysroot=" + ctx.attrs.sysroot)
     if ctx.attrs.remote_archive and not ctx.attrs.archiver:
         fail("Remote archives require a declared execution-platform archiver")
-    standard = target + ["-std=c++" + ctx.attrs.standard]
+    debug_dir = []
+    if ctx.attrs.remote_archive:
+        # DW_AT_comp_dir otherwise changes object digests across checkouts.
+        debug_dir = ["-fdebug-compilation-dir=."]
+    standard = target + debug_dir + ["-std=c++" + ctx.attrs.standard]
     extra = ctx.attrs.compile_flags + ctx.attrs.cxx_flags
     module_flags = standard + options.module + extra
 
@@ -75,7 +79,7 @@ def _toolchain(ctx):
             sysroot = ctx.attrs.sysroot,
             archiver = ctx.attrs.archiver[RunInfo] if ctx.attrs.archiver else prefix + "/bin/llvm-ar",
             remote_archive = ctx.attrs.remote_archive,
-            cflags = target + options.c + ctx.attrs.compile_flags + ctx.attrs.c_flags,
+            cflags = target + debug_dir + options.c + ctx.attrs.compile_flags + ctx.attrs.c_flags,
             cxxflags = standard + options.cxx + extra,
             module_flags = module_flags,
             ldflags = target + options.link + ctx.attrs.link_flags,
