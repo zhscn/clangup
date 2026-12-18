@@ -102,7 +102,8 @@ def _compile(actions, spec, usage, modules, path, unit, emit):
 
     src = spec.sources[path]
     obj = actions.declare_output(path + ".o", has_content_based_path = True)
-    args = cmd_args(spec.tc.cxx, usage.flags, "-x", "c++-module" if emit else "c++")
+    flags = spec.tc.module_flags if emit else spec.tc.cxxflags
+    args = cmd_args(spec.tc.cxx, flags, usage.flags, "-x", "c++-module" if emit else "c++")
     for name, pcm in inputs.items():
         args.add(cmd_args(pcm, format = "-fmodule-file=" + name + "={}"))
     args.add("-c", src)
@@ -211,7 +212,7 @@ def compile_units(ctx, spec, indices, outputs):
         scan = ctx.actions.declare_output(path + ".ddi", has_content_based_path = True)
         cmd = cmd_args(
             spec.tc.scanner, "-format=p1689", "-o", scan.as_output(), "--",
-            spec.tc.cxx, usage.flags, "-x", "c++", "-c", src, "-o", path + ".o",
+            spec.tc.cxx, spec.tc.module_flags, usage.flags, "-x", "c++", "-c", src, "-o", path + ".o",
         )
         _clang_action(ctx.actions, spec, usage, path, "cpp_scan", cmd)
         scans[path] = scan

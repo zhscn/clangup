@@ -3,6 +3,7 @@
 import json
 import os
 import re
+import shlex
 import shutil
 import subprocess
 import tempfile
@@ -73,6 +74,12 @@ class Project(unittest.TestCase):
     def actions(self):
         log = self.buck2("log", "what-ran")
         return re.findall(r"\((cpp_.*?)\)\tlocal\t", log)
+
+    def commands(self):
+        for line in self.buck2("log", "what-ran").splitlines():
+            match = re.search(r"\((cpp_.*?)\)\tlocal\t(.*)", line)
+            if match:
+                yield match[1], shlex.split(match[2])
 
     def output(self, target, *flags):
         line = self.buck2("build", target, "--show-output", *flags)
@@ -278,6 +285,10 @@ class Project(unittest.TestCase):
         self.assertEqual(self.buck2("run", APP).strip(), "cbf43926")
         self.buck2("test", NET)
         self.assertCountEqual(self.actions(), ["cpp_test_main", "cpp_test_link"])
+        commands = dict(self.commands())
+        self.assertIn("-stdlib=libc++", commands["cpp_test_main"])
+        self.assertNotIn("--rtlib=compiler-rt", commands["cpp_test_main"])
+        self.assertIn("--rtlib=compiler-rt", commands["cpp_test_link"])
         self.buck2("test", NET, *RELEASE, "-m", "tests")
         self.replace("example/net/checksum.cc", "== 0xcbf43926UL", "== 0")
         self.buck2("test", NET, error="check failed")
@@ -290,6 +301,78 @@ class Project(unittest.TestCase):
         for flags in (RELEASE, ("-m", "no_tests")):
             entries = self.read(NET + "[compilation-database]", *flags)
             self.assertFalse(any("-DCPP_TEST=1" in e["arguments"] for e in entries))
+
+    def test_runtime(self):
+        # Also exercise libstdc++ on hosts that do not provide its module sources.
+        self.write(
+            "runtime/BUCK",
+            """
+            load("@rules_cpp//:defs.bzl", "cpp_binary")
+            cpp_binary(name = "app", compiler_flags = ["-Werror"])
+            """,
+        )
+        self.write(
+            "runtime/main.cc",
+            """
+            #include <stdexcept>
+            #include <string>
+            void raise(std::string);
+            int main() {
+              try { raise("cross-unit exception"); }
+              catch (const std::runtime_error& e) {
+                if (std::string(e.what()) != "cross-unit exception") return 1;
+            #ifdef _LIBCPP_VERSION
+                return 10;
+            #else
+                return 20;
+            #endif
+              }
+              return 2;
+            }
+            """,
+        )
+        self.write(
+            "runtime/raise.cc",
+            """
+            #include <stdexcept>
+            #include <string>
+            void raise(std::string msg) { throw std::runtime_error(msg); }
+            """,
+        )
+        for flags, stdlib, linker, rtlib in (
+            ((), "libc++", "lld", "compiler-rt"),
+            (("-m", "system_runtime"), "libstdc++", "ld", "libgcc"),
+            (("-m", "libstdcxx"), "libstdc++", "lld", "compiler-rt"),
+        ):
+            with self.subTest(flags=flags):
+                self.assert_program(
+                    "//runtime:app", 10 if stdlib == "libc++" else 20, *flags
+                )
+                commands = dict(self.commands())
+                link = commands["cpp_link"]
+                for option in (
+                    "-fuse-ld=" + linker,
+                    "--rtlib=" + rtlib,
+                    "--unwindlib=libgcc",
+                ):
+                    self.assertEqual(link.count(option), 1)
+                for action, args in commands.items():
+                    if not action.startswith(("cpp_scan ", "cpp_compile ", "cpp_link")):
+                        continue
+                    self.assertEqual(args.count("-stdlib=" + stdlib), 1, action)
+                    if action != "cpp_link":
+                        self.assertFalse(
+                            any(
+                                arg.startswith(
+                                    ("-fuse-ld=", "--rtlib=", "--unwindlib=")
+                                )
+                                for arg in args
+                            )
+                        )
+                        self.assertEqual(
+                            any("_LIBCPP_HARDENING_MODE" in arg for arg in args),
+                            stdlib == "libc++",
+                        )
 
     def test_modifiers(self):
         self.write(
@@ -314,6 +397,9 @@ class Project(unittest.TestCase):
                 line for line in log.splitlines() if f"(cpp_std {name})" in line
             ]
             self.assertEqual(len(commands), 3, commands)
+            for command in commands:
+                self.assertIn("-stdlib=libc++", command)
+                self.assertNotIn("-fuse-ld=", command)
             asan = [cmd for cmd in commands if "-fsanitize=address" in cmd]
             self.assertEqual(len(asan), 1, commands)
             self.assertIn("-flto=thin", asan[0])
@@ -350,11 +436,20 @@ class Project(unittest.TestCase):
         self.write(
             "toolchains/BUCK",
             """
-            load("@rules_cpp//:defs.bzl", "clang_toolchain")
-            clang_toolchain(
+            load("@rules_cpp//:defs.bzl", "cc_args", "cc_feature", "cc_toolchain")
+            cc_args(name = "value", actions = ["source_compile_actions"], args = ["-DAPP_VALUE=42"])
+            cc_args(name = "modules", actions = ["cpp20_module_actions"], args = ["-DMODULE_VALUE=17"])
+            cc_args(name = "extra", actions = ["source_compile_actions"], args = ["-DEXTRA"])
+            cc_args(name = "unused", actions = ["cpp_compile_actions"], args = ["-DUNWANTED"])
+            cc_feature(name = "modules_feature", feature_name = "modules", args = [":modules"])
+            cc_feature(name = "extra_feature", feature_name = "extra", args = [":extra"])
+            cc_feature(name = "off", feature_name = "off", args = [":unused"])
+            cc_toolchain(
                 name = "clang",
                 prefix = read_root_config("clangup", "prefix"),
-                cxx_flags = ["-DAPP_VALUE=42"],
+                args = [":value"],
+                known_features = [":modules_feature", ":extra_feature", ":off"],
+                enabled_features = [":extra_feature", ":modules_feature"],
                 visibility = ["PUBLIC"],
             )
             """,
@@ -367,16 +462,43 @@ class Project(unittest.TestCase):
             """,
         )
         self.write(
+            "client/api.cppm",
+            """
+            export module api;
+            export constexpr int module_value = MODULE_VALUE;
+            """,
+        )
+        self.write(
             "client/main.cc",
             """
-            #if defined(_LIBCPP_HARDENING_MODE) || defined(CPP_TEST) || defined(NDEBUG)
+            import api;
+            #if defined(_LIBCPP_HARDENING_MODE) || defined(CPP_TEST) || defined(NDEBUG) || defined(UNWANTED)
             #error Unexpected project settings
             #endif
-            int main() { return APP_VALUE != 42; }
+            int main() { return APP_VALUE != 42 || module_value != 17; }
             """,
         )
         self.buck2("run", "//client:app")
         self.assertFalse(any(a.startswith("cpp_std") for a in self.actions()))
+        commands = dict(self.commands())
+        for action in (
+            "cpp_scan root//client:app main.cc",
+            "cpp_compile root//client:app api.cppm",
+        ):
+            args = commands[action]
+            self.assertLess(
+                args.index("-DAPP_VALUE=42"), args.index("-DMODULE_VALUE=17")
+            )
+            self.assertLess(args.index("-DMODULE_VALUE=17"), args.index("-DEXTRA"))
+        self.assertNotIn(
+            "-DMODULE_VALUE=17", commands["cpp_compile root//client:app main.cc"]
+        )
+        self.replace(
+            "toolchains/BUCK",
+            'known_features = [":modules_feature", ":extra_feature", ":off"]',
+            'known_features = [":extra_feature", ":off"]',
+        )
+        self.buck2("build", "//client:app", error="must be in known_features")
 
     def test_partitions(self):
         self.write(

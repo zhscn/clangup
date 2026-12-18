@@ -1,9 +1,10 @@
-"""Build standard library modules with the project's configured Clang driver."""
+"""Resolve Clang action flags and build the matching standard library modules."""
 
 load("@prelude//utils:source_listing.bzl", "SourceListingInfo")
+load(":features.bzl", "ArgsInfo", "FeatureInfo", "action_flags")
 
 ClangInfo = provider(fields = [
-    "cxx", "scanner", "enable_tests", "cxxflags",
+    "cxx", "scanner", "enable_tests", "cxxflags", "module_flags",
     "ldflags", "stdlib", "inputs", "dep_processor",
 ])
 
@@ -33,7 +34,10 @@ def _toolchain(ctx):
     if not prefix.startswith("/"):
         fail("Select a Clang toolchain in clangup.yaml and run 'clangup sync' to set [clangup] prefix")
     cxx = prefix + "/bin/clang++"
-    flags = ["-std=c++" + ctx.attrs.standard] + ctx.attrs.compile_flags + ctx.attrs.cxx_flags
+    options = action_flags(ctx)
+    standard = ["-std=c++" + ctx.attrs.standard]
+    extra = ctx.attrs.compile_flags + ctx.attrs.cxx_flags
+    module_flags = standard + options.module + extra
 
     # Keep the prelude's Make escaping and path normalization, and check the
     # resulting paths against the local action's inputs in the same process.
@@ -50,19 +54,23 @@ def _toolchain(ctx):
             scanner = prefix + "/bin/clang-scan-deps",
             dep_processor = cmd_args("/usr/bin/python3", "-B", processor.project("depfile.py"), hidden = processor),
             enable_tests = ctx.attrs.enable_tests,
-            cxxflags = flags,
-            ldflags = ctx.attrs.link_flags,
-            stdlib = _stdlib(ctx, cxx, flags),
+            cxxflags = standard + options.cxx + extra,
+            module_flags = module_flags,
+            ldflags = options.link + ctx.attrs.link_flags,
+            stdlib = _stdlib(ctx, cxx, module_flags),
             inputs = ctx.attrs.inputs,
         ),
     ]
 
-clang_toolchain = rule(
+cc_toolchain = rule(
     impl = _toolchain,
     attrs = {
         "prefix": attrs.string(),
         "standard": attrs.enum(["23", "26"], default = "23"),
         "enable_tests": attrs.bool(default = False),
+        "args": attrs.list(attrs.dep(providers = [ArgsInfo]), default = []),
+        "known_features": attrs.list(attrs.dep(providers = [FeatureInfo]), default = []),
+        "enabled_features": attrs.list(attrs.dep(providers = [FeatureInfo]), default = []),
         "compile_flags": attrs.list(attrs.string(), default = []),
         "cxx_flags": attrs.list(attrs.string(), default = []),
         "link_flags": attrs.list(attrs.string(), default = []),

@@ -2,10 +2,10 @@
 version: 1
 toolchains:
   linux-x86_64:
-    selector: libcxx@23.1.8-1
+    selector: default@23.1.8-1
     target: x86_64-unknown-linux-gnu
-    manifest-sha256: 7e1917731d14c54b70eb0319116bac65187df88d9134b2040ce4c1886a289c75
-    artifact-sha256: 790c4971d245e2c8310f8ffde574549d1b84a6890b643ba5bd7bdd39a479fcc6
+    manifest-sha256: 1a8f43fa12ae14558c2691b115da3634da3c8bf5a32c1a6bc2281cb29636d796
+    artifact-sha256: ae404246126244a0c1b895674b84d561b9ce9acd6d897ea32eef5c797fb5afec
 tools:
   buck2:
     linux-x86_64:

@@ -1,14 +1,14 @@
 constraint(
-    name = "mode",
-    default = "debug",
-    values = ["debug", "release"],
+    name = "compilation_mode",
+    default = "dbg",
+    values = ["dbg", "opt", "fastbuild"],
     visibility = ["PUBLIC"],
 )
 
 constraint(
     name = "sanitizer",
     default = "none",
-    values = ["none", "address", "thread", "undefined"],
+    values = ["none", "address", "thread", "undefined", "leak"],
     visibility = ["PUBLIC"],
 )
 
@@ -21,8 +21,29 @@ constraint(
 
 constraint(
     name = "stdlib",
-    default = "driver",
+    default = "libc++",
     values = ["driver", "libc++", "libstdc++"],
+    visibility = ["PUBLIC"],
+)
+
+constraint(
+    name = "linker",
+    default = "lld",
+    values = ["lld", "system"],
+    visibility = ["PUBLIC"],
+)
+
+constraint(
+    name = "rtlib",
+    default = "compiler-rt",
+    values = ["compiler-rt", "libgcc"],
+    visibility = ["PUBLIC"],
+)
+
+constraint(
+    name = "unwindlib",
+    default = "libgcc",
+    values = ["libgcc", "libunwind"],
     visibility = ["PUBLIC"],
 )
 

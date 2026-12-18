@@ -56,10 +56,10 @@ in two steps using the private update function.
    the aliases used by the bundled prelude. Set `rules_cpp = external/rules_cpp`
    under `[cells]`.
 3. Define `toolchains//:clang`. To use this project's presets, copy
-   [toolchains/BUCK](toolchains/BUCK), [platforms/BUCK](platforms/BUCK) and
+   [toolchains/](toolchains/), [platforms/BUCK](platforms/BUCK) and
    the root [PACKAGE](PACKAGE). If your project already has a configuration
    constructor, add the aliases to it. The rules also accept a
-   `clang_toolchain` with your own flags and constraints.
+   `cc_toolchain` with your own flags and constraints.
 4. Copy or adapt [clangup.yaml](clangup.yaml). Run `clangup sync`, commit
    `cmk.lock`, and ignore `.clangup/`.
 
@@ -167,15 +167,67 @@ Buck2 may need to rebuild to recover its dependency records.
 
 ## Build configurations
 
-This project defines [independent constraints](platforms/BUCK) and groups
-them into two presets in [PACKAGE](PACKAGE). The default build uses the
-Debug settings. Pass `-m` repeatedly to override individual choices. The
-last value for each constraint wins.
+The example pins clangup's `default` channel. The [Buck2 toolchain](toolchains/BUCK)
+chooses the C++ runtime explicitly so the scanner, standard library modules,
+application and tests agree on the ABI. You can build
+against either standard library with the same compiler installation. For
+standalone projects that rely on compiler defaults, clangup's
+[`libcxx` channel](../docs/toolchains.md#choosing-a-channel) provides the
+LLVM settings in the driver.
 
-| Preset | C++ | libc++ checks | LTO | Inline tests |
+### Runtime selection
+
+The [project aliases](PACKAGE) set several [constraints](platforms/BUCK)
+together. Repeat `-m` to override individual choices. The last value for each
+constraint wins.
+
+| Setting | `llvm_runtime` (default) | `system_runtime` | Individual modifiers |
+| --- | --- | --- | --- |
+| C++ standard library | Bundled static libc++ | System libstdc++ | `libcxx`, `libstdcxx`, `stdlib_driver` |
+| Linker | LLD | System ld | `lld`, `system_ld` |
+| Compiler runtime | compiler-rt | libgcc | `compiler_rt`, `rt_libgcc` |
+| Exception unwinder | libgcc_s | libgcc_s | `unwind_libgcc`, `libunwind` |
+
+```sh
+buck2 run //example/app:app -m system_runtime
+buck2 run //example/app:app -m libstdcxx
+buck2 run //example/app:app -m release -m system_runtime -m lld
+```
+
+The second command changes only the standard library. The third keeps LLD
+for ThinLTO on hosts where the system linker lacks an LLVM plugin. Use
+`-m no_lto` to keep the system linker on those hosts.
+
+`stdlib_driver` leaves the standard library to Clang. Only an explicit
+libc++ selection enables the project's libc++ hardening flags.
+`libunwind` requires `compiler_rt` and a separate installation of LLVM
+libunwind. Some system libraries named `libunwind.so` lack the C++ exception
+unwinding symbols. If necessary, add the library directory with
+`-m libunwind -c rules_cpp.libunwind_dir=/path/to/llvm/lib`.
+
+For `import std` and `import std.compat`, the [standard library action](rules/stdlib.py)
+queries Clang with `-print-library-module-manifest-path` and the selected
+module flags. It builds just the required BMIs. A host libstdc++ installation
+must provide the manifest and module sources for these imports. Programs
+using only standard headers can use libstdc++ without them.
+
+### Compilation modes and presets
+
+Use `-m dbg`, `-m opt` or `-m fastbuild` to select a compilation mode.
+The mode controls optimization, debug information and `NDEBUG`. The `debug` and
+`release` presets also set hardening, LTO and inline tests.
+For example, `-m opt` alone keeps the default inline tests.
+
+| Mode | C++ flags |
+| --- | --- |
+| `dbg` (default) | `-g` |
+| `opt` | `-g0 -O2 -DNDEBUG` |
+| `fastbuild` | Compiler defaults |
+
+| Preset | Mode | libc++ checks | LTO | Inline tests |
 | --- | --- | --- | --- | --- |
-| `debug` | `-O0 -g` | Debug | Off | Enabled |
-| `release` | `-O2 -DNDEBUG` | Fast | Thin | Disabled |
+| `debug` (default) | `dbg` | Debug | Off | Enabled |
+| `release` | `opt` | Fast | Thin | Disabled |
 
 ```sh
 buck2 run //example/app:app -m release -m asan
@@ -186,41 +238,67 @@ buck2 build '//example/app:app?debug' '//example/app:app?release+asan'
 
 The last command requests two configurations of one target in the same build.
 Each gets its own dependency graph, including the standard library modules.
-Use the following aliases with either preset.
 
 | Setting | Modifiers |
 | --- | --- |
-| Sanitizer | `asan`, `tsan`, `ubsan`, `no_sanitize` (default) |
+| Sanitizer | `asan`, `tsan`, `ubsan`, `lsan`, `no_sanitize` (default) |
 | libc++ checks | `hardening_none`, `hardening_fast`, `hardening_extensive`, `hardening_debug` |
-| Standard library | `libcxx`, `libstdcxx`, `stdlib_driver` (default) |
 | Exceptions | `exceptions` (default), `no_exceptions` |
 | RTTI | `rtti` (default), `no_rtti` |
-| Link-time optimization | `no_lto`, `thinlto`, `full_lto` |
+| Link-time optimization | `no_lto`, `thin_lto` (also `thinlto`), `full_lto` |
 | Inline tests | `tests`, `no_tests` |
 
-### Toolchain settings
+### Toolchain arguments and features
 
-The [project toolchain](toolchains/BUCK) uses `select` to turn constraints
-such as `root//platforms:sanitizer[address]` into compiler and linker flags.
-`clang_toolchain` defaults to C++23 and accepts `standard = "26"`.
-The compiler receives `compile_flags` and `cxx_flags`. The linker receives
-`link_flags`. Sanitizers and LTO need flags at both compile and link
-time. Prebuilt archives retain their
-original instrumentation and ABI.
+Clang needs `-stdlib` during dependency scanning, compilation and linking.
+Passing linker selection flags during compilation, however, can fail under
+`-Werror`. The [Buck2 rules](rules/features.bzl) implement a subset of the
+[rule-based toolchain model in Bazel rules_cc](https://github.com/bazelbuild/rules_cc/tree/0.2.31/cc/toolchains).
+Each `cc_args` declares which actions receive its arguments. Use the
+[action group names](https://github.com/bazelbuild/rules_cc/blob/0.2.31/cc/toolchains/actions/BUILD#L233-L309)
+as strings in Buck2.
 
-With `import std`, the compiler reads library definitions from a BMI.
-Set hardening, exception handling, RTTI and the standard library choice on the
-toolchain so they reach both the BMI and its consumers. A target's private
-`compiler_flags` affect only its own scans and compilations. Its `link_flags`
-follow the objects into the final link.
+```python
+load("@rules_cpp//:defs.bzl", "cc_args", "cc_feature", "cc_toolchain")
 
-The [standard library action](rules/stdlib.py) asks the selected Clang driver
-for `-print-library-module-manifest-path` with the configured C++ flags.
-It resolves source paths and system include directories relative to the
-manifest and compiles `std` and `std.compat` on demand. The example pins
-clangup's `libcxx` toolchain. Switching to libstdc++ requires a compatible
-host installation with module sources and a manifest for `import std`.
-Targets that only use headers do not query the manifest.
+cc_args(
+    name = "stdlib",
+    actions = ["cpp_compile_actions", "cpp20_module_actions", "link_actions"],
+    args = ["-stdlib=libc++"],
+)
+cc_args(name = "debug_info", actions = ["source_compile_actions"], args = ["-g"])
+cc_feature(name = "dbg", feature_name = "dbg", args = [":debug_info"])
+cc_toolchain(
+    name = "clang",
+    prefix = read_root_config("clangup", "prefix"),
+    args = [":stdlib"],
+    known_features = [":dbg"],
+    enabled_features = [":dbg"],
+    visibility = ["PUBLIC"],
+)
+```
+
+`cc_toolchain` applies its `args` first, then the enabled `cc_feature` groups
+in `known_features` order. The example uses Buck2 `select` to choose
+`enabled_features` from the active constraints. The rules support these
+action groups for the local Clang build.
+
+| Group | Receives the arguments |
+| --- | --- |
+| `cpp_compile_actions` | Ordinary C++ compilations, including the test runner and object-only partitions |
+| `compile_actions` | Same as `cpp_compile_actions` for C++ sources |
+| `cpp20_module_actions` | P1689 scans of all sources and compilations that emit a BMI, including `std` and `std.compat` |
+| `source_compile_actions` | All the above, including scans |
+| `link_actions` | Executable and test links |
+
+A preprocessor definition can change which modules a file imports. Keep it
+consistent across scanning and compilation by choosing `source_compile_actions`,
+which includes both C++ groups. Clang emits the object and BMI together.
+
+`cc_toolchain` defaults to C++23 and accepts `standard = "26"`. Use
+`compile_flags`, `cxx_flags` and `link_flags` for extra flags.
+A target's own `compiler_flags` affect only its scans and compilations.
+Its `link_flags` follow its objects into the final link.
 
 ### Inline tests
 
@@ -257,7 +335,7 @@ compilation database includes reachable project sources and materializes the
 BMI files that their commands reference. Point clangd at its output directory.
 
 The rules run locally and assume immutable toolchain paths. Buck2 tracks
-declared sources and optional `clang_toolchain(inputs = ...)` artifacts.
+declared sources and optional `cc_toolchain(inputs = ...)` artifacts.
 Changes in place to system packages, tools, or the sysroot can require a
 clean build. These host inputs make the rules unsuitable for shared remote
 caches.

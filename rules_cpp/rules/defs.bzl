@@ -1,9 +1,13 @@
 """Public entry points for clangup-backed C++ libraries and executables."""
 
+load(":features.bzl", _cc_args = "cc_args", _cc_feature = "cc_feature")
 load(":modules.bzl", "compile_units")
-load(":toolchain.bzl", "ClangInfo", "clang_dep", _clang_toolchain = "clang_toolchain")
+load(":toolchain.bzl", "ClangInfo", "clang_dep", _cc_toolchain = "cc_toolchain")
 
-clang_toolchain = _clang_toolchain
+cc_toolchain = _cc_toolchain
+clang_toolchain = _cc_toolchain
+cc_args = _cc_args
+cc_feature = _cc_feature
 
 _Library = provider(fields = ["exported_include_dirs", "index"])
 
@@ -33,7 +37,7 @@ def _emit(ctx, spec, indices):
 def _impl(ctx):
     tc = ctx.attrs._tc[ClangInfo]
     owner = ctx.attrs.module
-    flags = tc.cxxflags + ctx.attrs.compiler_flags
+    flags = list(ctx.attrs.compiler_flags)
     section_flag = None
     if ctx.attrs.inline_tests and tc.enable_tests:
         section = "rules_cpp_" + owner.replace("_", "_u").replace(".", "_d")

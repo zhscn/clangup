@@ -1,5 +1,5 @@
 version: 1
 toolchain:
-  default: libcxx@23.1.8-1
+  default: default@23.1.8-1
 tools:
   buck2: "2026-12-15"
