@@ -1033,6 +1033,31 @@ cc_toolchain(""",
             ["leaf.cppm"], ["leaf.cppm", "mid.cppm", "both.cc", "main.cc"]
         )
 
+    def test_unit_outputs(self):
+        self.write(
+            "client/BUCK",
+            'load("@rules_cpp//:defs.bzl", "cpp_binary")\ncpp_binary(name="app")',
+        )
+        self.write("client/src/core.cppm", "export module core;\nexport import :part;")
+        self.write(
+            "client/part.cc", "export module core:part; export int n(){return 1;}"
+        )
+        self.write("client/unused.cc", "module core:unused;")
+        self.write("client/main.cc", "import core;\nint main(){return n();}")
+        target = "//client:app"
+        self.assertTrue(self.output(target + "[bmi][src/core.cppm]").is_file())
+        commands = self.actions()
+        self.assertNotIn("cpp_link", commands)
+        self.assertFalse(
+            any(
+                a.startswith("cpp_compile ") and a.endswith(("unused.cc", "main.cc"))
+                for a in commands
+            )
+        )
+        for suffix in ["[bmi][part.cc]", "[object][unused.cc]", "[object][main.cc]"]:
+            self.assertTrue(self.output(target + suffix).is_file())
+        self.buck2("build", target + "[bmi][unused.cc]", error="does not emit a BMI")
+
     def test_partitions(self):
         self.write(
             "core/BUCK",
