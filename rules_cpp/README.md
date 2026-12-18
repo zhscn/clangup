@@ -587,6 +587,20 @@ buck2 build '//example/app:app[compilation-database]' --show-output
 buck2 run '//example/net:net[test]'
 ```
 
+### Prepare one file for an editor
+
+```sh
+db=$(buck2 build '//example/app:app[prepare][main.cc]' --show-full-simple-output)
+clang-tidy -p "$(dirname "$db")" example/app/main.cc
+```
+
+The selected target and modifiers determine the command even for shared or
+generated sources. Buck2 materializes the inputs to that command, including
+imported BMIs. To run just a syntax check, execute its `arguments` in the
+recorded directory with `-c` replaced by `-fsyntax-only`. Use the full
+compilation database for project indexing and `[module-sources]` for
+cross-target source checks.
+
 ### Explain a rebuild
 
 Build `//example/app:app[impact]` for the configured native graph. Look up a

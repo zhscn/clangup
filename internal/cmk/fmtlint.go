@@ -17,6 +17,8 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+
+	"github.com/zhscn/clangup/internal/cxxtools"
 )
 
 var cppSourceExts = map[string]bool{
@@ -53,22 +55,6 @@ func isCppFile(path string) bool {
 	return cppHeaderExts[ext]
 }
 
-func gitList(root string, args ...string) ([]string, error) {
-	cmd := exec.Command("git", append([]string{"-C", root}, args...)...)
-	out, err := cmd.Output()
-	if err != nil {
-		return nil, fmt.Errorf("git %s: %w", strings.Join(args, " "), err)
-	}
-	var files []string
-	for line := range strings.Lines(string(out)) {
-		line = strings.TrimSpace(line)
-		if line != "" {
-			files = append(files, line)
-		}
-	}
-	return files, nil
-}
-
 // selectFiles resolves the file selection shared by fmt and lint into
 // absolute paths. Without an explicit mode it selects changes relative to
 // HEAD.
@@ -87,15 +73,15 @@ func selectFiles(p *Project, all, staged, unstaged bool, ignore []string, verbos
 	var err error
 	switch {
 	case all:
-		files, err = gitList(p.Root, "ls-files")
+		files, err = cxxtools.GitList(p.Root, "ls-files")
 	case staged:
-		files, err = gitList(p.Root, "diff", "--name-only", "--cached")
+		files, err = cxxtools.GitList(p.Root, "diff", "--name-only", "--cached")
 	case unstaged:
-		files, err = gitList(p.Root, "diff", "--name-only")
+		files, err = cxxtools.GitList(p.Root, "diff", "--name-only")
 	default:
-		files, err = gitList(p.Root, "diff", "--name-only", "HEAD")
+		files, err = cxxtools.GitList(p.Root, "diff", "--name-only", "HEAD")
 		if err != nil {
-			files, err = gitList(p.Root, "diff", "--name-only", "--cached")
+			files, err = cxxtools.GitList(p.Root, "diff", "--name-only", "--cached")
 		}
 	}
 	if err != nil {
@@ -253,26 +239,6 @@ func resolveExplicitPaths(root string, paths []string, ignore []string, verbose 
 	return resolved, nil
 }
 
-func verifyGitRef(root, ref string) bool {
-	cmd := exec.Command("git", "-C", root, "rev-parse", "--verify", "--quiet", ref+"^{commit}")
-	return cmd.Run() == nil
-}
-
-func resolveBranchBase(root, requested string) (string, error) {
-	if requested != "" && requested != "auto" {
-		if !verifyGitRef(root, requested) {
-			return "", fmt.Errorf("branch base %q is not a valid git ref", requested)
-		}
-		return requested, nil
-	}
-	for _, candidate := range []string{"origin/main", "main"} {
-		if verifyGitRef(root, candidate) {
-			return candidate, nil
-		}
-	}
-	return "", errors.New("cannot resolve branch base; pass --branch=<ref>")
-}
-
 func filterScopedFiles(p *Project, candidates []string, ignore []string, verbose bool, out io.Writer) ([]string, error) {
 	seen := map[string]bool{}
 	var files []string
@@ -315,16 +281,16 @@ func selectScopedFiles(p *Project, scope scopeOptions, ignore []string, verbose 
 	var err error
 	switch {
 	case scope.Commit != "":
-		if !verifyGitRef(p.Root, scope.Commit) {
+		if !cxxtools.VerifyGitRef(p.Root, scope.Commit) {
 			return nil, fmt.Errorf("commit %q is not a valid git ref", scope.Commit)
 		}
-		candidates, err = gitList(p.Root, "diff", "--name-only", "--diff-filter=AM", scope.Commit+"^!")
+		candidates, err = cxxtools.GitList(p.Root, "diff", "--name-only", "--diff-filter=AM", scope.Commit+"^!")
 	case scope.Branch != "":
-		base, baseErr := resolveBranchBase(p.Root, scope.Branch)
+		base, baseErr := cxxtools.ResolveBranchBase(p.Root, scope.Branch)
 		if baseErr != nil {
 			return nil, baseErr
 		}
-		candidates, err = gitList(p.Root, "diff", "--name-only", "--diff-filter=AM", base+"...HEAD")
+		candidates, err = cxxtools.GitList(p.Root, "diff", "--name-only", "--diff-filter=AM", base+"...HEAD")
 	case scope.All:
 		files, gitErr := selectFiles(p, true, false, false, ignore, verbose)
 		if gitErr == nil {
@@ -630,8 +596,7 @@ func cmdFmt(explicitPaths []string, options fmtOptions, out, errOut io.Writer) e
 			if err != nil {
 				return res{}, err
 			}
-			cmd := exec.Command(clangFormat, abs)
-			cmd.Dir = p.Root
+			cmd := cxxtools.Command(p.Root, clangFormat, abs)
 			var stdout, stderr bytes.Buffer
 			cmd.Stdout = &stdout
 			cmd.Stderr = &stderr
@@ -657,8 +622,7 @@ func cmdFmt(explicitPaths []string, options fmtOptions, out, errOut io.Writer) e
 			}, nil
 		}
 		if checkMode {
-			cmd := exec.Command(clangFormat, "--output-replacements-xml", abs)
-			cmd.Dir = p.Root
+			cmd := cxxtools.Command(p.Root, clangFormat, "--output-replacements-xml", abs)
 			output, err := cmd.CombinedOutput()
 			if err != nil {
 				return res{}, fmt.Errorf("%s: %s", abs, strings.TrimSpace(string(output)))
@@ -679,8 +643,7 @@ func cmdFmt(explicitPaths []string, options fmtOptions, out, errOut io.Writer) e
 		if err != nil {
 			return res{}, err
 		}
-		cmd := exec.Command(clangFormat, "-i", abs)
-		cmd.Dir = p.Root
+		cmd := cxxtools.Command(p.Root, clangFormat, "-i", abs)
 		outBytes, err := cmd.CombinedOutput()
 		if err != nil {
 			return res{}, fmt.Errorf("%s: %s", abs, strings.TrimSpace(string(outBytes)))
@@ -762,28 +725,7 @@ func compileDBFiles(buildDir string) ([]string, error) {
 	if err != nil {
 		return nil, fmt.Errorf("no compile_commands.json in %s; run `cmk config` first", buildDir)
 	}
-	var entries []struct {
-		Directory string `json:"directory"`
-		File      string `json:"file"`
-	}
-	if err := json.Unmarshal(data, &entries); err != nil {
-		return nil, err
-	}
-	seen := map[string]bool{}
-	var files []string
-	for _, e := range entries {
-		f := e.File
-		if !filepath.IsAbs(f) {
-			f = filepath.Join(e.Directory, f)
-		}
-		f = filepath.Clean(f)
-		if !seen[f] {
-			seen[f] = true
-			files = append(files, f)
-		}
-	}
-	sort.Strings(files)
-	return files, nil
+	return cxxtools.DatabaseFiles(data)
 }
 
 func lintCommandArgs(dir string, cfg LintCfg, warningsAsErrors, fix, useColor bool) []string {
@@ -1210,8 +1152,7 @@ func cmdLint(explicitPaths []string, options lintOptions, out, errOut io.Writer)
 			args = append(args, "--export-fixes="+filepath.Join(fixesDir, fmt.Sprintf("fix-%06d.yaml", it.idx)))
 		}
 		args = append(args, it.file)
-		cmd := exec.Command(clangTidy, args...)
-		cmd.Dir = p.Root
+		cmd := cxxtools.Command(p.Root, clangTidy, args...)
 		var stdout, stderr bytes.Buffer
 		cmd.Stdout = &stdout
 		cmd.Stderr = &stderr
