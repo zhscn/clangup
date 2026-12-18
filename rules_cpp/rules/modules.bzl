@@ -8,7 +8,7 @@ _Reports = transitive_set(json_projections = {
     "commands": lambda item: item.commands,
     "plans": lambda item: item.plans,
 })
-_Index = provider(fields = ["reports", "primaries", "objects", "owners", "link_flags"])
+_Index = provider(fields = ["runtime", "reports", "primaries", "objects", "owners", "link_flags"])
 
 def _clang_action(actions, spec, usage, path, category, cmd, filter_bmis = False):
     # Macros can change imports, and a value change can leave P1689 identical.
@@ -192,6 +192,8 @@ def _compile(actions, spec, usage, modules, path, unit, emit):
 def _link(actions, spec, inputs, output, test):
     tc = spec.tc
     cmd = cmd_args(tc.cxx, tc.ldflags, hidden = tc.inputs)
+    if spec.runtime:
+        cmd.add("-Wl,-rpath,$ORIGIN/runtime")
     if test:
         runner = actions.declare_output("test_main.o", has_content_based_path = True)
         actions.run(
@@ -211,6 +213,7 @@ def _graph(actions, spec, scan_info, scans, ordinary, deps, external, outputs):
     owners = {}
     link = []
     link_flags = {spec.label: spec.link_flags}
+    runtime = {}
     children = []
     commands = {}
     if external:
@@ -230,6 +233,10 @@ def _graph(actions, spec, scan_info, scans, ordinary, deps, external, outputs):
         modules.update(index.primaries)
         if forward:
             published.update(index.primaries)
+        for soname, lib in index.runtime.items():
+            if soname in runtime and runtime[soname] != lib:
+                fail("Conflicting shared libraries named " + soname)
+            runtime[soname] = lib
         link.extend(index.objects)
         link_flags.update(index.link_flags)
         children.append(index.reports)
@@ -272,7 +279,7 @@ def _graph(actions, spec, scan_info, scans, ordinary, deps, external, outputs):
     # The last occurrence of a shared dependency follows every dependent.
     link = list(reversed(dedupe(list(reversed(link)))))
     all_objs = objects.values() + link
-    if not spec.binary:
+    if not spec.binary and not spec.shared_lib:
         archive = spec.prebuilt
         if not archive:
             archive = actions.declare_output("static/library.a", has_content_based_path = True)
@@ -283,6 +290,28 @@ def _graph(actions, spec, scan_info, scans, ordinary, deps, external, outputs):
             )
         if outputs:
             actions.run(cmd_args("/bin/cp", archive, outputs["archive"]), category = "cpp_archive_output", local_only = True)
+    if "runtime" in outputs:
+        actions.copied_dir(outputs["runtime"], runtime)
+    selected = all_objs
+    if spec.shared:
+        lib = spec.shared_lib
+        if not lib:
+            lib = actions.declare_output("dynamic/" + spec.soname, has_content_based_path = True)
+            actions.run(
+                cmd_args(spec.tc.cxx, spec.tc.ldflags, "-shared", "-Wl,-soname," + spec.soname,
+                         "-Wl,-rpath,$ORIGIN", all_objs, usage.link, link_flags.values(),
+                         "-o", lib.as_output(), hidden = spec.tc.inputs),
+                category = "cpp_shared_link",
+                local_only = True,
+            )
+        if spec.soname in runtime:
+            fail("Conflicting shared libraries named " + spec.soname)
+        runtime[spec.soname] = lib
+        selected = [lib]
+        if outputs:
+            actions.copied_dir(outputs["shared"], runtime)
+    elif spec.archive:
+        selected = [archive] + link
     reports = actions.tset(
         _Reports,
         value = struct(commands = commands, plans = {spec.label: plan}),
@@ -317,7 +346,8 @@ def _graph(actions, spec, scan_info, scans, ordinary, deps, external, outputs):
         reports = reports,
         primaries = published,
         owners = owners,
-        objects = [archive] + link if spec.archive else all_objs,
+        objects = selected,
+        runtime = runtime,
         link_flags = link_flags,
     )]
 
