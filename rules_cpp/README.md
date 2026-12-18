@@ -846,3 +846,26 @@ Build the archive subtarget and inspect `buck2 log what-ran` for the
 `cpp_archive` executor and cache status. The local copy step materializes the
 archive. If a tool cannot run on the worker, verify its architecture, loader,
 declared inputs and platform image before enabling shared cache uploads.
+
+## Reuse verified source downloads
+
+Run the source command from the clangup repository before Buck2 analysis.
+Record the upstream URL, SHA-256 or full Git commit and ordered patches in
+the consuming project's setup script. Choose a new destination for each
+source revision or patch set.
+
+```sh
+go run ./cmd/source -url "$url" -sha256 "$digest" -out "$vendor/lib" fix.patch
+go run ./cmd/source -offline -url "$repo" -commit "$commit" -out "$vendor/other"
+```
+
+The command shares cmk's download cache under `CMK_CACHE_DIR` or the XDG
+cache directory. Archive extraction strips the first directory. Git sources
+use an exact commit. Each checkout applies patches separately and records the
+input digest in `source.sha256`. A missing or corrupt offline entry fails
+before publishing the destination. Include the prepared tree in
+`cmake_project` or declare its files in native rules. Buck2 tracks the
+resulting file contents.
+
+The source command leaves `cmk.lock` unchanged. cmk still resolves its recipe
+pins and clangup maintains tool pins. Each build system builds its own outputs.
