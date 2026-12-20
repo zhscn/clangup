@@ -9,6 +9,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -75,6 +76,15 @@ func TestBuckToolsIntegration(t *testing.T) {
 	if prefix := os.Getenv("LLVM_PREFIX"); prefix != "" {
 		write(".buckconfig.local", "[rules_cpp]\nllvm_prefix = "+prefix)
 	}
+	// Exercise a workspace-selected interpreter for every embedded BXL action.
+	write("bootstrap", `#!/bin/sh
+echo "$*" >> "$0.log"
+exec python3 "$@"`)
+	if err := os.Chmod("bootstrap", 0755); err != nil {
+		t.Fatal(err)
+	}
+	common := "buck/toolchains/common.bzl"
+	write(common, strings.Replace(read(common), "system_python_bootstrap_toolchain(", "system_python_bootstrap_toolchain(interpreter = "+strconv.Quote(filepath.Join(root, "bootstrap"))+", ", 1))
 	original := read(".buckconfig")
 	run(0, "modules", "check")
 	write("generated/BUCK", `load("@rules_cpp//:defs.bzl", "cpp_module")
@@ -227,6 +237,12 @@ cpp_module_binary(name="app")`)
 	run(0, "lint", "//mini:app")
 	if log := whatRan(); !strings.Contains(log, "cpp_tidy root//mini:app a.cc") || strings.Contains(log, "cpp_tidy root//mini:app b.cc") {
 		t.Fatal(log)
+	}
+	log := read("bootstrap.log")
+	for _, action := range []string{"fmt", "lint", "merge", "combine", "impact"} {
+		if !strings.Contains(log, "checks.py "+action+" ") {
+			t.Fatalf("bootstrap interpreter missed %s: %s", action, log)
+		}
 	}
 	if read(".buckconfig") != original {
 		t.Fatal("modified .buckconfig")

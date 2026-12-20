@@ -35,7 +35,7 @@ _module_checks = dynamic_actions(
 def _check(ctx):
     target = ctx.attrs.target
     tools = ctx.attrs.tools[ModuleTools]
-    driver = cmd_args("/usr/bin/python3", "-B", ctx.attrs.driver)
+    driver = ctx.attrs.tools[RunInfo]
     database = target[CxxCompilationDbInfo]
     module = target.get(ModuleCompilationInfo)
     files = {src: True for src in database.info if src.is_source}
@@ -100,6 +100,5 @@ source_check = anon_rule(
         "tools": attrs.dep(),
         "kind": attrs.string(),
         "config": attrs.string(),
-        "driver": attrs.source(),
     },
 )

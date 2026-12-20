@@ -33,7 +33,6 @@ def _dirs(ctx):
 def _reports(ctx, kind):
     tools = ctx.analysis(ctx.configured_targets("cmk_bxl//:tools", modifiers = ctx.modifiers)).as_dependency()
     actions = ctx.bxl_actions().actions
-    driver = ctx.fs.source("cmk_bxl//checks.py")
     labels = []
     requests = []
     configs = [json.decode(arg) for arg in ctx.cli_args.config]
@@ -47,7 +46,7 @@ def _reports(ctx, kind):
                 ])]
                 requests.append((source_check, {
                     "kind": name, "target": result.as_dependency(), "tools": tools,
-                    "driver": driver, "config": sha256(json.encode(inputs)),
+                    "config": sha256(json.encode(inputs)),
                 }))
     results = ctx.resolve(actions, actions.anon_targets(requests).promise)
     outputs = [result[DefaultInfo].default_outputs[0] for result in results]
@@ -56,7 +55,7 @@ def _reports(ctx, kind):
         if kind == "all":
             report = actions.declare_output(str(i) + ".json")
             actions.run(
-                cmd_args("/usr/bin/python3", "-B", driver, "combine", outputs[i * 2], outputs[i * 2 + 1], report.as_output()),
+                cmd_args(tools[RunInfo], "combine", outputs[i * 2], outputs[i * 2 + 1], report.as_output()),
                 category = "cpp_check_all",
                 identifier = label,
                 local_only = True,
