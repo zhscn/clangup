@@ -415,7 +415,7 @@ cmk collects exports in dependency name order before appending project, preset, 
 
 ### `cmk` commands
 
-- **`cmk new <name> --buck2`** — Create a [standalone rules_cpp project](workflow.md#start-a-buck2-project) in a new directory. The starter includes a module, inline tests and an application. CMake template options including `--modules` do not apply.
+- **`cmk new <name> --buck2[=<version>]`** — Create a [standalone rules_cpp project](workflow.md#start-a-buck2-project) in a new directory. The default is the highest stable rules_cpp tag. Use `--buck2=v0.1.0` or `--buck2=0.1.0` to select that rules_cpp tag. The starter includes a module, inline tests and an application. CMake template options including `--modules` do not apply.
 - **`cmk new <name> [-y|--yes] [--toolchain <sel|system>] [--launcher <ccache|sccache|none>] [--asan[=false] | --configs <list>] [--modules]`** (`n`) — Create a new C++23 project directory with detected toolchain/launcher defaults and common build configuration templates (`Debug`, `Release`, `Asan`, plus commented/selectable `Ubsan`, `Tsan`, `Fuzz`, and stdlib hardening). `--configs` accepts a comma-separated combination of `asan`, `ubsan`, `tsan`, `fuzz`, `hardening`, or `none` (mutually exclusive with `--asan`). Pass `--modules` to scaffold a module library in `src/`, an application in `app/`, and a CTest target in `tests/` controlled by `BUILD_TESTING`.
 - **`cmk init [-f|--force] [-y|--yes] [--toolchain <sel|system>] [--launcher <ccache|sccache|none>] [--asan] [--gitignore]`** — Detect host/project defaults and generate `cmk.yaml`.
 - **`cmk config [-p <preset> | -b <dir>] [--fresh | --if-stale] [-- <cmake-args...>]`** (`c`) — Configure a managed build tree.

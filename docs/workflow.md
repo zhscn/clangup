@@ -36,11 +36,16 @@ cmk new myapp --toolchain libcxx --launcher ccache --asan=false
 
 ### Start a Buck2 project
 
-Use Python 3.11+ and choose a new directory outside other Buck2 workspaces.
-`cmk` downloads a pinned [rules_cpp](https://github.com/zhscn/rules_cpp)
-archive, verifies its SHA-256 even on cache hits, and runs its starter.
-The project owns the copied rules, configuration and toolchains. Keep them
-in Git with the Buck2 launcher. Build and test directly with Buck2.
+Install Git and Python 3.11+ and choose a new directory outside other Buck2
+workspaces. By default, `cmk new demo --buck2` selects the highest stable
+[rules_cpp](https://github.com/zhscn/rules_cpp/tags) tag by version number
+(`vMAJOR.MINOR.PATCH`). To choose a specific version, run
+`cmk new demo --buck2=v0.1.0`.
+
+Both forms query GitHub, check out the commit behind the selected tag in
+a temporary directory and run its `new.py`. Commit the copied rules,
+configuration, toolchains and Buck2 launcher to your project. Subsequent
+builds use those files and do not query rules_cpp for updates.
 
 ```sh
 cmk new demo --buck2

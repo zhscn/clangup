@@ -178,6 +178,9 @@ func newNewCommand() *cobra.Command {
 		Args:    cobra.ExactArgs(1),
 		RunE: func(command *cobra.Command, args []string) error {
 			flags := command.Flags()
+			if flags.Changed("buck2") && options.RulesVersion == "" {
+				return fmt.Errorf("use --buck2 or --buck2=v0.1.0")
+			}
 			options.ToolchainSet = flags.Changed("toolchain")
 			options.LauncherSet = flags.Changed("launcher")
 			options.AsanSet = flags.Changed("asan")
@@ -191,7 +194,8 @@ func newNewCommand() *cobra.Command {
 	flags.StringVar(&options.Launcher, "launcher", "", "Compiler launcher (ccache, sccache, or 'none')")
 	flags.BoolVar(&options.Asan, "asan", true, "Include an Asan build configuration")
 	flags.StringSliceVar(&options.Configs, "configs", nil, "Extra build configurations (asan,ubsan,tsan,fuzz,hardening, or none)")
-	flags.BoolVar(&options.Buck2, "buck2", false, "Create a standalone rules_cpp project with Buck2")
+	flags.StringVar(&options.RulesVersion, "buck2", "", "Create a Buck2 project with the latest stable rules_cpp tag or a specific `version` (e.g. --buck2=v0.1.0)")
+	flags.Lookup("buck2").NoOptDefVal = "latest"
 	flags.BoolVar(&options.Modules, "modules", false, "Scaffold a C++23 module library, application, and test")
 	for _, flag := range []string{"modules", "asan", "configs", "toolchain", "launcher"} {
 		command.MarkFlagsMutuallyExclusive("buck2", flag)

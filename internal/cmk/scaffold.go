@@ -146,7 +146,7 @@ func scaffoldIsGCC(selector string) bool {
 }
 
 type newOptions struct {
-	Buck2        bool
+	RulesVersion string
 	Yes          bool
 	Toolchain    string
 	Launcher     string
@@ -851,8 +851,8 @@ func runNew(name string, options newOptions, in io.Reader, errOut io.Writer, int
 		return fmt.Errorf("%s already exists", dir)
 	}
 
-	if options.Buck2 {
-		return newBuckProject(dir, errOut)
+	if options.RulesVersion != "" {
+		return newBuckProject(dir, options.RulesVersion, errOut)
 	}
 
 	env := detectHostEnv()

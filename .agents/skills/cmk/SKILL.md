@@ -66,7 +66,8 @@ use the docs from the revision being edited.
 ## Buck2 projects
 
 Use `cmk new demo --buck2` in a new directory outside other Buck2 workspaces.
-This runs a pinned rules_cpp starter with Python 3.11+. Use the project's
+With Git and Python 3.11+, cmk runs the latest stable rules_cpp starter.
+Use `--buck2=v0.1.0` to select an exact tag. Use the project's
 `./buck2` for builds and tests. Check DotSlash on PATH and the local LLVM
 prefix in `.buckconfig.local`. Run `./buck2 run toolchains//:doctor`,
 `./buck2 test //math:math` and `./buck2 run //app:app -m release`.

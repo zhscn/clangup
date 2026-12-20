@@ -12,23 +12,60 @@ import (
 
 func TestNewBuckProjectGuards(t *testing.T) {
 	t.Chdir(t.TempDir())
-	t.Setenv("CMK_CACHE_DIR", t.TempDir())
-	if err := os.MkdirAll(downloadsDir(), 0755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(downloadsDir(), rulesSHA256), []byte("corrupt"), 0644); err != nil {
-		t.Fatal(err)
-	}
-	for _, arg := range []string{"--modules", "--toolchain=system", "--configs=none", "--asan=false", "--launcher=none", "-y"} {
+	for _, args := range [][]string{
+		{"--buck2", "--modules"}, {"--buck2", "--toolchain=system"}, {"--buck2", "--configs=none"},
+		{"--buck2", "--asan=false"}, {"--buck2", "--launcher=none"},
+		{"--buck2=v0.1.0", "--modules"}, {"--buck2="}, {"--buck2=main"}, {"--buck2=v1.*"},
+	} {
 		var out bytes.Buffer
-		if Run([]string{"new", "demo", "--buck2", arg}, &out, &out, "test") == 0 {
-			t.Fatal(arg)
-		}
-		if strings.Contains(out.String(), "checksum mismatch") != (arg == "-y") {
-			t.Fatalf("%s: %s", arg, out.String())
+		if Run(append([]string{"new", "demo"}, args...), &out, &out, "test") == 0 {
+			t.Fatal(args)
 		}
 		if _, err := os.Stat("demo"); !os.IsNotExist(err) {
 			t.Fatal("unexpected project directory")
+		}
+	}
+}
+
+func TestNewBuckProjectVersions(t *testing.T) {
+	repo := initGitRepo(t)
+	t.Chdir(t.TempDir())
+	t.Setenv("GIT_CONFIG_COUNT", "1")
+	t.Setenv("GIT_CONFIG_KEY_0", "url.file://"+repo+".insteadOf")
+	t.Setenv("GIT_CONFIG_VALUE_0", rulesRepo)
+	commit := func(value string) {
+		t.Helper()
+		script := fmt.Sprintf("import pathlib, sys\np = pathlib.Path(sys.argv[1])\np.mkdir()\n(p / 'version').write_text(%q)\n", value)
+		if err := os.WriteFile(filepath.Join(repo, "new.py"), []byte(script), 0644); err != nil {
+			t.Fatal(err)
+		}
+		gitRun(t, repo, "add", "new.py")
+		gitRun(t, repo, "commit", "-qm", value)
+	}
+	commit("old")
+	gitRun(t, repo, "tag", "v2.0.0-rc.1")
+	gitRun(t, repo, "tag", "v5.1")
+	gitRun(t, repo, "branch", "v9.0.0")
+	if _, _, err := resolveRulesTag("latest"); err == nil {
+		t.Fatal("selected a non-stable tag")
+	}
+	gitRun(t, repo, "tag", "v0.9.0")
+	commit("new")
+	gitRun(t, repo, "tag", "-a", "v0.10.0", "-m", "release")
+	if _, _, err := resolveRulesTag("v9.0.0"); err == nil {
+		t.Fatal("selected a branch")
+	}
+	for _, tc := range []struct{ dir, flag, want string }{
+		{"latest", "--buck2", "new"}, {"explicit", "--buck2=v0.9.0", "old"},
+		{"numeric", "--buck2=0.10.0", "new"}, {"stable", "--buck2=latest", "new"},
+	} {
+		args := []string{"new", tc.flag, tc.dir, "-y"}
+		var out bytes.Buffer
+		if Run(args, &out, &out, "test") != 0 {
+			t.Fatal(out.String())
+		}
+		if got, err := os.ReadFile(filepath.Join(tc.dir, "version")); err != nil || string(got) != tc.want {
+			t.Fatalf("%s: got %q, %v", tc.dir, got, err)
 		}
 	}
 }

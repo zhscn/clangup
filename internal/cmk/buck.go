@@ -1,47 +1,70 @@
 package cmk
 
 import (
-	"bytes"
-	"crypto/sha256"
 	"fmt"
 	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strings"
 
-	"github.com/zhscn/clangup/internal/clangup/archive"
 	"github.com/zhscn/cxxmodules/buck"
 )
 
-const (
-	rulesRevision = "cba4b2bc0851d8eaca6f0949c4f0a44e7197bbc6"
-	rulesSHA256   = "00affc4b9c6744881f9bbb3f7c18905334ad27f970ba1e9d54ed62defa7d517b"
-)
+const rulesRepo = "https://github.com/zhscn/rules_cpp.git"
 
-func newBuckProject(dir string, stderr io.Writer) error {
+var rulesTag = regexp.MustCompile(`^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$`)
+
+func resolveRulesTag(version string) (string, string, error) {
+	pattern := "refs/tags/v*"
+	if version != "latest" {
+		version = "v" + strings.TrimPrefix(version, "v")
+		if !rulesTag.MatchString(version) {
+			return "", "", fmt.Errorf("expected a rules_cpp version like v0.1.0")
+		}
+		pattern = "refs/tags/" + version
+	}
+	// Ask Git for numeric version order and include peeled annotated tags.
+	out, err := exec.Command("git", "ls-remote", "--tags", "--sort=-v:refname", rulesRepo, pattern, pattern+"^{}").Output()
+	if err != nil {
+		return "", "", fmt.Errorf("listing rules_cpp tags: %w", err)
+	}
+	var tag, commit string
+	for line := range strings.Lines(string(out)) {
+		sha, ref, ok := strings.Cut(strings.TrimSpace(line), "\trefs/tags/")
+		name, peeled := strings.CutSuffix(ref, "^{}")
+		if !ok || !fullShaRe.MatchString(sha) || !rulesTag.MatchString(name) {
+			continue
+		}
+		if tag == "" || (name == tag && peeled) {
+			tag, commit = name, sha
+		}
+	}
+	if tag == "" {
+		if version != "latest" {
+			return "", "", fmt.Errorf("rules_cpp tag %s not found", version)
+		}
+		return "", "", fmt.Errorf("no stable rules_cpp tags found")
+	}
+	return tag, commit, nil
+}
+
+func newBuckProject(dir, version string, stderr io.Writer) error {
 	dest, err := filepath.Abs(dir)
 	if err != nil {
 		return err
 	}
-	path, _, err := download("https://codeload.github.com/zhscn/rules_cpp/tar.gz/"+rulesRevision, rulesSHA256)
+	tag, commit, err := resolveRulesTag(version)
 	if err != nil {
 		return err
-	}
-	// download trusts cache hits. Verify cached code before running the generator.
-	data, err := os.ReadFile(path)
-	if err != nil {
-		return err
-	}
-	if fmt.Sprintf("%x", sha256.Sum256(data)) != rulesSHA256 {
-		return fmt.Errorf("rules_cpp checksum mismatch, remove %s and retry", path)
 	}
 	tmp, err := os.MkdirTemp("", "cmk-rules-")
 	if err != nil {
 		return err
 	}
 	defer os.RemoveAll(tmp)
-	if err := archive.ExtractReader(bytes.NewReader(data), tmp, archive.TarGzStripRoot); err != nil {
+	if err := gitCheckout(tmp, rulesRepo, tag, commit); err != nil {
 		return err
 	}
 	cmd := exec.Command("python3", "-I", filepath.Join(tmp, "new.py"), dest)
