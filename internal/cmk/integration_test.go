@@ -416,3 +416,72 @@ func TestIntegrationFormatDiscovery(t *testing.T) {
 		}
 	}
 }
+
+func TestIntegrationUserEnvironmentInvalidatesConfiguration(t *testing.T) {
+	p, root := itProject(t)
+	dir := filepath.Join(root, "build")
+	if err := p.treeAt(dir, "").configure(nil); err != nil {
+		t.Fatal(err)
+	}
+	check := func() {
+		t.Helper()
+		project, err := openProject()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if reason := itReason(t, project, dir); reason != "injected configuration changed" {
+			t.Fatalf("unexpected reason %q", reason)
+		}
+		if err := project.treeAt(dir, "").ensureConfigured(configureAuto); err != nil {
+			t.Fatal(err)
+		}
+		if reason := itReason(t, project, dir); reason != "" {
+			t.Fatalf("stale after configure: %s", reason)
+		}
+	}
+	for _, value := range []string{"one", "two"} {
+		if err := os.WriteFile(userConfigFileName, []byte("env: {LOCAL_CACHE: "+value+"}\n"), 0644); err != nil {
+			t.Fatal(err)
+		}
+		check()
+	}
+	if err := os.Remove(userConfigFileName); err != nil {
+		t.Fatal(err)
+	}
+	check()
+}
+
+func TestIntegrationSingleConfigPresets(t *testing.T) {
+	requireTools(t)
+	t.Chdir(t.TempDir())
+	for file, body := range map[string]string{
+		"CMakeLists.txt": "cmake_minimum_required(VERSION 3.27)\nproject(single NONE)\n",
+		"cmk.yaml": `version: 1
+cmake:
+  generator: Ninja
+  default-preset: debug
+  presets:
+    debug:
+      build-dir: build
+      variables:
+        CMAKE_BUILD_TYPE: Debug
+        ENABLE_TESTS: true
+    dev:
+      inherits: debug
+      variables:
+        CMAKE_BUILD_TYPE: RelWithDebInfo
+`,
+	} {
+		if err := os.WriteFile(file, []byte(body), 0644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var out, stderr strings.Builder
+	if code := Run([]string{"config", "-p", "dev", "--", "-Wno-dev"}, &out, &stderr, "test"); code != 0 {
+		t.Fatalf("config: %d %s", code, stderr.String())
+	}
+	cache, err := readCMakeCache("build/dev/CMakeCache.txt")
+	if err != nil || cache["CMAKE_BUILD_TYPE"] != "RelWithDebInfo" || cache["ENABLE_TESTS"] != "ON" || cache["CMAKE_GENERATOR"] != "Ninja" {
+		t.Fatalf("unexpected cache: %v %v", cache, err)
+	}
+}

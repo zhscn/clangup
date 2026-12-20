@@ -14,10 +14,7 @@ var configNameRe = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9_]*$`)
 
 var defaultConfigurations = []string{"Debug", "Release"}
 
-func effectiveGenerator(cfg *Config, preset *PresetCfg) string {
-	if preset != nil && preset.Generator != "" {
-		return preset.Generator
-	}
+func effectiveGenerator(cfg *Config) string {
 	if cfg.Configure.Generator != "" {
 		return cfg.Configure.Generator
 	}
@@ -30,17 +27,8 @@ func isMultiConfigGenerator(generator string) bool {
 		generator == "Xcode"
 }
 
-func isMultiConfig(cfg *Config, preset *PresetCfg) bool {
-	return isMultiConfigGenerator(effectiveGenerator(cfg, preset))
-}
-
-func hasMultiConfigPreset(cfg *Config) bool {
-	for _, preset := range cfg.Configure.Presets {
-		if isMultiConfig(cfg, preset) {
-			return true
-		}
-	}
-	return false
+func isMultiConfig(cfg *Config) bool {
+	return isMultiConfigGenerator(effectiveGenerator(cfg))
 }
 
 func configuredConfigurations(cfg *Config) []string {
@@ -53,8 +41,8 @@ func configuredConfigurations(cfg *Config) []string {
 	return names
 }
 
-func (p *Project) resolveConfig(preset *PresetCfg, explicit string) (string, error) {
-	if !isMultiConfig(p.Cfg, preset) {
+func (p *Project) resolveConfig(explicit string) (string, error) {
+	if !isMultiConfig(p.Cfg) {
 		if explicit != "" {
 			return "", fmt.Errorf("--config %q requires a multi-config generator", explicit)
 		}
@@ -141,7 +129,7 @@ func (p *Project) resolveManagedVariant(buildDir, presetName, configName string)
 	if preset == nil {
 		preset = presetForDir(p, dir)
 	}
-	configuration, err = p.resolveConfig(preset, configName)
+	configuration, err = p.resolveConfig(configName)
 	return dir, preset, configuration, err
 }
 

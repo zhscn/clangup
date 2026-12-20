@@ -46,7 +46,7 @@ cmake:
   default-configuration: Debug
   presets:
     default: {build-dir: build}
-    minimal: {build-dir: build-min, generator: Ninja, build-type: Release}
+    minimal: {build-dir: build-min}
   configurations:
     - {name: Debug}
     - {name: Release}
@@ -96,9 +96,8 @@ dependencies:
 	if got := runComplete(t, "build", "-c", ""); !eqStrings(got, []string{"Debug", "Release", "Asan"}) {
 		t.Fatalf("config completion = %v, want [Debug Release Asan]", got)
 	}
-	// Single-config preset exposes no --config completions.
-	if got := runComplete(t, "build", "-p", "minimal", "-c", ""); len(got) != 0 {
-		t.Fatalf("single-config preset completed --config: %v", got)
+	if got := runComplete(t, "build", "-p", "minimal", "-c", ""); !eqStrings(got, []string{"Debug", "Release", "Asan"}) {
+		t.Fatalf("minimal preset configuration completion: %v", got)
 	}
 	// `cmk build` completes all non-imported targets; `cmk run` completes only executables.
 	if got := runComplete(t, "build", ""); !eqStrings(got, []string{"app", "core"}) {

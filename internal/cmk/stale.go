@@ -230,7 +230,7 @@ func (t *buildTree) reconfigureReason(tc *Toolchain) string {
 	if injectionChanged(dir, stampArgs) {
 		return "injected configuration changed"
 	}
-	if mismatch := cacheToolMismatch(dir, p.tools, effectiveGenerator(p.Cfg, t.preset())); mismatch != "" {
+	if mismatch := cacheToolMismatch(dir, p.tools, effectiveGenerator(p.Cfg)); mismatch != "" {
 		return mismatch
 	}
 	stampInfo, err := os.Stat(filepath.Join(dir, injectionStampFile))

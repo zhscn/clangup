@@ -61,15 +61,7 @@ func cmdDoctor(out io.Writer) error {
 		}
 		p.tools = doctorTools
 		doctorBuildTool(c, "cmake", p.Cfg.Configure.Version, doctorTools.CMakeBin, doctorTools.CMakeBinDir != "")
-		needNinja := p.Cfg.Configure.Ninja != ""
-		if !needNinja {
-			for _, preset := range p.Cfg.Configure.Presets {
-				if strings.HasPrefix(strings.ToLower(effectiveGenerator(p.Cfg, preset)), "ninja") {
-					needNinja = true
-					break
-				}
-			}
-		}
+		needNinja := p.Cfg.Configure.Ninja != "" || strings.HasPrefix(strings.ToLower(effectiveGenerator(p.Cfg)), "ninja")
 		if needNinja {
 			doctorBuildTool(c, "ninja", p.Cfg.Configure.Ninja, doctorTools.NinjaBin, doctorTools.NinjaBinDir != "")
 		}
@@ -77,7 +69,7 @@ func cmdDoctor(out io.Writer) error {
 		checkTool(c, "cmake")
 	}
 
-	if p.Managed && hasMultiConfigPreset(p.Cfg) {
+	if p.Managed && isMultiConfig(p.Cfg) {
 		fmt.Fprintln(c.out, "configurations (multi-config):")
 		doctorConfigurations(c, p)
 	}
@@ -457,15 +449,7 @@ func moduleSources(manifest string) ([]string, error) {
 }
 
 func doctorConfigurations(c *doctorChecker, p *Project) {
-	for _, name := range presetNames(p.Cfg.Configure.Presets) {
-		preset := p.Cfg.Configure.Presets[name]
-		if !isMultiConfig(p.Cfg, preset) {
-			continue
-		}
-		c.ok("%s — %s (default: %s)", name,
-			strings.Join(configuredConfigurations(p.Cfg), ", "),
-			p.Cfg.Configure.DefaultConfiguration)
-	}
+	c.ok("%s (default: %s)", strings.Join(configuredConfigurations(p.Cfg), ", "), p.Cfg.Configure.DefaultConfiguration)
 	if len(configFlagArgs(p)) > 0 {
 		c.note("configuration flag edits are injected as CMAKE_<LANG>_FLAGS_<CONFIG> cache variables")
 	}

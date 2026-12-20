@@ -135,6 +135,25 @@ Generated `cmk.yaml` files begin with a `# yaml-language-server: $schema=...` he
 cmk schema -o .cache/cmk.schema.json
 ```
 
+When `cmk init` finds `third_party/`, `vendor/` or `external/`, it adds
+the matching globs to `lint.ignore` and creates `.clang-format-ignore`
+if the file is absent. Existing formatting exclusions stay intact.
+
+### Machine-specific settings
+
+Put shared environment defaults in `cmk.yaml`. For a local cache directory,
+create `cmk.user.yaml` next to it and keep the file out of Git.
+
+```yaml
+env:
+  CCACHE_DIR: /data/ccache
+```
+
+cmk reads only the `env` map from this file and merges it by key over the
+project environment. Changing the effective values triggers reconfiguration.
+Use `cmk env` to inspect the result. References such as `${VCPKG_ROOT}` in
+cache variables expand from the calling shell, so export those before running cmk.
+
 ### Use `cmk` without `cmk.yaml` (foreign CMake projects)
 
 `cmk.yaml` is optional for day-to-day commands. In any CMake repository with an existing configured build directory, `cmk` drives that tree without altering its generator, compiler, or cache:
@@ -152,14 +171,35 @@ cmk tu src/foo.cpp
 
 `cmk` separates **presets** (`-p/--preset`) from **configurations** (`-c/--config`):
 
-- A **preset** owns a build directory (`build/` by default), generator, and configure-time CMake cache variables.
+- A **preset** owns a build directory (`build/` by default) and configure-time CMake cache variables.
 - A **configuration** selects a build mode (`Debug`, `Release`, `Asan`, …) inside a `Ninja Multi-Config` build directory without reconfiguring CMake.
 
-When `cmake.generator` is omitted, `cmk` defaults to `Ninja Multi-Config` (or single-config `Ninja` for presets that declare `build-type`).
+All presets share `cmake.generator`, which defaults to `Ninja Multi-Config`.
+Use single-config Ninja when each build type needs its own configure-time
+options. In this example, `debug` uses `build/` and `release` uses
+`build/release/`. Select the latter with `cmk build -p release`.
+
+```yaml
+version: 1
+cmake:
+  generator: Ninja
+  default-preset: debug
+  presets:
+    debug:
+      build-dir: build
+      variables:
+        CMAKE_BUILD_TYPE: Debug
+    release:
+      variables:
+        CMAKE_BUILD_TYPE: Release
+```
+
+A preset may inherit another preset's cache variables. Each preset has
+its own directory, which defaults to `build/<name>` for explicit presets.
 
 ```sh
 cmk config                          # configure the default preset
-cmk config -p minimal               # configure a named preset
+cmk config -p release               # configure a named preset
 cmk config --fresh                  # wipe CMakeCache.txt and reconfigure
 cmk config --if-stale               # configure only when missing or stale
 cmk config -- -DENABLE_BENCH=ON     # pass ad-hoc defines (preserved on auto-reconfigure)
@@ -261,10 +301,9 @@ specific to linting. Keep flags required by the build in the build system.
 
 ### `cmk fmt` and `cmk lint`
 
-For path and Git selections, `format.ignore` and `lint.ignore` in `cmk.yaml`
-can exclude files before cmk invokes Clang. For example, `lint.ignore` skips
-translation units, while `HeaderFilterRegex` controls which diagnostics
-clang-tidy reports from included headers.
+`lint.ignore` in `cmk.yaml` excludes translation units from Git and directory
+selections. `HeaderFilterRegex` in `.clang-tidy` controls diagnostics from
+included headers. Use `.clang-format-ignore` for formatting exclusions.
 
 With no arguments, both commands inspect C/C++ files (`.c`, `.cc`, `.cpp`, `.cxx`, `.h`, `.hpp`, `.cppm`, `.ixx`, …) changed relative to `HEAD`, using the project toolchain's `clang-format` and `clang-tidy`:
 

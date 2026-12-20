@@ -106,7 +106,7 @@ func TestSelectLintScopeFilesCommitAndBranch(t *testing.T) {
 	gitRun(t, root, "add", ".")
 	gitRun(t, root, "commit", "-m", "feature")
 
-	p := &Project{Root: root, Cfg: &Config{Lint: FileScopeCfg{Ignore: []string{"generated/**"}}}}
+	p := &Project{Root: root, Cfg: &Config{Lint: LintCfg{Ignore: []string{"generated/**"}}}}
 	want := []string{added, tracked}
 	slices.Sort(want)
 	for name, options := range map[string]lintOptions{
@@ -278,11 +278,10 @@ func TestFmtBranchCommitDirAndJobsCLI(t *testing.T) {
 	gitRun(t, root, "branch", "-M", "main")
 	fakeFmt := writeFakeClangFormat(t, t.TempDir())
 	t.Setenv("PATH", filepath.Dir(fakeFmt)+":"+os.Getenv("PATH"))
-	cmkYAML := "version: 1\nformat:\n  ignore:\n    - vendor/**\n"
+	cmkYAML := "version: 1\n"
 	for rel, content := range map[string]string{
 		"cmk.yaml":          cmkYAML,
 		"src/base.cc":       "int ok = 1;\n",
-		"vendor/third.cc":   "// UNFORMATTED\n",
 		"build/build.ninja": "rule cc\n",
 		"build/gen.cc":      "// UNFORMATTED\n",
 	} {
@@ -294,7 +293,7 @@ func TestFmtBranchCommitDirAndJobsCLI(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	gitRun(t, root, "add", "cmk.yaml", "src/base.cc", "vendor/third.cc")
+	gitRun(t, root, "add", "cmk.yaml", "src/base.cc")
 	gitRun(t, root, "commit", "-m", "base")
 	gitRun(t, root, "checkout", "-q", "-b", "feature")
 
@@ -330,7 +329,7 @@ func TestFmtBranchCommitDirAndJobsCLI(t *testing.T) {
 		t.Fatalf("feat.cc = %q, expected FORMATTED", string(data))
 	}
 
-	// Passing project directory skips vendor/** and build/ (both still UNFORMATTED)
+	// Passing project directory skips unformatted generated files under build/
 	out.Reset()
 	errBuf.Reset()
 	if code := Run([]string{"fmt", ".", "--dry-run"}, &out, &errBuf, "test"); code != 0 {

@@ -181,7 +181,7 @@ func (t *buildTree) configureLocked(extraArgs []string, forceFresh bool) error {
 		return err
 	}
 
-	gen := effectiveGenerator(p.Cfg, preset)
+	gen := effectiveGenerator(p.Cfg)
 	cmakeArgs := []string{"-S", p.Root, "-B", dir, "-G", gen}
 	// When the injection changed since this build dir was last
 	// configured, cached find_package() results (Boost_DIR, OPENSSL_*)
@@ -263,8 +263,7 @@ type injectionParts struct {
 	// CMAKE_DEFAULT_BUILD_TYPE, and the per-configuration flag cache
 	// variables (CMAKE_<LANG>_FLAGS_<CONFIG> etc.).
 	multiConfig []string
-	// userArgs are the expanded CMake variables and arguments, plus the selected
-	// preset's args and ad-hoc CLI args when configuring.
+	// Project and preset variables precede explicit CLI arguments.
 	userArgs []string
 	// CMake caches package lookups even when the search path changes.
 	envStamp []string
@@ -290,7 +289,7 @@ func (p *Project) injectionParts(tc *Toolchain, preset *PresetCfg, extraArgs []s
 	}
 	in := &injectionParts{
 		preset:    presetName,
-		generator: effectiveGenerator(p.Cfg, preset),
+		generator: effectiveGenerator(p.Cfg),
 		launcher:  launcherArgs(p.Cfg.Configure.CompilerLauncher),
 		common:    []string{"-DCMAKE_EXPORT_COMPILE_COMMANDS=ON"},
 		// cmk owns reconfiguration (see ensureConfigured): the generated
@@ -298,17 +297,13 @@ func (p *Project) injectionParts(tc *Toolchain, preset *PresetCfg, extraArgs []s
 		// be re-run by ninja with an environment cmk didn't control.
 		argvOnly:  []string{"-DCMAKE_SUPPRESS_REGENERATION=ON"},
 		exports:   exports,
-		userArgs:  append(variableArgs(p.Cfg.Configure.Variables, vars), expandAll(p.Cfg.Configure.Args, vars)...),
+		userArgs:  variableArgs(p.Cfg.Configure.Variables, vars),
 		envStamp:  envStampEntries(p.projectEnv(vars, os.Getenv("PKG_CONFIG_PATH"))),
 		toolStamp: p.tools.stampEntries(),
 		rustStamp: rustStampEntries(p),
 	}
 	if preset != nil {
-		if preset.BuildType != "" {
-			in.userArgs = append(in.userArgs, "-DCMAKE_BUILD_TYPE="+expandVars(preset.BuildType, vars))
-		}
 		in.userArgs = append(in.userArgs, variableArgs(preset.Variables, vars)...)
-		in.userArgs = append(in.userArgs, expandAll(preset.Args, vars)...)
 	}
 	in.userArgs = append(in.userArgs, extraArgs...)
 	if p.tools != nil && p.tools.NinjaBinDir != "" &&
@@ -325,7 +320,7 @@ func (p *Project) injectionParts(tc *Toolchain, preset *PresetCfg, extraArgs []s
 	if tc.ID != "" {
 		in.toolStamp = append(in.toolStamp, "toolchain:"+tc.ID)
 	}
-	if isMultiConfig(p.Cfg, preset) {
+	if isMultiConfig(p.Cfg) {
 		in.multiConfig = append(in.multiConfig,
 			"-DCMAKE_CONFIGURATION_TYPES="+strings.Join(configuredConfigurations(p.Cfg), ";"))
 		if d := p.Cfg.Configure.DefaultConfiguration; d != "" {

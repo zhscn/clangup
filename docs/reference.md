@@ -48,8 +48,6 @@ cmake:
   launcher: ccache
   variables:
     CMAKE_COLOR_DIAGNOSTICS: true
-  args:
-    - -Wno-dev
   presets:
     default:
       build-dir: build/default
@@ -60,10 +58,6 @@ cmake:
       build-dir: build/minimal
       variables:
         ENABLE_TESTS: false
-    release-single:
-      build-dir: build/release-single
-      generator: Ninja
-      build-type: Release
   configurations:
     - name: Debug
     - name: Release
@@ -116,9 +110,6 @@ target-env:
   my_server:
     ASAN_OPTIONS: detect_leaks=1:halt_on_error=1
 
-format:
-  ignore: ["third_party/**"]
-
 lint:
   ignore: ["third_party/**"]
 ```
@@ -141,18 +132,18 @@ Maps host platforms to `clangup` selectors (`<channel>` or `<channel>@<version>-
 | --- | --- | --- | --- |
 | `version` | `string` | `""` | A numeric version such as `"4.5.1"` selects Kitware’s release. Use `"4.5.1-clangup.1"` to select the [patched CMake package](cxx-modules.md#pair-interfaces-with-implementation-partitions) from `tools/cmake/`. Both report CMake 4.5.1. The full package version is pinned per platform in `cmk.lock`. When omitted, `cmk` uses `cmake`/`ctest` from `PATH`. |
 | `ninja` | `string` | `""` | Managed Ninja version (dotted numbers, e.g. `"1.13.2"`) downloaded from `clangup` R2 tool releases (`tools/ninja/`) and pinned per platform in `cmk.lock`. Automatically injected as `CMAKE_MAKE_PROGRAM` for Ninja generators unless overridden. When omitted, `cmk` uses `ninja` from `PATH`. |
-| `generator` | `string` | `"Ninja Multi-Config"` | Default CMake generator across presets (unless a preset sets `build-type` without an explicit top-level `generator`, in which case that preset defaults to `"Ninja"`). |
+| `generator` | `string` | `"Ninja Multi-Config"` | CMake generator shared by every preset. |
 | `default-preset` | `string` | `"default"` (or sole preset) | Preset selected when `-p/--preset` and `-b/--build` are omitted. Required when multiple presets exist without one named `default`. |
-| `default-configuration` | `string` | First entry in `configurations` (`"Debug"`) | Active configuration for multi-config presets when `-c/--config` is omitted. Disallowed when all presets are single-config. |
+| `default-configuration` | `string` | First entry in `configurations` (`"Debug"`) | Active configuration for multi-config presets when `-c/--config` is omitted. Disallowed with a single-config generator. |
 | `compile-commands` | `string` | `""` (`"default"` in `cmk init`) | Controls `./compile_commands.json` mirroring at the project root: `"default"` (uses `default-configuration`), `"none"`/`""` (disabled), or any configured configuration name (e.g. `"Asan"`). |
 | `user-presets` | `bool` | `true` | Emit `CMakeUserPresets.json` (`cmk-<preset>`) in the project root during configure. |
 | `launcher` | `string` | `""` | Compiler launcher (`ccache` or `sccache`) injected as `CMAKE_<LANG>_COMPILER_LAUNCHER` if found on `PATH`. |
 | `variables` | `map<string, scalar>` | `{}` | Cache variables passed as `-D<NAME>=<VALUE>` (`bool` maps to `ON`/`OFF`). Supports `${VAR}` expansion. |
-| `args` | `string[]` | `[]` | Extra `cmake` configure flags. Supports `${VAR}` expansion. |
 | `presets` | `map<string, Preset>` | `{default: {build-dir: build}}` | Named configure/build trees (`^[A-Za-z][A-Za-z0-9_.-]*$`). |
 | `configurations` | `Configuration[]` | `[{name: Debug}, {name: Release}]` | Configurations exposed by multi-config presets (`^[A-Za-z][A-Za-z0-9_]*$`, case-insensitively unique). |
 
-**Reserved CMake variables & flags:** `cmk` owns configure topology and rejects the following in `variables` or `args`:
+Use `variables` for persistent cache entries. Pass other configure options after `--`, for example `cmk config -- -Wno-dev`. cmk reserves the following settings to keep the build tree consistent.
+
 - Cache variables: `CMAKE_CONFIGURATION_TYPES`, `CMAKE_DEFAULT_BUILD_TYPE`, `CMAKE_EXPORT_COMPILE_COMMANDS`, `CMAKE_PROJECT_INCLUDE`, `CMAKE_SUPPRESS_REGENERATION`, `CMAKE_C_COMPILER_LAUNCHER`, `CMAKE_CXX_COMPILER_LAUNCHER`.
 - CLI flags: `-S`, `-B`, `-G`, `--preset`, `--fresh`.
 
@@ -161,11 +152,12 @@ Maps host platforms to `clangup` selectors (`<channel>` or `<channel>@<version>-
 | Field | Type | Default | Description |
 | --- | --- | --- | --- |
 | `build-dir` | `string` | `build/<name>` (`build` for implicit `default`) | Unique build directory for this preset (never inherited from a parent preset). Supports `${PROJECT_ROOT}` / `${VAR}` expansion. |
-| `inherits` | `string` | `""` | Parent preset name. Inherits `generator`, `build-type`, merged `variables` (child wins), and concatenated `args` (cycles rejected). |
-| `generator` | `string` | Inherited or `cmake.generator` | Generator override for this preset. |
-| `build-type` | `string` | `""` | Sets `CMAKE_BUILD_TYPE` for single-config generators. Conflicts with multi-config generators and explicit `CMAKE_BUILD_TYPE` defines. |
+| `inherits` | `string` | `""` | Inherit cache variables from a parent preset. Child values take precedence. Cycles are rejected. |
 | `variables` | `map<string, scalar>` | `{}` | Per-preset cache variable overrides. |
-| `args` | `string[]` | `[]` | Per-preset configure arguments appended after `cmake.args`. |
+
+For single-config builds, select `generator: Ninja` in `cmake` and set
+`CMAKE_BUILD_TYPE` in the shared or per-preset `variables` map. Multi-config
+generators select a configuration at build time with `-c`.
 
 #### `cmake.configurations[]`
 
@@ -253,18 +245,27 @@ subdirectory of `CXXBRIDGE_OUT_DIR`. CMake also compiles the generated
 `<cmake-name>_CXXBRIDGE_INCLUDE_DIR` (the staged include directory) and `<cmake-name>_CXXBRIDGE_SOURCE` with
 `$<CONFIG>` generator expressions for use in target properties.
 
-#### `install`, `env`, `target-env`, `format`, `lint`
+#### `install`, `env`, `target-env`, `lint`
 
 - **`install`**: `prefix` (`string`, root-relative if not absolute), `component` (`string`), `strip` (`bool`). Overridden by CLI flags on `cmk install`.
 - **`env`**: `map<string, string>` exported to `config`, `build`, `run`, `test`, `install`, `env`, and `shell`, and included in the configure injection stamp.
 - **`target-env`**: `map<target, map<string, string>>` overlaid on top of `env` when running `cmk run <target>`.
-- **`format.ignore` and `lint.ignore`** exclude files from path and Git selections using project-relative globs. Patterns without `/` match basenames at any depth. Use `**` to span directories. Buck2 checks select files through target labels.
+- **`lint.ignore`** excludes translation units from directory and Git selections. Use project-relative globs. Patterns without `/` match basenames at any depth and `**` spans directories. Buck2 uses target labels for selection.
 
 Clang reads [style and diagnostic settings](workflow.md#clang-configuration) from the source tree. Path-based commands use the selected clangup toolchain or, when no selector is set, the executables on `PATH`.
 
+#### Local environment
+
+An optional `cmk.user.yaml` beside `cmk.yaml` accepts an `env` map.
+Local values override matching project entries. An explicit `target-env`
+entry takes precedence when running that target. The effective project
+environment participates in configure invalidation and may appear in
+`CMakeUserPresets.json`. Keep secrets out of both YAML files.
+See [machine-specific settings](workflow.md#machine-specific-settings).
+
 #### Variable expansion (`${NAME}`)
 
-Strings in `variables`, `args`, `build-dir`, `configurations` flags, `install.prefix`, `env`, `target-env`, `dependencies.<name>.env`, and `rust.<name>.env` expand **`${NAME}`** up to 10 passes:
+Strings in `variables`, `build-dir`, `configurations` flags, `install.prefix`, `env`, `target-env`, `dependencies.<name>.env`, and `rust.<name>.env` expand **`${NAME}`** up to 10 passes:
 1. Built-in `${PROJECT_ROOT}` (absolute path to the project root).
 2. Process environment variables (`os.LookupEnv`).
 3. Unknown `${NAME}` tokens remain literal.
@@ -389,6 +390,7 @@ cmk collects exports in dependency name order before appending project, preset, 
 | `cmk.yaml` | **Commit** | Project configuration, presets, configurations, and dependency declarations. |
 | `cmk.lock` | **Commit** | Per-platform resolved `clangup` toolchain releases/digests, managed `cmake`/`ninja` tool URLs and `sha256` digests, dependency archive `sha256` digests, Git commits, and per-platform dependency store stamps. |
 | `cmk/deps/*` | **Commit** | Project-owned dependency build scripts and patches. |
+| `cmk.user.yaml` | **Ignore** | Optional environment overrides for this checkout. |
 | `cmk.dev.yaml` | **Ignore** | Machine-local `cmk dev` dependency path overrides. Rejected by `--locked`. |
 | `CMakeUserPresets.json` | **Ignore** | Machine-local CMake presets generated by `cmk config` (contains host-absolute toolchain and store paths). |
 | `compile_commands.json` | **Ignore** | Root compilation database for the selected configuration, including module sources that only have precompile commands. |
@@ -427,7 +429,7 @@ cmk collects exports in dependency name order before appending project, preset, 
 - **`cmk fmt|lint|check <label...> [-m <modifier>]... [--deps] [--json]`** — Run [Buck2 checks](workflow.md#check-buck2-targets). Use `//...` to select all targets in the root cell. `fmt` accepts `--diff`, `--check` and `--dry-run`. Only `fmt` and `lint` accept `--fix`. CI can use `check` for both. Exit status 0 means clean, 1 means findings including warnings, and 2 means a check could not run. JSON contains `targets` and `diagnostics`.
 - **`cmk prepare --buck2 <path>`** or **`cmk prepare <label> <unit> [-m <modifier>]...`** — Prepare a Buck2 module translation unit and print its compilation database path. Both forms accept ordered modifiers.
 - **`cmk impact <label> [-m <modifier>]...`** — Print the configured Buck2 module graph as JSON with `units` and `importers`.
-- **`cmk fmt [path...] [-a|--all | -s|--staged | -u|--unstaged | --commit <rev> | --branch[=<base>]] [-j|--jobs <n>] [-d|--dry-run | --check] [--diff] [--json] [-v|--verbose]`** (`f`) — Run `clang-format` on selected files or directories (directories are walked recursively, skipping hidden directories, CMake/Ninja build trees, and `format.ignore`). Exits `0` when clean/formatted, `1` when check/diff finds unformatted files, and `2` on configuration or tool errors.
+- **`cmk fmt [path...] [-a|--all | -s|--staged | -u|--unstaged | --commit <rev> | --branch[=<base>]] [-j|--jobs <n>] [-d|--dry-run | --check] [--diff] [--json] [-v|--verbose]`** (`f`) — Run `clang-format` on selected files or directories (directories are walked recursively, skipping hidden directories and CMake/Ninja build trees). Clang applies `.clang-format-ignore` to each file. Exits `0` when clean/formatted, `1` when check/diff finds unformatted files, and `2` on configuration or tool errors.
 - **`cmk lint [path...] [-b|-p|-c] [-i|--interactive | -a|--all | -s|--staged | -u|--unstaged | --commit <rev> | --branch[=<base>]] [-j|--jobs <n>] [--fix] [-W|--warnings-as-errors] [--json] [-v|--verbose]`** (`l`) — Run `clang-tidy`, deduplicating identical diagnostics across translation units (such as shared headers). With `--fix` and multiple files/jobs, exports fixes in parallel and applies them via `clang-apply-replacements` (falling back to serial `--fix` when unavailable). Exits `0` when clean or when only unpromoted warnings remain, `1` on lint errors/warnings-as-errors, and `2` on configuration or tool errors.
 - **`cmk add <name> [--url <url> [--sha256 <hex>] | --git <url> --ref <ref>] [--cmake-name <pkg>] [--needs <a,b>] [--script <path>]`** (`a`) — Add a dependency and recipe stub.
 - **`cmk sync [dep...] [-f|--force]`** (`s`) — Build dependencies into the shared store.

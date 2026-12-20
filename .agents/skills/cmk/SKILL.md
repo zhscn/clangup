@@ -70,8 +70,8 @@ For CMake and Buck2, look for `.clang-format` (or `_clang-format`) and
 `.clang-format-ignore` before investigating skipped files. For nested
 styles, use `BasedOnStyle: InheritParentConfig` or `InheritParentConfig: true`
 in clang-format and clang-tidy respectively. Set `Checks`, `WarningsAsErrors`,
-`HeaderFilterRegex` and `ExtraArgs` in `.clang-tidy`. Use `format.ignore` and
-`lint.ignore` in `cmk.yaml` only to narrow path or Git selections.
+`HeaderFilterRegex` and `ExtraArgs` in `.clang-tidy`. Use `lint.ignore` in
+`cmk.yaml` to narrow Git or directory selections for linting.
 
 ## Buck2 projects
 
@@ -162,10 +162,17 @@ Explicit presets default to `build/<preset>`.
 
 Multi-config presets share `cmake.configurations` and
 `cmake.default-configuration` (the first configured entry when omitted).
-Single-config presets use `build-type`; when the global generator and preset
-generator are omitted, `build-type` or a `CMAKE_BUILD_TYPE` variable/argument
-selects single-config `Ninja` for that preset. Preset `inherits` merges
-variables, arguments, and scalar settings, but each preset owns its `build-dir`.
+All presets share `cmake.generator`. For single-config builds, set it to
+`Ninja` and place `CMAKE_BUILD_TYPE` under `cmake.variables` or a preset's
+`variables`. A child inherits the parent's variables and overrides individual
+keys. Each preset owns its build directory. Use `cmk config -- -Wno-dev`
+for ad-hoc options.
+
+Keep machine-specific environment values such as `CCACHE_DIR` in the
+gitignored `cmk.user.yaml` beside `cmk.yaml`. It accepts only `env`.
+Local values override matching project defaults and participate in
+configure invalidation. Export variables used in `${NAME}` substitutions
+in the calling shell. Keep secrets out of generated IDE presets.
 
 cmk generates root `CMakeUserPresets.json` by default; set
 `cmake.user-presets: false` to disable generation. Root `compile_commands.json`

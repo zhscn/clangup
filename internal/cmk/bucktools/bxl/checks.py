@@ -41,6 +41,13 @@ def format_file(tool, src, output):
         ],
         input=original,
     )
+    # Clang 22 emits empty stdout for ignored stdin. Never apply that as a fix.
+    if (
+        original
+        and not formatted
+        and subprocess.check_output([tool, "--list-ignored", str(Path(src).absolute())])
+    ):
+        formatted = original
     findings = []
     if original != formatted:
         diff = difflib.unified_diff(

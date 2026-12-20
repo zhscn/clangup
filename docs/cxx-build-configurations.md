@@ -133,7 +133,7 @@ cmake:
 
 cmk combines `compile` with `cxx` in `CMAKE_CXX_FLAGS_<CONFIG>` and with `c` in `CMAKE_C_FLAGS_<CONFIG>`. This gives the importer and the standard library module the same setting in that configuration. Supplying flags replaces the corresponding default string, which is why Debug includes `-g`. [CMake language flags](https://cmake.org/cmake/help/v4.5/variable/CMAKE_LANG_FLAGS_CONFIG.html) also reach compiler-driven links. The explicit `link` entry records the runtime requirement and can repeat the sanitizer flag on those commands.
 
-For single-config Ninja, use a preset with `build-type: Debug` and set `CMAKE_CXX_FLAGS_DEBUG` under that preset's `variables`. A second preset can use a different build directory and a different value. Choose the suffix for the active build type. A `RelWithDebInfo` build ignores `CMAKE_CXX_FLAGS_DEBUG`.
+For single-config Ninja, set `cmake.generator` to `Ninja` and put `CMAKE_BUILD_TYPE: Debug` and `CMAKE_CXX_FLAGS_DEBUG` in the preset’s `variables` map. A second preset can use a different build directory and a different value. Choose the suffix for the active build type. A `RelWithDebInfo` build ignores `CMAKE_CXX_FLAGS_DEBUG`.
 
 The configuration also reaches C++ tools built in that tree. A [dependency recipe](dependencies.md) runs a separate build and can install a single Release archive for all application configurations, like a system package. Reuse that installation when its ABI and instrumentation coverage are acceptable. If a recipe needs a different build, make the choice an explicit input to the recipe and its cache identity.
 

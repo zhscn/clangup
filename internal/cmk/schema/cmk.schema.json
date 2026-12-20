@@ -45,7 +45,7 @@
         },
         "generator": {
           "type": "string",
-          "description": "Default CMake generator (defaults to Ninja Multi-Config).",
+          "description": "Generator for all presets (defaults to Ninja Multi-Config).",
           "examples": ["Ninja Multi-Config", "Ninja", "Xcode"]
         },
         "default-preset": {
@@ -78,9 +78,6 @@
         },
         "variables": {
           "$ref": "#/definitions/cmakeVariables"
-        },
-        "args": {
-          "$ref": "#/definitions/cmakeArgs"
         },
         "presets": {
           "type": "object",
@@ -161,18 +158,6 @@
         }
       }
     },
-    "format": {
-      "type": "object",
-      "description": "Settings for cmk fmt (clang-format).",
-      "additionalProperties": false,
-      "properties": {
-        "ignore": {
-          "type": "array",
-          "items": { "type": "string" },
-          "description": "Project-relative globs excluded from cmk fmt."
-        }
-      }
-    },
     "lint": {
       "type": "object",
       "description": "Settings for cmk lint (clang-tidy).",
@@ -214,41 +199,21 @@
         "type": ["string", "boolean", "number"]
       }
     },
-    "cmakeArgs": {
-      "type": "array",
-      "description": "Additional CMake configure arguments (excluding -S, -B, -G, --preset, --fresh, and cmk-owned cache variables).",
-      "items": {
-        "type": "string"
-      }
-    },
     "preset": {
       "type": "object",
       "additionalProperties": false,
       "properties": {
         "build-dir": {
           "type": "string",
-          "description": "Build directory path (defaults to build/<preset>, or build for default)."
-        },
-        "build-type": {
-          "type": "string",
-          "description": "CMAKE_BUILD_TYPE for single-config generators.",
-          "examples": ["Debug", "Release", "RelWithDebInfo", "MinSizeRel"]
+          "description": "Build directory path (defaults to build/<preset>, or build for the implicit default)."
         },
         "inherits": {
           "type": "string",
           "pattern": "^[A-Za-z][A-Za-z0-9_.-]*$",
-          "description": "Parent preset name to inherit generator, build-type, variables, and args from."
-        },
-        "generator": {
-          "type": "string",
-          "description": "CMake generator override for this preset.",
-          "examples": ["Ninja Multi-Config", "Ninja", "Xcode"]
+          "description": "Parent preset whose cache variables are inherited."
         },
         "variables": {
           "$ref": "#/definitions/cmakeVariables"
-        },
-        "args": {
-          "$ref": "#/definitions/cmakeArgs"
         }
       }
     },

@@ -631,18 +631,11 @@ func TestIsMultiConfig(t *testing.T) {
 	}
 	for gen, want := range cases {
 		cfg := &Config{Configure: ConfigureCfg{Generator: gen}}
-		if got := isMultiConfig(cfg, nil); got != want {
+		if got := isMultiConfig(cfg); got != want {
 			t.Errorf("isMultiConfig(%q) = %v, want %v", gen, got, want)
 		}
 	}
-	cfg := &Config{Configure: ConfigureCfg{Generator: "Ninja Multi-Config"}}
-	if isMultiConfig(cfg, &PresetCfg{Generator: "Ninja"}) {
-		t.Error("preset generator must override the global multi-config generator")
-	}
-	cfg.Configure.Generator = "Ninja"
-	if !isMultiConfig(cfg, &PresetCfg{Generator: "Ninja Multi-Config"}) {
-		t.Error("preset generator must override the global single-config generator")
-	}
+
 }
 
 func TestMinimalConfigDefaultsToMultiConfig(t *testing.T) {
@@ -687,11 +680,6 @@ cmake:
       build-dir: build/minimal
       variables:
         ENABLE_OPTIONAL: false
-    single:
-      build-dir: build/single
-      generator: Ninja
-      variables:
-        CMAKE_BUILD_TYPE: Release
   configurations:
     - name: Debug
     - name: Asan
@@ -720,9 +708,6 @@ cmake:
 	if _, _, err := p.resolveVariant("", "minimal", "Debug"); err != nil {
 		t.Fatalf("multi-config preset rejected a known configuration: %v", err)
 	}
-	if _, _, err := p.resolveVariant("", "single", "Asan"); err == nil {
-		t.Fatal("single-config preset accepted --config")
-	}
 	if got := strings.Join(configFlagArgs(p), "\n"); !strings.Contains(got, "-DCMAKE_CXX_FLAGS_ASAN=-g -fsanitize=address") {
 		t.Fatalf("configuration flags missing:\n%s", got)
 	}
@@ -730,6 +715,13 @@ cmake:
 
 func TestYAMLConfigValidation(t *testing.T) {
 	for name, body := range map[string]string{
+		"format.ignore":           "version: 1\nformat: {ignore: [vendor]}\n",
+		"cmake.args":              "version: 1\ncmake: {args: [-DFOO=ON]}\n",
+		"preset.args":             "version: 1\ncmake: {presets: {foo: {args: []}}}\n",
+		"preset.generator":        "version: 1\ncmake: {presets: {foo: {generator: Ninja}}}\n",
+		"preset.build-type":       "version: 1\ncmake: {presets: {foo: {build-type: Debug}}}\n",
+		"multi build type":        "version: 1\ncmake: {variables: {CMAKE_BUILD_TYPE: Release}}\n",
+		"multi preset build type": "version: 1\ncmake: {presets: {foo: {variables: {CMAKE_BUILD_TYPE: Release}}}}\n",
 		"format.command":          "version: 1\nformat: {command: fmt}\n",
 		"lint.command":            "version: 1\nlint: {command: tidy}\n",
 		"lint.header-filter":      "version: 1\nlint: {header-filter: src}\n",
@@ -787,21 +779,20 @@ func TestPresetInheritance(t *testing.T) {
 	root := t.TempDir()
 	body := `version: 1
 cmake:
+  generator: Ninja
   default-preset: child
   presets:
     base:
       build-dir: build/base
-      build-type: Debug
       variables:
+        CMAKE_BUILD_TYPE: Debug
         ENABLE_ASAN: true
         MODE: base
-      args: [-DPARENT=ON]
     child:
       inherits: base
       variables:
         MODE: child
         ENABLE_COVERAGE: true
-      args: [-DCHILD=ON]
 `
 	if err := os.WriteFile(filepath.Join(root, configFileName), []byte(body), 0o644); err != nil {
 		t.Fatal(err)
@@ -811,15 +802,17 @@ cmake:
 		t.Fatal(err)
 	}
 	child := cfg.Configure.Presets["child"]
-	if child.BuildDir != "build/child" || child.BuildType != "Debug" {
-		t.Fatalf("child paths/type = %q/%q", child.BuildDir, child.BuildType)
+	if child.BuildDir != "build/child" || child.Variables["CMAKE_BUILD_TYPE"] != "Debug" {
+		t.Fatalf("child paths/type = %q/%q", child.BuildDir, child.Variables["CMAKE_BUILD_TYPE"])
 	}
 	if child.Variables["ENABLE_ASAN"] != true || child.Variables["MODE"] != "child" || child.Variables["ENABLE_COVERAGE"] != true {
 		t.Fatalf("child variables = %#v", child.Variables)
 	}
-	if got := strings.Join(child.Args, ","); got != "-DPARENT=ON,-DCHILD=ON" {
-		t.Fatalf("child args = %s", got)
+	p := &Project{Root: root, Managed: true, Cfg: cfg, Lock: &Lock{}}
+	if _, _, err := p.resolveVariant("", "child", "Debug"); err == nil {
+		t.Fatal("accepted --config with Ninja")
 	}
+
 }
 
 func TestWriteUserPresetsMatrix(t *testing.T) {
@@ -830,7 +823,7 @@ func TestWriteUserPresetsMatrix(t *testing.T) {
 		DefaultConfiguration: "Debug",
 		Presets: map[string]*PresetCfg{
 			"default": {Name: "default", BuildDir: "build/default"},
-			"minimal": {Name: "minimal", BuildDir: "build/minimal", Generator: "Ninja", BuildType: "Release"},
+			"minimal": {Name: "minimal", BuildDir: "build/minimal", Variables: map[string]any{"OPT": true}},
 		},
 		Configurations: []*ConfigurationCfg{
 			{Name: "Debug"},
@@ -854,9 +847,7 @@ func TestWriteUserPresetsMatrix(t *testing.T) {
 	if err := json.Unmarshal(data, &got); err != nil {
 		t.Fatal(err)
 	}
-	// default is multi-config (all three configurations); minimal is
-	// single-config. So 2 configure presets, 3+1 build/test presets.
-	if len(got.ConfigurePresets) != 2 || len(got.BuildPresets) != 4 || len(got.TestPresets) != 4 {
+	if len(got.ConfigurePresets) != 2 || len(got.BuildPresets) != 6 || len(got.TestPresets) != 6 {
 		t.Fatalf("preset matrix sizes = %d/%d/%d", len(got.ConfigurePresets), len(got.BuildPresets), len(got.TestPresets))
 	}
 	if got.BuildPresets[0].Name != "cmk-default-Debug" || got.ConfigurePresets[0].CacheVariables["CMAKE_CONFIGURATION_TYPES"] != "Debug;Release;Asan" {
@@ -866,10 +857,8 @@ func TestWriteUserPresetsMatrix(t *testing.T) {
 	if got.ConfigurePresets[0].CacheVariables["CMAKE_CXX_FLAGS_ASAN"] != "-fsanitize=address" {
 		t.Fatalf("configuration flags not mirrored into preset cache: %+v", got.ConfigurePresets[0].CacheVariables)
 	}
-	if got.ConfigurePresets[1].Generator != "Ninja" ||
-		got.ConfigurePresets[1].CacheVariables["CMAKE_BUILD_TYPE"] != "Release" ||
-		got.BuildPresets[3].Name != "cmk-minimal" {
-		t.Fatalf("preset generator override was not preserved: %+v / %+v", got.ConfigurePresets[1], got.BuildPresets[3])
+	if got.ConfigurePresets[1].Generator != "Ninja Multi-Config" || got.ConfigurePresets[1].CacheVariables["OPT"] != "ON" || got.BuildPresets[3].Name != "cmk-minimal-Debug" {
+		t.Fatalf("unexpected minimal preset: %+v", got.ConfigurePresets[1])
 	}
 }
 
@@ -1087,4 +1076,32 @@ func eqStrings(a, b []string) bool {
 		}
 	}
 	return true
+}
+
+func TestLocalEnvironment(t *testing.T) {
+	root := t.TempDir()
+	write := func(name, body string) {
+		t.Helper()
+		if err := os.WriteFile(filepath.Join(root, name), []byte(body), 0644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write(userConfigFileName, "env:\n  CACHE_DIR: ${PROJECT_ROOT}/cache\n  LOCAL: enabled\n")
+	if _, managed, err := loadConfig(root); err != nil || managed {
+		t.Fatalf("managed=%v err=%v", managed, err)
+	}
+	write(configFileName, "version: 1\nenv: {CACHE_DIR: shared, KEEP: original}\n")
+	cfg, _, err := loadConfig(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := &Project{Root: root, Cfg: cfg}
+	env := p.projectEnv(p.vars(), "")
+	if env["CACHE_DIR"] != filepath.Join(root, "cache") || env["KEEP"] != "original" || env["LOCAL"] != "enabled" {
+		t.Fatal(env)
+	}
+	write(userConfigFileName, "cmake: {generator: Ninja}\n")
+	if _, _, err := loadConfig(root); err == nil || !strings.Contains(err.Error(), userConfigFileName) {
+		t.Fatalf("invalid local setting: %v", err)
+	}
 }

@@ -198,6 +198,7 @@ var cmkGitignoreEntries = []string{
 	"compile_commands.json",
 	"CMakeUserPresets.json",
 	"cmk.dev.yaml",
+	userConfigFileName,
 }
 
 func isTerminalFile(v any) bool {
@@ -258,6 +259,23 @@ func runInit(root string, options initOptions, in io.Reader, errOut io.Writer, i
 
 	fmt.Fprintf(errOut, "cmk: wrote %s%s\n", path, formatInitSummary(plan))
 
+	if len(plan.IgnoreGlobs) > 0 {
+		ignorePath := filepath.Join(root, ".clang-format-ignore")
+		f, err := os.OpenFile(ignorePath, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0644)
+		if err == nil {
+			_, writeErr := f.WriteString(strings.Join(plan.IgnoreGlobs, "\n") + "\n")
+			closeErr := f.Close()
+			if writeErr != nil {
+				return writeErr
+			}
+			if closeErr != nil {
+				return closeErr
+			}
+			fmt.Fprintf(errOut, "cmk: wrote %s\n", ignorePath)
+		} else if !os.IsExist(err) {
+			return err
+		}
+	}
 	if plan.UpdateGitignore {
 		added, err := ensureGitignoreEntries(root, cmkGitignoreEntries)
 		if err != nil {
@@ -579,10 +597,7 @@ func renderCmkYAML(plan initPlan) string {
 	b.WriteString("  #     build-dir: build/minimal\n")
 	b.WriteString("  #     variables:\n")
 	b.WriteString("  #       ENABLE_OPTIONAL_FEATURES: false\n")
-	b.WriteString("  #   release:\n")
-	b.WriteString("  #     build-dir: build/release\n")
-	b.WriteString("  #     generator: Ninja\n")
-	b.WriteString("  #     build-type: Release\n\n")
+	b.WriteString("\n")
 
 	if plan.NewTemplate {
 		renderNewConfigurations(&b, plan)
@@ -628,6 +643,7 @@ func renderCmkYAML(plan initPlan) string {
 	b.WriteString("#   prefix: ${PROJECT_ROOT}/dist\n")
 	b.WriteString("#   strip: true\n\n")
 
+	b.WriteString("# Put machine-specific environment variables in cmk.user.yaml under env.\n")
 	b.WriteString("# env:\n")
 	b.WriteString("#   MY_VAR: ${PROJECT_ROOT}/config\n\n")
 	b.WriteString("# target-env:\n")
@@ -640,13 +656,9 @@ func renderCmkYAML(plan initPlan) string {
 			quoted[i] = yamlInlineString(g)
 		}
 		list := "[" + strings.Join(quoted, ", ") + "]"
-		b.WriteString("format:\n")
-		b.WriteString("  ignore: " + list + "\n\n")
 		b.WriteString("lint:\n")
 		b.WriteString("  ignore: " + list + "\n")
 	} else {
-		b.WriteString("# format:\n")
-		b.WriteString("#   ignore: [third_party/**]\n\n")
 		b.WriteString("# lint:\n")
 		b.WriteString("#   ignore: [third_party/**]\n")
 	}
@@ -1064,6 +1076,7 @@ const gitignoreTemplate = `build/
 compile_commands.json
 CMakeUserPresets.json
 cmk.dev.yaml
+cmk.user.yaml
 `
 
 const clangFormatTemplate = `---

@@ -94,15 +94,7 @@ func registerTreeFlagCompletions(command *cobra.Command, options *treeOptions) {
 			return nil, cobra.ShellCompDirectiveNoFileComp
 		}
 		if p.Managed {
-			var preset *PresetCfg
-			if options.BuildDir != "" {
-				if dir := resolveBuildDirNonInteractive(p, options.BuildDir); dir != "" {
-					preset = presetForDir(p, dir)
-				}
-			} else {
-				preset, _ = resolvePreset(p.Cfg, options.Preset)
-			}
-			if !isMultiConfig(p.Cfg, preset) {
+			if !isMultiConfig(p.Cfg) {
 				return nil, cobra.ShellCompDirectiveNoFileComp
 			}
 			return configuredConfigurations(p.Cfg), cobra.ShellCompDirectiveNoFileComp
@@ -174,7 +166,7 @@ func resolveTreeForCompletion(options *treeOptions) *buildTree {
 			}
 			dir = presetBuildDir(p, preset)
 		}
-		config, err := p.resolveConfig(preset, options.Config)
+		config, err := p.resolveConfig(options.Config)
 		if err != nil {
 			return nil
 		}

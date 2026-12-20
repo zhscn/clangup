@@ -3,6 +3,7 @@ package cmk
 import (
 	"bytes"
 	"fmt"
+	"io"
 	"maps"
 	"os"
 	"path/filepath"
@@ -18,6 +19,7 @@ import (
 )
 
 const configFileName = "cmk.yaml"
+const userConfigFileName = "cmk.user.yaml"
 
 // Config is the cmk.yaml schema. CMake presets identify configure/build
 // trees; configurations identify build-time configurations within a
@@ -31,8 +33,7 @@ type Config struct {
 	Install   InstallCfg                   `yaml:"install"`
 	Env       map[string]string            `yaml:"env"`
 	TargetEnv map[string]map[string]string `yaml:"target-env"`
-	Fmt       FileScopeCfg                 `yaml:"format"`
-	Lint      FileScopeCfg                 `yaml:"lint"`
+	Lint      LintCfg                      `yaml:"lint"`
 }
 
 // ToolchainCfg maps platform names to clangup selectors. Exact
@@ -73,11 +74,8 @@ type DepCfg struct {
 type PresetCfg struct {
 	Name      string         `yaml:"-"`
 	BuildDir  string         `yaml:"build-dir"`
-	BuildType string         `yaml:"build-type"`
 	Inherits  string         `yaml:"inherits"`
-	Generator string         `yaml:"generator"`
 	Variables map[string]any `yaml:"variables"`
-	Args      []string       `yaml:"args"`
 }
 
 type ConfigureCfg struct {
@@ -90,7 +88,6 @@ type ConfigureCfg struct {
 	UserPresets          *bool                 `yaml:"user-presets"`
 	CompilerLauncher     string                `yaml:"launcher"`
 	Variables            map[string]any        `yaml:"variables"`
-	Args                 []string              `yaml:"args"`
 	Presets              map[string]*PresetCfg `yaml:"presets"`
 	Configurations       []*ConfigurationCfg   `yaml:"configurations"`
 	configurationByName  map[string]*ConfigurationCfg
@@ -119,7 +116,7 @@ type InstallCfg struct {
 	Strip     bool   `yaml:"strip"`
 }
 
-type FileScopeCfg struct {
+type LintCfg struct {
 	Ignore []string `yaml:"ignore"`
 }
 
@@ -170,7 +167,30 @@ func loadConfig(root string) (*Config, bool, error) {
 	if err := validateConfig(cfg, root); err != nil {
 		return nil, false, fmt.Errorf("%s: %w", path, err)
 	}
+	if err := loadUserEnv(filepath.Join(root, userConfigFileName), cfg.Env); err != nil {
+		return nil, false, fmt.Errorf("%s: %w", userConfigFileName, err)
+	}
 	return cfg, true, nil
+}
+
+func loadUserEnv(path string, env map[string]string) error {
+	data, err := os.ReadFile(path)
+	if os.IsNotExist(err) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	var user struct {
+		Env map[string]string `yaml:"env"`
+	}
+	decoder := yaml.NewDecoder(bytes.NewReader(data))
+	decoder.KnownFields(true)
+	if err := decoder.Decode(&user); err != nil && err != io.EOF {
+		return err
+	}
+	maps.Copy(env, user.Env)
+	return nil
 }
 
 func normalizeConfig(cfg *Config) error {
@@ -189,7 +209,7 @@ func normalizeConfig(cfg *Config) error {
 	if cfg.TargetEnv == nil {
 		cfg.TargetEnv = map[string]map[string]string{}
 	}
-	explicitGenerator := cfg.Configure.Generator != ""
+
 	if cfg.Configure.Presets == nil {
 		cfg.Configure.Presets = map[string]*PresetCfg{}
 	}
@@ -206,12 +226,7 @@ func normalizeConfig(cfg *Config) error {
 	if err := resolvePresetInheritance(cfg); err != nil {
 		return err
 	}
-	if !explicitGenerator {
-		for _, preset := range cfg.Configure.Presets {
-			if preset.Generator == "" && presetUsesSingleConfigBuildType(cfg, preset) {
-				preset.Generator = "Ninja"
-			}
-		}
+	if cfg.Configure.Generator == "" {
 		cfg.Configure.Generator = defaultGenerator
 	}
 	if cfg.Configure.DefaultPreset == "" {
@@ -223,7 +238,7 @@ func normalizeConfig(cfg *Config) error {
 			}
 		}
 	}
-	if hasMultiConfigPreset(cfg) && len(cfg.Configure.Configurations) == 0 {
+	if isMultiConfig(cfg) && len(cfg.Configure.Configurations) == 0 {
 		for _, name := range defaultConfigurations {
 			cfg.Configure.Configurations = append(cfg.Configure.Configurations, &ConfigurationCfg{Name: name})
 		}
@@ -234,23 +249,10 @@ func normalizeConfig(cfg *Config) error {
 			cfg.Configure.configurationByName[configuration.Name] = configuration
 		}
 	}
-	if hasMultiConfigPreset(cfg) && cfg.Configure.DefaultConfiguration == "" && len(cfg.Configure.Configurations) > 0 {
+	if isMultiConfig(cfg) && cfg.Configure.DefaultConfiguration == "" && len(cfg.Configure.Configurations) > 0 {
 		cfg.Configure.DefaultConfiguration = cfg.Configure.Configurations[0].Name
 	}
 	return nil
-}
-
-func presetUsesSingleConfigBuildType(cfg *Config, preset *PresetCfg) bool {
-	if preset.BuildType != "" {
-		return true
-	}
-	if _, ok := cfg.Configure.Variables["CMAKE_BUILD_TYPE"]; ok {
-		return true
-	}
-	if _, ok := preset.Variables["CMAKE_BUILD_TYPE"]; ok {
-		return true
-	}
-	return definesVar(cfg.Configure.Args, "CMAKE_BUILD_TYPE") || definesVar(preset.Args, "CMAKE_BUILD_TYPE")
 }
 
 func resolvePresetInheritance(cfg *Config) error {
@@ -270,19 +272,19 @@ func resolvePresetInheritance(cfg *Config) error {
 			return nil, fmt.Errorf("cmake preset inheritance contains a cycle at %q", name)
 		}
 		visiting[name] = true
-		var parent *PresetCfg
+		merged := *preset
 		if preset.Inherits != "" {
 			if raw[preset.Inherits] == nil {
 				return nil, fmt.Errorf("cmake preset %q inherits unknown preset %q", name, preset.Inherits)
 			}
-			var err error
-			parent, err = resolve(preset.Inherits)
+			parent, err := resolve(preset.Inherits)
 			if err != nil {
 				return nil, err
 			}
+			merged.Variables = make(map[string]any, len(parent.Variables)+len(preset.Variables))
+			maps.Copy(merged.Variables, parent.Variables)
+			maps.Copy(merged.Variables, preset.Variables)
 		}
-		merged := mergePreset(parent, preset)
-		merged.Name = name
 		if merged.BuildDir == "" {
 			merged.BuildDir = filepath.Join("build", name)
 		}
@@ -297,41 +299,6 @@ func resolvePresetInheritance(cfg *Config) error {
 	}
 	cfg.Configure.Presets = resolved
 	return nil
-}
-
-func mergePreset(parent, child *PresetCfg) PresetCfg {
-	merged := *child
-	merged.Args = append([]string(nil), child.Args...)
-	merged.Variables = mergePresetVariables(nil, child.Variables)
-	if parent == nil {
-		return merged
-	}
-	if merged.BuildType == "" {
-		merged.BuildType = parent.BuildType
-	}
-	if merged.Generator == "" {
-		merged.Generator = parent.Generator
-	}
-	merged.Variables = mergePresetVariables(parent.Variables, child.Variables)
-	merged.Args = append(append([]string(nil), parent.Args...), child.Args...)
-	// Every preset owns its build directory. A child never inherits the
-	// parent's path and receives build/<name> when build-dir is omitted.
-	merged.BuildDir = child.BuildDir
-	return merged
-}
-
-func mergePresetVariables(parent, child map[string]any) map[string]any {
-	if len(parent) == 0 && len(child) == 0 {
-		return nil
-	}
-	merged := make(map[string]any, len(parent)+len(child))
-	for name, value := range parent {
-		merged[name] = value
-	}
-	for name, value := range child {
-		merged[name] = value
-	}
-	return merged
 }
 
 func validateConfig(cfg *Config, root string) error {
@@ -355,10 +322,7 @@ func validateConfig(cfg *Config, root string) error {
 	if err := validateRust(cfg); err != nil {
 		return err
 	}
-	if err := validateVariables("cmake.variables", cfg.Configure.Variables); err != nil {
-		return err
-	}
-	if err := validateCMakeArgs("cmake.args", cfg.Configure.Args); err != nil {
+	if err := cfg.validateVariables("cmake.variables", cfg.Configure.Variables); err != nil {
 		return err
 	}
 	seenBuilds := map[string]string{}
@@ -366,25 +330,8 @@ func validateConfig(cfg *Config, root string) error {
 		if !presetNameRe.MatchString(name) {
 			return fmt.Errorf("cmake.presets.%s: invalid preset name", name)
 		}
-		if err := validateVariables("cmake.presets."+name+".variables", preset.Variables); err != nil {
+		if err := cfg.validateVariables("cmake.presets."+name+".variables", preset.Variables); err != nil {
 			return err
-		}
-		if err := validateCMakeArgs("cmake.presets."+name+".args", preset.Args); err != nil {
-			return err
-		}
-		if preset.BuildType != "" {
-			if isMultiConfig(cfg, preset) {
-				return fmt.Errorf("cmake.presets.%s.build-type requires a single-config generator", name)
-			}
-			if _, ok := cfg.Configure.Variables["CMAKE_BUILD_TYPE"]; ok {
-				return fmt.Errorf("cmake.presets.%s.build-type conflicts with cmake.variables.CMAKE_BUILD_TYPE", name)
-			}
-			if _, ok := preset.Variables["CMAKE_BUILD_TYPE"]; ok {
-				return fmt.Errorf("cmake.presets.%s sets both build-type and variables.CMAKE_BUILD_TYPE", name)
-			}
-			if definesVar(cfg.Configure.Args, "CMAKE_BUILD_TYPE") || definesVar(preset.Args, "CMAKE_BUILD_TYPE") {
-				return fmt.Errorf("cmake.presets.%s.build-type conflicts with a CMAKE_BUILD_TYPE argument", name)
-			}
 		}
 		build := expandVars(preset.BuildDir, map[string]string{"PROJECT_ROOT": root})
 		if !filepath.IsAbs(build) {
@@ -402,7 +349,7 @@ func validateConfig(cfg *Config, root string) error {
 	if cfg.Configure.Presets[cfg.Configure.DefaultPreset] == nil {
 		return fmt.Errorf("cmake.default-preset %q does not name a preset", cfg.Configure.DefaultPreset)
 	}
-	if hasMultiConfigPreset(cfg) {
+	if isMultiConfig(cfg) {
 		if err := validateConfigurations(cfg); err != nil {
 			return err
 		}
@@ -472,13 +419,16 @@ func validateConfigurations(cfg *Config) error {
 	return nil
 }
 
-func validateVariables(path string, variables map[string]any) error {
+func (cfg *Config) validateVariables(path string, variables map[string]any) error {
 	for name, value := range variables {
 		if !cmakeCacheNameRe.MatchString(name) {
 			return fmt.Errorf("%s.%s: invalid CMake cache variable", path, name)
 		}
 		if _, err := cacheValueString(value); err != nil {
 			return fmt.Errorf("%s.%s: %w", path, name, err)
+		}
+		if name == "CMAKE_BUILD_TYPE" && isMultiConfig(cfg) {
+			return fmt.Errorf("%s.CMAKE_BUILD_TYPE requires a single-config generator such as Ninja", path)
 		}
 		if cmkOwnedCacheVariables[name] {
 			return fmt.Errorf("%s.%s is managed by cmk", path, name)

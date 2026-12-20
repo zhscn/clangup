@@ -23,7 +23,7 @@ import (
 // use whichever comes first (the first configuration, not the default);
 // narrowing the root copy to a single configuration fixes that.
 func (t *buildTree) syncRootCompileCommands() error {
-	p, buildDir, preset := t.p, t.dir, t.preset()
+	p, buildDir := t.p, t.dir
 	sel := p.Cfg.Configure.CompileCommands
 	if sel == "" || sel == "none" {
 		return nil
@@ -34,10 +34,10 @@ func (t *buildTree) syncRootCompileCommands() error {
 	}
 
 	out := data
-	if isMultiConfig(p.Cfg, preset) {
+	if isMultiConfig(p.Cfg) {
 		cfg := sel
 		if cfg == "default" {
-			if cfg, err = p.resolveConfig(preset, ""); err != nil {
+			if cfg, err = p.resolveConfig(""); err != nil {
 				return err
 			}
 		}
@@ -617,7 +617,7 @@ func (t *buildTree) toolingConfiguration() (string, bool) {
 	if t.foreign {
 		return t.config, t.config != ""
 	}
-	if !isMultiConfig(t.p.Cfg, t.preset()) {
+	if !isMultiConfig(t.p.Cfg) {
 		return "", false
 	}
 	return t.config, true

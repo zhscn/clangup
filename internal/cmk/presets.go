@@ -111,7 +111,7 @@ func writeUserPresets(p *Project, tc *Toolchain) error {
 	names := presetNames(presets)
 	for _, name := range names {
 		pr := presets[name]
-		generator := effectiveGenerator(p.Cfg, pr)
+		generator := effectiveGenerator(p.Cfg)
 		parts, err := p.injectionParts(tc, pr, nil)
 		if err != nil {
 			return err
@@ -144,7 +144,7 @@ func writeUserPresets(p *Project, tc *Toolchain) error {
 			CacheVariables:  cache,
 			Environment:     presetEnv,
 		})
-		if isMultiConfig(p.Cfg, pr) {
+		if isMultiConfig(p.Cfg) {
 			for _, configuration := range configuredConfigurations(p.Cfg) {
 				variantName := prName + "-" + configuration
 				out.BuildPresets = append(out.BuildPresets, buildPreset{Name: variantName, ConfigurePreset: prName, Configuration: configuration})

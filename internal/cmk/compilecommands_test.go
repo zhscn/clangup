@@ -187,7 +187,7 @@ func TestLintCompilationDatabaseSelectsOneConfiguration(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(buildDir, "compile_commands.json"), []byte(db), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	preset := &PresetCfg{Generator: "Ninja Multi-Config"}
+	preset := &PresetCfg{}
 	p := &Project{Root: root, Managed: true, Cfg: &Config{Configure: ConfigureCfg{
 		Generator:            "Ninja Multi-Config",
 		DefaultConfiguration: "Debug",

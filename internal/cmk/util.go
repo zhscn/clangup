@@ -84,14 +84,6 @@ func expandOnce(s string, vars map[string]string) (string, bool) {
 	return out.String(), changed
 }
 
-func expandAll(args []string, vars map[string]string) []string {
-	out := make([]string, len(args))
-	for i, a := range args {
-		out[i] = expandVars(a, vars)
-	}
-	return out
-}
-
 // envName turns a dep name into the env-var fragment used for
 // CMK_DEP_<NAME>_PREFIX: uppercased, non-alnum mapped to '_'.
 func envName(name string) string {

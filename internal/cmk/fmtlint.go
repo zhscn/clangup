@@ -584,9 +584,9 @@ func cmdFmt(explicitPaths []string, options fmtOptions, out, errOut io.Writer) e
 	}
 	var files []string
 	if len(explicitPaths) > 0 {
-		files, err = resolveExplicitPaths(p.Root, explicitPaths, p.Cfg.Fmt.Ignore, options.Verbose, logOut)
+		files, err = resolveExplicitPaths(p.Root, explicitPaths, nil, options.Verbose, logOut)
 	} else {
-		files, err = selectScopedFiles(p, options.scopeOptions, p.Cfg.Fmt.Ignore, options.Verbose, logOut)
+		files, err = selectScopedFiles(p, options.scopeOptions, nil, options.Verbose, logOut)
 	}
 	if err != nil {
 		return exitErr(2, err)
@@ -644,6 +644,19 @@ func cmdFmt(explicitPaths []string, options fmtOptions, out, errOut io.Writer) e
 				return res{}, fmt.Errorf("%s: %s", abs, msg)
 			}
 			after := stdout.Bytes()
+			// Clang 22 writes nothing for ignored stdin. A whitespace-only
+			// file can also format to empty, so ask Clang which case applies.
+			if len(after) == 0 && len(before) > 0 {
+				list := exec.Command(clangFormat, "--list-ignored", abs)
+				list.Dir = p.Root
+				ignored, err := list.Output()
+				if err != nil {
+					return res{}, fmt.Errorf("%s: checking format exclusions: %w", abs, err)
+				}
+				if len(ignored) > 0 {
+					return res{file: abs}, nil
+				}
+			}
 			if bytes.Equal(before, after) {
 				return res{file: abs}, nil
 			}

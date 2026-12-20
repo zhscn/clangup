@@ -71,8 +71,11 @@ func TestInitDetectsEnvironmentAndLoadsCleanly(t *testing.T) {
 	if cfg.Configure.CompilerLauncher != "ccache" {
 		t.Fatalf("cmake.launcher = %q, want ccache", cfg.Configure.CompilerLauncher)
 	}
-	if !eqStrings(cfg.Fmt.Ignore, []string{"third_party/**"}) || !eqStrings(cfg.Lint.Ignore, []string{"third_party/**"}) {
-		t.Fatalf("unexpected ignore globs: fmt=%v lint=%v", cfg.Fmt.Ignore, cfg.Lint.Ignore)
+	if !eqStrings(cfg.Lint.Ignore, []string{"third_party/**"}) {
+		t.Fatal(cfg.Lint.Ignore)
+	}
+	if data, err := os.ReadFile(".clang-format-ignore"); err != nil || string(data) != "third_party/**\n" {
+		t.Fatalf("format ignore: %q %v", data, err)
 	}
 	if !strings.Contains(errBuf.String(), "hint: pass --gitignore") {
 		t.Fatalf("expected .gitignore hint on stderr, got: %s", errBuf.String())
@@ -119,7 +122,7 @@ func TestInitFlagsAsanLibcxxAndGitignoreUpdate(t *testing.T) {
 	if strings.Count(gotGitignore, "build") != 1 {
 		t.Fatalf("duplicated build entry in .gitignore:\n%s", gotGitignore)
 	}
-	for _, want := range []string{"CMakeUserPresets.json", "cmk.dev.yaml"} {
+	for _, want := range []string{"CMakeUserPresets.json", "cmk.dev.yaml", "cmk.user.yaml"} {
 		if !strings.Contains(gotGitignore, want) {
 			t.Fatalf(".gitignore missing %s:\n%s", want, gotGitignore)
 		}
@@ -476,5 +479,25 @@ func TestInitSkipsDeletedDefault(t *testing.T) {
 	env := detectHostEnv()
 	if len(env.Toolchains) != 2 || env.DefaultToolchain != "libcxx" || env.Toolchains[1].PreferredSelector() != "libcxx@22.1.8-1" {
 		t.Fatalf("unexpected choices: %+v", env)
+	}
+}
+
+func TestInitPreservesFormatIgnore(t *testing.T) {
+	root := t.TempDir()
+	t.Chdir(root)
+	stubInitDetection(t, nil, "")
+	if err := os.Mkdir("vendor", 0755); err != nil {
+		t.Fatal(err)
+	}
+	const existing = "generated/**\n"
+	if err := os.WriteFile(".clang-format-ignore", []byte(existing), 0644); err != nil {
+		t.Fatal(err)
+	}
+	var out, stderr bytes.Buffer
+	if code := Run([]string{"init", "-y"}, &out, &stderr, "test"); code != 0 {
+		t.Fatalf("init: %d %s", code, stderr.String())
+	}
+	if b, err := os.ReadFile(".clang-format-ignore"); err != nil || string(b) != existing {
+		t.Fatalf("format exclusions changed: %q %v", b, err)
 	}
 }

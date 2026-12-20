@@ -235,7 +235,7 @@ func TestManagedPresetsAndPostHocCacheDetection(t *testing.T) {
 			Ninja:     "1.13.2",
 			Generator: "Ninja",
 			Presets: map[string]*PresetCfg{
-				"default": {Name: "default", BuildDir: "build", Generator: "Ninja"},
+				"default": {Name: "default", BuildDir: "build"},
 			},
 		},
 	}
@@ -332,10 +332,11 @@ func TestConfigToolVersionValidation(t *testing.T) {
 		Version: 1,
 		Configure: ConfigureCfg{
 			Version:       "4.5.0",
+			Generator:     "Ninja",
 			Ninja:         "1.13.2",
 			DefaultPreset: "default",
 			Presets: map[string]*PresetCfg{
-				"default": {Name: "default", BuildDir: "build", Generator: "Ninja"},
+				"default": {Name: "default", BuildDir: "build"},
 			},
 		},
 	}
