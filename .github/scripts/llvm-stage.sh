@@ -96,12 +96,11 @@ case "$STAGE" in
         --mount type=bind,src="$PWD",dst=/workspace,readonly \
         "quay.io/centos/centos:$baseline" bash /workspace/channels/build/verify-clang-el.sh \
           "el$baseline" /opt/clangup "$CHANNEL"
-      module_flags=()
       if [[ $CHANNEL == default ]]; then
-        module_flags+=(-DCMAKE_CXX_FLAGS=-stdlib=libc++)
+        bash .github/scripts/verify-cmake-modules.sh "$CLANGUP_CONTAINER_IMAGE" \
+          -DCMAKE_CXX_FLAGS=-stdlib=libc++
       fi
-      bash .github/scripts/verify-cmake-modules.sh "$CLANGUP_CONTAINER_IMAGE" "${module_flags[@]}"
-    elif [[ $RUNNER_OS == macOS ]]; then
+    elif [[ $RUNNER_OS == macOS && $CHANNEL == default ]]; then
       bash channels/build/verify-cmake-modules.sh "$root/work/prefix" \
         -DCMAKE_OSX_SYSROOT="$(xcrun --sdk macosx --show-sdk-path)"
     fi

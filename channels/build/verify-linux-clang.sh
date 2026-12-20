@@ -116,8 +116,11 @@ if grep -Eq 'libstdc[+][+][.]so|libc[+][+][.]so|libc[+][+]abi[.]so' \
   exit 1
 fi
 
-bash "${script_dir}/verify-linux-libcxx.sh" \
-  "${prefix}" "${compatible_triple}" "${libcxx[@]:1}"
+# The Clang 22 driver predates -fmodules-driver.
+if [[ $channel == default ]]; then
+  bash "${script_dir}/verify-linux-libcxx.sh" \
+    "${prefix}" "${compatible_triple}" "${libcxx[@]:1}"
+fi
 
 "${libcxx[@]}" "${triple_flags[@]}" -std=c++20 \
   "$work/libcxx-smoke.cc" -o "$work/libcxx-compatible-triple"

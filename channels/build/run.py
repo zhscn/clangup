@@ -1025,6 +1025,23 @@ def main() -> None:
     validate_bolt_outputs(prefix, build, optimization_record)
     write_integration_files(prefix, target["os"])
     smoke(prefix, target, work, channel)
+    if channel == "libcxx":
+        version = subprocess.check_output(
+            [str(prefix / "bin/clang-format"), "--version"], text=True
+        )
+        if "clang-format version 22.1.8" not in version:
+            fail(f"unexpected clang-format version: {version.strip()}")
+        run(
+            [
+                str(prefix / "bin/clang"),
+                "-cc1",
+                "-fsyntax-only",
+                "-Wunused-parameter",
+                "-verify",
+                "-std=c++20",
+                str(source / "clang/test/SemaCXX/warn-unused-parameters-coroutine.cpp"),
+            ]
+        )
     package_target(
         args,
         spec,

@@ -67,7 +67,19 @@ class ReleaseTest(unittest.TestCase):
             )
             patches = spec["source"]["patches"]
             self.assertTrue(patches)
-            if not gcc:
+            if channel == "libcxx":
+                self.assertEqual(spec["release"]["version"], "22.1.8")
+                self.assertEqual(spec["release"]["release"], 1)
+                self.assertEqual(
+                    [p["name"] for p in patches],
+                    ["clang-22-coroutine-unused-parameter.patch"],
+                )
+                for triple, (system, _) in release.TARGETS.items():
+                    if system == "linux":
+                        self.assertEqual(
+                            release.resolve(channel, triple)["source"], spec["source"]
+                        )
+            elif not gcc:
                 linux = release.resolve(channel, "x86_64-unknown-linux-gnu")
                 linux_patches = linux["source"]["patches"]
                 self.assertEqual(linux_patches[:-1], patches)
