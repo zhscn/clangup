@@ -1,0 +1,66 @@
+From: Chuanqi Xu <yedeng.yd@linux.alibaba.com>
+Subject: [PATCH] [C++20] [Modules] merge the type for anony enum from import and #include (#214121)
+Upstream: https://github.com/llvm/llvm-project/commit/a26d1318959d4d06f0881a8d6041e9fc551cd175
+
+diff --git a/clang/lib/Sema/SemaDecl.cpp b/clang/lib/Sema/SemaDecl.cpp
+index 80f738d9076f..d6114ccbae7f 100644
+--- a/clang/lib/Sema/SemaDecl.cpp
++++ b/clang/lib/Sema/SemaDecl.cpp
+@@ -2667,6 +2667,27 @@ void Sema::MergeTypedefNameDecl(Scope *S, TypedefNameDecl *New,
+       else
+         New->setTypeSourceInfo(OldTD->getTypeSourceInfo());
+
++      // An anonymous enum is recognized as a redeclaration only when its
++      // typedef name gets merged, at which point the new enum and its
++      // enumerators already have a distinct canonical type. Link the enum
++      // declarations, but also retype the new enumerators because
++      // setPreviousDecl() does not update QualTypes built before the merge;
++      // otherwise the merged typedef and its enumerators disagree on the type
++      // (GH213299).
++      //
++      // FIXME: The global module restriction only limits the impact of this
++      // change; relax it if the issue shows up in other contexts.
++      if (Module *M = OldTag->getOwningModule(); M && M->isGlobalModule()) {
++        if (auto *NewEnum = dyn_cast<EnumDecl>(NewTag)) {
++          if (auto *OldEnum = dyn_cast<EnumDecl>(OldTag)) {
++            NewEnum->setPreviousDecl(OldEnum);
++            QualType EnumType = Context.getCanonicalTagType(OldEnum);
++            for (auto *ECD : NewEnum->enumerators())
++              ECD->setType(EnumType);
++          }
++        }
++      }
++
+       // Make the old tag definition visible.
+       makeMergedDefinitionVisible(Hidden);
+
+diff --git a/clang/test/Modules/include-after-imports-enums.cppm b/clang/test/Modules/include-after-imports-enums.cppm
+index 00affd98e299..260f6d150f46 100644
+--- a/clang/test/Modules/include-after-imports-enums.cppm
++++ b/clang/test/Modules/include-after-imports-enums.cppm
+@@ -9,13 +9,19 @@
+ // RUN: %clang_cc1 -std=c++20 %t/use.cpp -fprebuilt-module-path=%t -verify -fsyntax-only
+
+ //--- enum.h
++#pragma once
++
+ enum E { Value };
+
++typedef enum { TypedefValue } TypedefEnum;
++void useTypedefEnum(TypedefEnum);
++
+ //--- M.cppm
+ module;
+ #include "enum.h"
+ export module M;
+ auto e = Value;
++export TypedefEnum typedefEnum;
+
+ //--- use.cpp
+ // expected-no-diagnostics
+@@ -23,3 +29,5 @@ import M;
+ #include "enum.h"
+
+ auto e = Value;
++static_assert(__is_same(decltype(TypedefValue), TypedefEnum));
++inline void testTypedefEnum() { useTypedefEnum(TypedefValue); }

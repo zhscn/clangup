@@ -1,0 +1,88 @@
+From: Chuanqi Xu <yedeng.yd@linux.alibaba.com>
+Subject: [PATCH] [C++20] [Modules] Keep DeductionGuideDecl in the general lookup table (#222246)
+Upstream: https://github.com/llvm/llvm-project/commit/a1f878adc64fee90fca87382a01013eca7e19b2b
+
+diff --git a/clang/lib/Serialization/ASTWriter.cpp b/clang/lib/Serialization/ASTWriter.cpp
+index de985b770cb0..944e68ea6481 100644
+--- a/clang/lib/Serialization/ASTWriter.cpp
++++ b/clang/lib/Serialization/ASTWriter.cpp
+@@ -4317,11 +4317,16 @@ static bool isModuleLocalDecl(NamedDecl *D) {
+       Parent && !D->getNonTransparentDeclContext()->isFileContext())
+     return isModuleLocalDecl(Parent);
+
+-  // Deduction Guide are special here. Since their logical parent context are
+-  // not their actual parent.
++  // Deduction guides are not found by name lookup. Keep them in the general
++  // lookup table so that Sema can consider all reachable deduction guides,
++  // including when instantiating an exported template that uses a
++  // non-exported class template.
++  if (isa<CXXDeductionGuideDecl>(D))
++    return false;
++
+   if (auto *FTD = dyn_cast<FunctionTemplateDecl>(D))
+-    if (auto *CDGD = dyn_cast<CXXDeductionGuideDecl>(FTD->getTemplatedDecl()))
+-      return isModuleLocalDecl(CDGD->getDeducedTemplate());
++    if (isa<CXXDeductionGuideDecl>(FTD->getTemplatedDecl()))
++      return false;
+
+   if (D->getFormalLinkage() != Linkage::Module)
+     return false;
+diff --git a/clang/test/Modules/pr222002.cppm b/clang/test/Modules/pr222002.cppm
+new file mode 100644
+index 000000000000..3c9959440480
+--- /dev/null
++++ b/clang/test/Modules/pr222002.cppm
+@@ -0,0 +1,53 @@
++// RUN: rm -rf %t
++// RUN: mkdir -p %t
++// RUN: split-file %s %t
++//
++// RUN: %clang_cc1 -std=c++20 %t/mod.cppm -emit-module-interface -o %t/mod.pcm
++// RUN: %clang_cc1 -std=c++20 %t/use.cpp -fmodule-file=mod=%t/mod.pcm \
++// RUN:   -fsyntax-only -verify
++//
++// Test  again with reduced BMI
++// RUN: %clang_cc1 -std=c++20 %t/mod.cppm -emit-reduced-module-interface \
++// RUN:   -o %t/mod.pcm
++// RUN: %clang_cc1 -std=c++20 %t/use.cpp -fmodule-file=mod=%t/mod.pcm \
++// RUN:   -fsyntax-only -verify
++
++//--- mod.cppm
++export module mod;
++
++export template <typename T> struct dependent {
++  dependent(int) {}
++};
++
++template <typename U> dependent(U) -> dependent<U>;
++
++export template <typename T> struct independent {
++  independent(int) {}
++};
++
++independent(int) -> independent<int>;
++
++export template <int N> struct nontype {
++  nontype(int) {}
++};
++
++nontype(int) -> nontype<1>;
++
++template <typename T> struct wrapped {
++  wrapped(int) {}
++};
++
++template <typename U> wrapped(U) -> wrapped<U>;
++
++export template <bool> void use_it() { wrapped d(1); }
++
++//--- use.cpp
++// expected-no-diagnostics
++import mod;
++
++void use() {
++  dependent d(1);
++  independent i(1);
++  nontype n(1);
++  use_it<true>();
++}

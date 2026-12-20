@@ -6,6 +6,45 @@ shift
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
 
+# LLVM #219926 can loop during lookup when an indirect import and a header
+# introduce the same overloads. Bound each frontend invocation separately.
+cat >"$work/decls.h" <<'CPP'
+void f(int);
+namespace N { inline namespace I { void f(); using ::f; } }
+CPP
+cat >"$work/M.cppm" <<'CPP'
+module;
+#include "decls.h"
+export module M;
+export namespace N { using N::f; }
+export namespace N { using N::f; }
+CPP
+cat >"$work/B.cppm" <<'CPP'
+export module B;
+import M;
+CPP
+cat >"$work/A.cppm" <<'CPP'
+module;
+#include "decls.h"
+export module A;
+import B;
+export void test() { N::f(); }
+CPP
+cat >"$work/lookup.cmake" <<'CMAKE'
+cmake_minimum_required(VERSION 4.5)
+function(check_lookup)
+  execute_process(COMMAND "${compiler}" -cc1 -std=c++20 ${ARGN}
+    WORKING_DIRECTORY "${CMAKE_CURRENT_LIST_DIR}"
+    TIMEOUT 30 COMMAND_ERROR_IS_FATAL ANY)
+endfunction()
+foreach(emit IN ITEMS -emit-module-interface -emit-reduced-module-interface)
+  check_lookup(${emit} M.cppm -o M.pcm)
+  check_lookup(${emit} -fmodule-file=M=M.pcm B.cppm -o B.pcm)
+  check_lookup(-fsyntax-only -fmodule-file=M=M.pcm -fmodule-file=B=B.pcm A.cppm)
+endforeach()
+CMAKE
+cmake -Dcompiler="$prefix/bin/clang" -P "$work/lookup.cmake"
+
 cat >"$work/CMakeLists.txt" <<'CMAKE'
 cmake_minimum_required(VERSION 4.5)
 project(verify_modules LANGUAGES CXX)

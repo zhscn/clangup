@@ -9,7 +9,9 @@ Edit [releases.json](releases.json) to select the upstream version, archive
 SHA-256, release numbers and ordered patch lists. Both Clang channels
 move to a new upstream version together. Start their release numbers at 1
 for the new version. For a rebuild of the same version, increment the
-number of each affected channel.
+number of each affected channel. Patches under `common` apply first, followed
+by the selected platform's `linux` or `macos` list. Each file may appear
+only once in the resulting sequence.
 
 [release.py](build/release.py) derives the archive URL, host requirements,
 driver defaults and optimization settings from the channel and target. It

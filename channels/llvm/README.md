@@ -15,6 +15,28 @@ keeps the module manifest paired with the selected library. Both AArch64
 Linux builds target Armv8-A. On Apple Silicon both channels use the SDK's
 libc++ and linker.
 
+## C++ named modules in Clang 23.1.8
+
+Both channels apply the same [frontend patches](../patches/) on Linux and
+macOS. Rebuild module files and precompiled headers when switching package
+revisions. The compiler version stays at 23.1.8 even when the declarations
+written to a BMI change.
+
+| Affected code | Upstream fixes |
+| --- | --- |
+| A header and an indirect import introduce the same overloads | [Preserve the latest redeclaration during deserialization](https://github.com/llvm/llvm-project/pull/219926) so lookup terminates. |
+| A module registers objects through static initialization | [Retain side effects of unused internal variables](https://github.com/llvm/llvm-project/pull/218304). |
+| Templates use declarations omitted from reduced BMIs | [Retain operators for dependent lookup and placement allocation](https://github.com/llvm/llvm-project/pull/219145) and [handle local types whose enclosing body was omitted](https://github.com/llvm/llvm-project/pull/238239). |
+| The same type enters through different headers or modules | [Merge anonymous enums](https://github.com/llvm/llvm-project/pull/214121), [resolve tags through using declarations](https://github.com/llvm/llvm-project/pull/221147), [compare the underlying types in ODR checks](https://github.com/llvm/llvm-project/pull/221839) and [distinguish tag references from redeclarations](https://github.com/llvm/llvm-project/pull/194546). |
+| Lambda definitions are compared across modules | [Profile only the call operator](https://github.com/llvm/llvm-project/pull/220203). |
+| Class template argument deduction crosses a module boundary | [Keep deduction guides available to lookup](https://github.com/llvm/llvm-project/pull/222246) and [preserve their ownership and canonical identity](https://github.com/llvm/llvm-project/pull/246565). |
+
+Each patch records its upstream commit and includes the corresponding
+`clang/test/Modules` regression cases. When updating LLVM, check for equivalent
+fixes on the release branch and run those cases against the new baseline.
+The [package check](../build/verify-cmake-modules.sh) also exercises the
+redeclaration case with full and reduced BMIs under a timeout.
+
 ## Running a release
 
 Run **default channel** or **libcxx channel** on `main` to publish three targets.

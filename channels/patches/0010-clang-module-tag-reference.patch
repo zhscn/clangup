@@ -1,0 +1,36 @@
+From: Chuanqi Xu <yedeng.yd@linux.alibaba.com>
+Subject: [PATCH] [C++20] [Modules] Don't check redeclaration for TagUseKind::Referencekind declaration (#194546)
+Upstream: https://github.com/llvm/llvm-project/commit/9e36e5a44bb5ade74202b01246cab4231d202972
+
+diff --git a/clang/lib/Sema/SemaDecl.cpp b/clang/lib/Sema/SemaDecl.cpp
+index e52f99b4cd98..db5e66cb96c3 100644
+--- a/clang/lib/Sema/SemaDecl.cpp
++++ b/clang/lib/Sema/SemaDecl.cpp
+@@ -19189,7 +19189,12 @@ CreateNewDecl:
+   if (!Invalid && SearchDC->isRecord())
+     SetMemberAccessSpecifier(New, PrevDecl, AS);
+
+-  if (PrevDecl)
++  // FIXME: An elaborated-type-specifier referring to an existing tag should
++  // ideally not introduce a redeclaration. ActOnTag currently creates one, so
++  // avoid diagnosing it as a redeclaration across module boundaries.
++  //
++  // See https://github.com/llvm/llvm-project/pull/194546 for full background.
++  if (PrevDecl && TUK != TagUseKind::Reference)
+     CheckRedeclarationInModule(New, PrevDecl);
+
+   if (TUK == TagUseKind::Definition) {
+diff --git a/clang/test/Modules/pr72038.cppm b/clang/test/Modules/pr72038.cppm
+new file mode 100644
+index 000000000000..bd1cdc002b0f
+--- /dev/null
++++ b/clang/test/Modules/pr72038.cppm
+@@ -0,0 +1,8 @@
++// RUN: %clang_cc1 -std=c++20 %s -fsyntax-only -verify
++
++// expected-no-diagnostics
++module;
++struct kevent { };
++void kevent(int x);
++export module my_mod;
++struct kevent evt;

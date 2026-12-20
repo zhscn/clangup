@@ -65,7 +65,15 @@ class ReleaseTest(unittest.TestCase):
             self.assertEqual(
                 spec["driver"]["cxx_stdlib"]["name"], "libstdc++" if gcc else "system"
             )
-            self.assertEqual(bool(spec["source"]["patches"]), gcc)
+            patches = spec["source"]["patches"]
+            self.assertTrue(patches)
+            if not gcc:
+                linux = release.resolve(channel, "x86_64-unknown-linux-gnu")
+                linux_patches = linux["source"]["patches"]
+                self.assertEqual(linux_patches[:-1], patches)
+                self.assertEqual(
+                    linux_patches[-1]["name"], "0001-clang-linux-libcxx-manifest.patch"
+                )
             self.assertEqual(spec["optimization"], {"pgo": True, "bolt": False})
 
     def test_rejects_invalid_release_inputs(self):
@@ -74,16 +82,24 @@ class ReleaseTest(unittest.TestCase):
             ("sha256", "invalid"),
             ("releases", {"default": 0}),
             ("patches", {"linx": []}),
+            ("patches", {"common": "invalid"}),
+            (
+                "patches",
+                {
+                    "common": ["0001-clang-linux-libcxx-manifest.patch"],
+                    "linux": ["0001-clang-linux-libcxx-manifest.patch"],
+                },
+            ),
             ("typo", 1),
         ]:
             pins = release.load_json(release.ROOT / "releases.json")
             pins["llvm"][key] = value
             with (
-                self.subTest(key=key),
+                self.subTest(key=key, value=value),
                 patch.object(release, "load_json", return_value=pins),
+                self.assertRaises(SystemExit),
             ):
-                with self.assertRaises(SystemExit):
-                    release.resolve("default", "x86_64-unknown-linux-gnu")
+                release.resolve("default", "x86_64-unknown-linux-gnu")
 
     def test_patch_digest_tracks_contents_and_rejects_invalid_paths(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -92,7 +108,7 @@ class ReleaseTest(unittest.TestCase):
             (root / "patches").mkdir()
 
             def resolve(names):
-                pins["llvm"]["patches"]["linux"] = names
+                pins["llvm"]["patches"] = {"linux": names}
                 release.write_json(root / "releases.json", pins)
                 with patch.object(release, "ROOT", root):
                     return release.resolve("default", "x86_64-unknown-linux-gnu")

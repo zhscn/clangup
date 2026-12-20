@@ -2,8 +2,23 @@
   "llvm": {
     "version": "23.1.8",
     "sha256": "3c29e3e3f31b01df916fabbbf3590bb1901e6e88f96daa1891f9722a33916433",
-    "releases": {"default": 1, "libcxx": 1},
-    "patches": {"linux": ["0001-clang-linux-libcxx-manifest.patch"]}
+    "releases": {"default": 2, "libcxx": 2},
+    "patches": {
+      "common": [
+        "0002-clang-module-static-init.patch",
+        "0003-clang-module-reduced-lookup.patch",
+        "0004-clang-module-redecl-chain.patch",
+        "0005-clang-module-lambda-profile.patch",
+        "0006-clang-module-enum-typedef.patch",
+        "0007-clang-module-using-tag.patch",
+        "0008-clang-module-odr-using.patch",
+        "0009-clang-module-guide-lookup.patch",
+        "0010-clang-module-tag-reference.patch",
+        "0011-clang-module-reduced-local-type.patch",
+        "0012-clang-module-guide-ownership.patch"
+      ],
+      "linux": ["0001-clang-linux-libcxx-manifest.patch"]
+    }
   },
   "gcc": {
     "version": "16.2.0",

@@ -117,15 +117,18 @@ def release_pins(channel: str) -> dict:
 def resolve_patches(patches_by_os: dict, os_name: str) -> list[dict]:
     patches = []
     if not isinstance(patches_by_os, dict) or set(patches_by_os) - {
+        "common",
         "linux",
         "macos",
     }:
         fail("invalid patch platforms")
-    names = patches_by_os.get(os_name, [])
-    if (
-        not isinstance(names, list)
-        or not all(isinstance(name, str) for name in names)
-        or len(names) != len(set(names))
+    common = patches_by_os.get("common", [])
+    platform = patches_by_os.get(os_name, [])
+    if not isinstance(common, list) or not isinstance(platform, list):
+        fail(f"invalid patch list for {os_name}")
+    names = common + platform
+    if not all(isinstance(name, str) for name in names) or len(names) != len(
+        set(names)
     ):
         fail(f"invalid patch list for {os_name}")
     for name in names:

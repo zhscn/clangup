@@ -1,0 +1,67 @@
+From: Chuanqi Xu <yedeng.yd@linux.alibaba.com>
+Subject: [PATCH] [C++20] [Modules] Profiling the lambda call operator only (#220203)
+Upstream: https://github.com/llvm/llvm-project/commit/0df2580aea2cd4a19e37de75d4bcefa45be4667d
+
+diff --git a/clang/lib/AST/StmtProfile.cpp b/clang/lib/AST/StmtProfile.cpp
+index 96f9422e8ce1..0fd879e69baf 100644
+--- a/clang/lib/AST/StmtProfile.cpp
++++ b/clang/lib/AST/StmtProfile.cpp
+@@ -2243,7 +2243,11 @@ StmtProfiler::VisitLambdaExpr(const LambdaExpr *S) {
+     else if (auto *FD = dyn_cast<FunctionDecl>(SubDecl))
+       Call = FD;
+
+-    if (!Call)
++    // Ignore implicit conversion functions and __invoke. They are not
++    // part of the lambda signature.
++    // Semantically, it is better to use `getLambdaCallOperator` but that may
++    // not be properly deserialized yet.
++    if (!Call || Call->getOverloadedOperator() != OO_Call)
+       continue;
+
+     Hasher.AddFunctionDecl(Call, /*SkipBody=*/true);
+diff --git a/clang/test/Modules/pr220187.cppm b/clang/test/Modules/pr220187.cppm
+new file mode 100644
+index 000000000000..df4610360833
+--- /dev/null
++++ b/clang/test/Modules/pr220187.cppm
+@@ -0,0 +1,40 @@
++// RUN: rm -rf %t
++// RUN: mkdir -p %t
++// RUN: split-file %s %t
++//
++// RUN: %clang_cc1 -std=c++23 -emit-module-interface %t/runner.cppm -o %t/runner.pcm
++// RUN: %clang_cc1 -std=c++23 -fmodule-file=runner=%t/runner.pcm -fsyntax-only -verify %t/main.cpp
++//
++// Test again with reduced BMI.
++// RUN: %clang_cc1 -std=c++23 -emit-reduced-module-interface %t/runner.cppm -o %t/runner.pcm
++// RUN: %clang_cc1 -std=c++23 -fmodule-file=runner=%t/runner.pcm -fsyntax-only -verify %t/main.cpp
++
++//--- shared.hpp
++#pragma once
++
++class Runner {
++public:
++  template <typename V>
++    requires requires { []() {}(); }
++  static void run(const V &value) { (void)value; }
++
++  template <typename V>
++    requires requires { []() {}(); }
++  void runNonStatic(const V &value) { (void)value; }
++};
++
++//--- runner.cppm
++module;
++#include "shared.hpp"
++export module runner;
++export using ::Runner;
++
++//--- main.cpp
++// expected-no-diagnostics
++#include "shared.hpp"
++import runner;
++
++void test() {
++  Runner::run(42);
++  Runner{}.runNonStatic(42);
++}

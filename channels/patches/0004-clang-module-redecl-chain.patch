@@ -1,0 +1,93 @@
+From: Chuanqi Xu <yedeng.yd@linux.alibaba.com>
+Subject: [PATCH] [C++20] [Modules] Correct the redecl chain (#219926)
+Upstream: https://github.com/llvm/llvm-project/commit/08eb97dea196ec5bc76c231c97e7810bfe86ec4b
+
+diff --git a/clang/lib/Serialization/ASTReaderDecl.cpp b/clang/lib/Serialization/ASTReaderDecl.cpp
+index d27aa1dd6426..d4c47a81ed32 100644
+--- a/clang/lib/Serialization/ASTReaderDecl.cpp
++++ b/clang/lib/Serialization/ASTReaderDecl.cpp
+@@ -4616,17 +4616,19 @@ void ASTReader::loadDeclUpdateRecords(PendingUpdateRecord &Record) {
+ }
+
+ void ASTReader::loadPendingDeclChain(Decl *FirstLocal, uint64_t LocalOffset) {
+-  // Attach FirstLocal to the end of the decl chain.
+   Decl *CanonDecl = FirstLocal->getCanonicalDecl();
++
++  Decl *MostRecent = ASTDeclReader::getMostRecentDecl(CanonDecl);
++  if (!MostRecent)
++    MostRecent = CanonDecl;
+   if (FirstLocal != CanonDecl) {
+-    Decl *PrevMostRecent = ASTDeclReader::getMostRecentDecl(CanonDecl);
+-    ASTDeclReader::attachPreviousDecl(
+-        *this, FirstLocal, PrevMostRecent ? PrevMostRecent : CanonDecl,
+-        CanonDecl);
++    // Attach FirstLocal to the end of the decl chain.
++    ASTDeclReader::attachPreviousDecl(*this, FirstLocal, MostRecent, CanonDecl);
++    MostRecent = FirstLocal;
+   }
+
+   if (!LocalOffset) {
+-    ASTDeclReader::attachLatestDecl(CanonDecl, FirstLocal);
++    ASTDeclReader::attachLatestDecl(CanonDecl, MostRecent);
+     return;
+   }
+
+@@ -4658,7 +4660,6 @@ void ASTReader::loadPendingDeclChain(Decl *FirstLocal, uint64_t LocalOffset) {
+
+   // FIXME: We have several different dispatches on decl kind here; maybe
+   // we should instead generate one loop per kind and dispatch up-front?
+-  Decl *MostRecent = FirstLocal;
+   for (unsigned I = 0, N = Record.size(); I != N; ++I) {
+     unsigned Idx = N - I - 1;
+     auto *D = ReadDecl(*M, Record, Idx);
+diff --git a/clang/test/Modules/pr219639.cppm b/clang/test/Modules/pr219639.cppm
+new file mode 100644
+index 000000000000..bdc2f6441e92
+--- /dev/null
++++ b/clang/test/Modules/pr219639.cppm
+@@ -0,0 +1,45 @@
++// RUN: rm -rf %t
++// RUN: split-file %s %t
++//
++// RUN: %clang_cc1 -std=c++20 -emit-module-interface %t/M.cppm -o %t/M.pcm
++// RUN: %clang_cc1 -std=c++20 -emit-module-interface -fmodule-file=M=%t/M.pcm %t/B.cppm -o %t/B.pcm
++// RUN: %clang_cc1 -std=c++20 -fsyntax-only -fmodule-file=M=%t/M.pcm -fmodule-file=B=%t/B.pcm %t/A.cppm
++//
++// Test again with reduced BMI
++// RUN: %clang_cc1 -std=c++20 -emit-reduced-module-interface %t/M.cppm -o %t/M.pcm
++// RUN: %clang_cc1 -std=c++20 -emit-reduced-module-interface -fmodule-file=M=%t/M.pcm %t/B.cppm -o %t/B.pcm
++// RUN: %clang_cc1 -std=c++20 -fsyntax-only -fmodule-file=M=%t/M.pcm -fmodule-file=B=%t/B.pcm %t/A.cppm
++
++//--- decls.h
++void f(int);
++
++namespace N {
++inline namespace I {
++void f();
++using ::f;
++} // namespace I
++} // namespace N
++
++//--- M.cppm
++module;
++#include "decls.h"
++
++export module M;
++
++export namespace N { using N::f; }
++export namespace N { using N::f; }
++
++//--- B.cppm
++export module B;
++
++import M;
++
++//--- A.cppm
++module;
++#include "decls.h"
++
++export module A;
++
++import B;
++
++export void test() { N::f(); }
