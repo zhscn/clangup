@@ -1,6 +1,6 @@
 ---
 name: cmk
-description: Configure, build, test, format, and lint CMake projects with cmk. Use for Buck2 scaffolding and rules_cpp module checks, cmk.yaml projects, CmkModules.cmake targets and module checks, explicit cmk requests, or changes to cmk itself.
+description: Configure, build, test, format, and lint CMake projects with cmk. Use for Buck2 scaffolding and rules_cppm module checks, cmk.yaml projects, CmkModules.cmake targets and module checks, explicit cmk requests, or changes to cmk itself.
 ---
 
 # cmk Workflow
@@ -76,8 +76,10 @@ in clang-format and clang-tidy respectively. Set `Checks`, `WarningsAsErrors`,
 ## Buck2 projects
 
 Use `cmk new demo --buck2` in a new directory outside other Buck2 workspaces.
-With Git and Python 3.11+, cmk runs the latest stable rules_cpp starter.
-Use `--buck2=v0.1.0` to select an exact tag. Use the project's
+cmk embeds the Buck2 project files and uses Git to copy the latest stable
+rules_cppm cell into `buck/rules_cppm/`. Use `--buck2=v0.4.0` for a fixed
+tag. Add `--gcc` for GCC 16. The Clang and GCC templates use Python 3.11+
+for build actions. Use the project's
 `./buck2` for builds and tests. Check DotSlash on PATH and the local LLVM
 prefix in `.buckconfig.local`. Run `./buck2 run toolchains//:doctor`,
 `./buck2 test //math:math` and `./buck2 run //app:app -m release`.
@@ -89,7 +91,7 @@ labels select Buck2 even beside `cmk.yaml`. Directory arguments check
 the CMake helper conventions. cmk reads `ModuleCompilationInfo.graph`
 through BXL and may run source generators. Use `--strict-names`, `--advisory` and `--json` as needed.
 
-With rules_cpp exposing typed module source nodes, `ModuleCommands` and
+With rules_cppm exposing typed module source nodes, `ModuleCommands` and
 `ModuleTools.dep_processor`,
 use `cmk fmt --diff //app:app`, `cmk lint //app:app -m release` or
 `cmk check --json //...`. These label-based checks are read-only. Pass

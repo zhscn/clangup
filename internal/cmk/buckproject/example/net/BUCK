@@ -1,0 +1,9 @@
+load("//buck/testing:defs.bzl", "tested_cpp_module")
+
+tested_cpp_module(
+    name = "net",
+    srcs = glob(["**/*.cppm", "**/*.cc"]),
+    headers = glob(["**/*.h", "**/*.hpp"]),
+    deps = ["rules_cppm//:std", "//example/vendor:zlib"],
+    visibility = ["PUBLIC"],
+)

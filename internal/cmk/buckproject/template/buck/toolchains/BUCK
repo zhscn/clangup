@@ -1,0 +1,3 @@
+load(":defs.bzl", "default_toolchains")
+
+default_toolchains()

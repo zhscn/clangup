@@ -1,0 +1,336 @@
+# Workspace setup
+
+A project keeps its own copy of the rules. Put the [starter project](README.md#start-a-project)
+outside other Buck2 workspaces so that `./buck2` selects the new root.
+If a target appears to be missing, run `./buck2 root --kind project` and
+check the reported directory before changing any labels.
+
+| File | Responsibility |
+| --- | --- |
+| [buck2](../../internal/cmk/buckproject/template/buck2) | DotSlash pin for Buck2 and its bundled Prelude |
+| [.buckconfig](../../internal/cmk/buckproject/template/.buckconfig) | Cells, aliases, execution platform and target platform selection |
+| [PACKAGE](../../internal/cmk/buckproject/template/PACKAGE) | Default modifiers and project presets |
+| [buck/config/](../../internal/cmk/buckproject/template/buck/config/) | Project constraints, modifier aliases and configuration constructor |
+| [buck/toolchains/](../../internal/cmk/buckproject/template/buck/toolchains/) | Project compiler, runtime and mapping from constraints to flags |
+| [buck/testing/](../../internal/cmk/buckproject/template/buck/testing/) | Optional project macro, registration header and runner for inline tests |
+| [buck/rules_cppm/](https://github.com/zhscn/rules_cppm/tree/main/rules/) | Named module rules and build tools |
+| [buck/gcc_modules/](../../internal/cmk/buckproject/gcc/buck/gcc_modules/) | [GCC toolchain preset](extensions.md#gcc-backend), selected by `cmk new demo --buck2 --gcc` |
+| `math/BUCK` and `app/BUCK` | Targets, sources, dependencies and visibility |
+| `.buckconfig.local` | Local installation paths, ignored by Git |
+
+## Set up local tools
+
+Install [DotSlash](https://dotslash-cli.com/), Python 3.11+ and the system C
+library development files on x86-64 Linux. Use one LLVM installation for
+`clang++`, `clang-scan-deps`, `llvm-ar`, `llvm-ranlib`, LLD, compiler-rt and
+libc++. Include the standard library module sources and manifest for
+`import std;`. The [Linux workflow](../../.github/workflows/cmk-buck2.yml) lists
+the archives, checksums and extraction layout for Clang 23.1.8.
+The [launcher](../../internal/cmk/buckproject/template/buck2) uses the Buck2 release dated 2026-12-15.
+Run `./buck2 --version` once online to populate the DotSlash cache.
+
+The sample toolchain uses `/usr/bin/clang++` by default. To use another LLVM
+installation, set its absolute prefix in the consuming workspace's ignored
+`.buckconfig.local`.
+
+```ini
+[rules_cppm]
+llvm_prefix = /opt/llvm
+```
+
+The starter includes `.clang-format` and `.clang-tidy` at the project root.
+Use the matching `clang-format` and `clang-tidy` binaries for
+[format and lint checks](tools.md#optional-developer-tools). See the cmk
+[setup guide](https://github.com/zhscn/clangup/blob/main/docs/workflow.md#check-buck2-targets)
+for the external CLI.
+
+### Using clangup on Linux
+
+One way to supply LLVM on x86-64 Linux is to install the
+[clangup default channel](https://github.com/zhscn/clangup/blob/main/docs/toolchains.md#choosing-a-channel).
+The starter selects libc++, LLD, compiler-rt and the libgcc unwinder through
+[project configuration](configuration.md#runtime-selection), so the driver
+can keep its system defaults.
+
+```sh
+clangup list --remote default
+clangup install default
+clangup list
+```
+
+Copy the absolute installation directory from the matching `clangup list`
+row into the consuming workspace's `.buckconfig.local`. For example, a
+machine with `default@23.1.8-2` installed under `/data/clangup` uses
+
+```ini
+[rules_cppm]
+llvm_prefix = /data/clangup/toolchains/default/23.1.8-2/x86_64-unknown-linux-gnu
+```
+
+Run `./buck2 run toolchains//:doctor -m release` to check the selection.
+The starter reads the prefix directly, so you can leave the host default
+and `PATH` unchanged. If the project passes `prefix` to `default_toolchains`,
+that argument takes precedence over the local setting.
+
+For a team build, install the agreed revision with an exact selector such
+as `clangup install default@23.1.8-2`. A [package revision](https://github.com/zhscn/clangup/blob/main/docs/toolchains.md#clang-package-revisions-and-module-caches)
+can change how Clang writes BMIs even when `clang++ --version` stays the
+same. [Update the prefix](#updating-llvm) to the new versioned directory
+before rebuilding.
+
+### Let Buck2 supply LLVM
+
+To pin the compiler with the project, declare an installation directory
+in `buck/toolchains/BUCK` and pass its label to `default_toolchains`. The
+following replaces the default Clang registration in a new starter.
+The archive contains `bin/`, `lib/` and `include/` at its root. Install
+`tar` and `unzstd` on the execution host for this archive format.
+
+```python
+load(":defs.bzl", "default_toolchains")
+
+http_archive(
+    name = "llvm",
+    urls = ["https://dl.clangup.dev/releases/default/23.1.8-2/targets/x86_64-unknown-linux-gnu/toolchain.tar.zst"],
+    sha256 = "37615282f35e67c6d9c40d1162468702b21f7dbb21529aa78d327f186b811275",
+    type = "tar.zst",
+)
+
+default_toolchains(distribution = ":llvm")
+```
+
+Any target with one default output directory containing a relocatable LLVM
+installation works. For an archive with an enclosing directory, set
+`strip_prefix` on `http_archive`. The distribution must run on the execution
+platform. Choose either `prefix` or `distribution`. An explicit
+distribution ignores `[rules_cppm] llvm_prefix`.
+
+Buck2 fetches the archive on demand and verifies its digest. The driver
+reads configuration, headers and libraries beside its executable, so
+the entire directory is an input to the actions that use it. This also
+means changing an unrelated file in that directory can invalidate those
+actions. Update the URL and SHA-256 together and use
+`./buck2 run toolchains//:doctor` to inspect the selected tools.
+
+The example uses the host's system headers, C runtime, GCC support files
+and Python. Keep system binutils available for auxiliary tools that
+Prelude looks up on `PATH`. Custom scripts that change directories should
+make paths from `$(exe ...)` absolute before doing so, preserving the
+driver name (for example, `clang++`).
+
+## Add the rules to an existing workspace
+
+Copy [rules/](https://github.com/zhscn/rules_cppm/tree/main/rules/) to `buck/rules_cppm/` in the workspace. Register
+its cell and the toolchain cell in `.buckconfig`. Keep the bundled
+Prelude aliases and include both cells in the platform detector as in
+[the starter](../../internal/cmk/buckproject/template/.buckconfig).
+
+```ini
+[cells]
+rules_cppm = buck/rules_cppm
+toolchains = buck/toolchains
+```
+
+### Use an existing Clang toolchain
+
+Module targets take their compiler, archiver and flags from Prelude's
+`toolchains//:cxx`. Set the C++ standard, runtime and compiler arguments
+there. Check that the compiler is Clang with makefile header depfiles.
+In the same toolchain BUCK file, register the matching LLVM utilities
+and depfile processor. Use the same LLVM prefix as the C++ compiler.
+
+```python
+load("@rules_cppm//:toolchain.bzl", "module_toolchain")
+
+module_toolchain(name = "modules", prefix = "/opt/llvm", visibility = ["PUBLIC"])
+```
+
+If the existing C++ toolchain consumes a directory artifact, pass the
+same label as `distribution` in place of `prefix`. The scanner and any [optional developer tools](tools.md#optional-developer-tools)
+then use the LLVM installation from that directory.
+
+The depfile processor and standard library modules also require
+[`toolchains//:python_bootstrap`](#python-bootstrap). Reuse the existing
+registration or add it to the same toolchain cell.
+For ordinary `cxx_test` and module inline tests, register the two Prelude
+test toolchains if the workspace does not already supply them. The Clang
+and GCC templates do this in [common.bzl](../../internal/cmk/buckproject/template/buck/toolchains/common.bzl).
+
+```python
+load("@prelude//tests:test_toolchain.bzl", "noop_test_toolchain")
+load("@prelude//toolchains:remote_test_execution.bzl", "remote_test_execution_toolchain")
+
+noop_test_toolchain(name = "test", visibility = ["PUBLIC"])
+remote_test_execution_toolchain(name = "remote_test_execution", visibility = ["PUBLIC"])
+```
+
+To use the [inline testing convention](modules.md#inline-tests), copy
+[buck/testing/](../../internal/cmk/buckproject/template/buck/testing/) into the project and set `_ENABLED` in
+`defs.bzl` to a project constraint value. Buck2 uses that condition for
+both test discovery and the compile flags that register cases. Projects
+with their own test framework can pass `tests` directly to `cpp_module`.
+
+### Use the starter's build policy
+
+Copy `buck/config/`, `buck/toolchains/` and the root `PACKAGE` from a project
+created by `cmk new demo --buck2`. The starter's toolchain BUCK
+file loads the local [registration macro](../../internal/cmk/buckproject/template/buck/toolchains/defs.bzl).
+
+```python
+load(":defs.bzl", "default_toolchains")
+
+default_toolchains()
+```
+
+This registers `cxx`, `modules`, `genrule`, `python_bootstrap`, `test`,
+`remote_test_execution` and `doctor`. Merge
+existing registrations so each label is defined once. If the workspace
+already has a configuration constructor, use the [project aliases](../../internal/cmk/buckproject/template/buck/config/defs.bzl)
+in that constructor. Customize [presets and flags](configuration.md)
+in the project directories.
+
+When a starter project is [used as a library](dependencies.md#import-a-library),
+Buck2 still evaluates its `PACKAGE`. The `cpp_config()` call registers
+presets and defaults only at the consuming
+workspace root. The library's `@rules_cppm` loads and toolchain
+dependencies use the cells selected there. Keep the consumer's rule API
+compatible with all library BUCK files.
+
+## Python bootstrap
+
+The module rules, standard library build, doctor and cmk
+checks use Prelude's `toolchains//:python_bootstrap`. The Linux starter
+uses `python3` on the execution platform's `PATH`. To select a specific
+installation, edit the existing registration in `buck/toolchains/common.bzl`.
+
+```python
+system_python_bootstrap_toolchain(
+    name = "python_bootstrap",
+    interpreter = "/opt/python/bin/python3",
+    visibility = ["PUBLIC"],
+)
+```
+
+For a Buck2-managed interpreter, use Prelude's `python_bootstrap_toolchain`
+with an `interpreter` target providing `RunInfo`. Its arguments and artifacts
+travel with the command.
+
+## Check a configured toolchain
+
+```sh
+./buck2 --version
+./buck2 run toolchains//:doctor
+```
+
+The [starter diagnostic](../../internal/cmk/buckproject/template/buck/toolchains/doctor.bzl) reads the launcher
+pin and reports the selected compiler, scanner, archiver and Python
+interpreter on every run. Clang uses `clang-scan-deps`. GCC scans with
+the compiler itself and reports its mapper separately. The `mode` field
+shows `dbg`, `opt` or `fastbuild` in both templates.
+The diagnostic shows the linker selected by the driver
+with `-###`, the configuration, target, explicit sysroot (an empty value
+selects driver defaults), module manifest and driver arguments.
+Pass the desired modifiers directly, for example
+`./buck2 run toolchains//:doctor -m release`. The diagnostic runs independently
+of application packages and their local modifiers. Inspect a target's
+[compile commands](tools.md#index-a-configured-project) for those settings.
+
+A nonzero exit lists missing tools, mismatched LLVM versions or unavailable
+`std` and `std.compat` sources. A project that never imports them can still
+build with a library missing its module sources.
+
+## Update the local rule cell
+
+Commit the launcher, configuration, root `PACKAGE`, rule cell and toolchain
+registration with the project. To update the rules, replace `buck/rules_cppm/`
+with [rules/](https://github.com/zhscn/rules_cppm/tree/main/rules/) from the desired version. Keep the project's configuration,
+toolchains and testing conventions. To update these, generate a fresh
+project with cmk and compare the launcher, root `PACKAGE` and `buck/`
+directories. Review scanner and standard library changes alongside the
+project's `doctor.bzl` and `doctor.py`. Check the [toolchain registrations](#use-an-existing-clang-toolchain).
+Run the project's builds and tests.
+
+When changing the [Buck2 release](https://github.com/meta/buck2/releases),
+update the archive size, SHA-256 and URL in the launcher together. Check
+compatibility with the bundled Prelude using the
+[integration suite](development.md#run-the-test-suite).
+
+## Updating LLVM
+
+For a [Buck2-managed installation](#let-buck2-supply-llvm), update the
+archive pin in the project. For local installations, use a separate
+versioned directory for each release.
+Change `[rules_cppm] llvm_prefix` when switching installations. The new
+paths appear in the native and module build commands, so Buck2 can
+invalidate the corresponding actions.
+
+When a host compiler, symlink target or system header changes in place,
+its path can stay the same. Save any [diagnostic logs](tools.md#explain-a-rebuild)
+you need and run `./buck2 clean` before rebuilding.
+
+## Execution and target platforms
+
+The sample registers the bundled local execution platform. A generator
+referenced by `$(exe :generator)` runs in that configuration. The generated
+C++ sources follow the consuming configuration. Set `target_triple` and
+`sysroot` together in `default_toolchains` when selecting a target for the
+scanner, compiler and linker. Choose a compiler with the
+corresponding backend and a compatible runtime.
+
+Buck2 schedules module scans (`cpp_scan`), translation unit compilation
+(`cpp_compile`) and standard library BMI generation (`cpp_std`) on the
+selected execution platform. The starter runs these actions locally.
+Choosing an LLVM distribution does not enable remote execution.
+
+When enabling remote execution, supply compatible Python, system headers
+and runtimes on every worker. A [directory artifact](#let-buck2-supply-llvm)
+makes LLVM available to each action. A local prefix must point to the
+same installation on every execution host.
+
+Clang can record absolute header paths in a PCM. When the next action
+runs in a fresh directory, the previous SDK path may already be gone.
+For Clang 23, add the following flags to the project's toolchain so
+the PCM carries the files needed by its consumers. This increases PCM size.
+
+```python
+default_toolchains(
+    distribution = ":llvm",
+    cxx_flags = ["-Xclang", "-fmodules-embed-all-files"],
+)
+```
+
+Use `./buck2 log what-ran --format json` after a build to check where
+each action ran.
+
+### Cache local builds
+
+An execution platform can use an action cache and content-addressed
+storage while keeping all execution local. Configure the cache endpoints
+in `[buck2_re_client]` and set these fields on its `CommandExecutorConfig`:
+
+```python
+local_enabled = True,
+remote_enabled = False,
+remote_cache_enabled = True,
+allow_cache_uploads = True,
+```
+
+The platform permits uploads. To also enable uploads for actions that
+leave the decision to Buck2, set the workspace default in
+`.buckconfig.local`:
+
+```ini
+[buck2]
+default_allow_cache_upload = true
+```
+
+This default affects other rules in the workspace too. Use a trusted
+cache and distinguish incompatible host environments in the execution
+platform properties. Check the [policy for each module action](linking.md#cache-local-archives-and-executable-links)
+before changing the workspace default. Generated files follow the policy
+of the producing rule, such as Prelude's `genrule`.
+
+To verify reuse, build a target, change a module it imports, rebuild,
+then restore the source and build again. In `./buck2 log what-ran --format json`,
+look for `Cache` in `reproducer.executor` for the restored actions.
+An unchanged build can skip the actions altogether.

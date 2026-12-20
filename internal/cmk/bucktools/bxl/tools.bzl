@@ -2,7 +2,7 @@
 
 load("@prelude//decls:toolchains_common.bzl", "toolchains_common")
 load("@prelude//python_bootstrap:toolchain.bzl", "PythonBootstrapToolchainInfo")
-load("@rules_cpp//:toolchain.bzl", "ModuleTools", "module_tools_dep")
+load("@rules_cppm//:toolchain.bzl", "ModuleTools", "module_tools_dep")
 
 def _impl(ctx):
     python = ctx.attrs._python[PythonBootstrapToolchainInfo].interpreter

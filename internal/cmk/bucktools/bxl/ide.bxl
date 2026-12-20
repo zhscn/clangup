@@ -1,6 +1,6 @@
 """Project configured rule outputs without reconstructing compiler commands."""
 
-load("@rules_cpp//:providers.bzl", "ModuleCommands", "ModuleCompilationInfo")
+load("@rules_cppm//:providers.bzl", "ModuleCommands", "ModuleCompilationInfo")
 load("@prelude//:paths.bzl", "paths")
 load("@prelude//cxx:comp_db.bzl", "CxxCompilationDbInfo")
 

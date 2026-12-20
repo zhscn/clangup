@@ -1,0 +1,3 @@
+load("//buck/config:defs.bzl", "cpp_config")
+
+cpp_config()

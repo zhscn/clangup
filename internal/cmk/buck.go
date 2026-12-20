@@ -9,11 +9,12 @@ import (
 	"regexp"
 	"strings"
 
+	"github.com/zhscn/clangup/internal/cmk/buckproject"
 	"github.com/zhscn/clangup/internal/cmk/bucktools"
 	"github.com/zhscn/cxxmodules/buck"
 )
 
-const rulesRepo = "https://github.com/zhscn/rules_cpp.git"
+const rulesRepo = "https://github.com/zhscn/rules_cppm.git"
 
 var rulesTag = regexp.MustCompile(`^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$`)
 
@@ -22,14 +23,14 @@ func resolveRulesTag(version string) (string, string, error) {
 	if version != "latest" {
 		version = "v" + strings.TrimPrefix(version, "v")
 		if !rulesTag.MatchString(version) {
-			return "", "", fmt.Errorf("expected a rules_cpp version like v0.1.0")
+			return "", "", fmt.Errorf("expected a rules_cppm version like v0.4.0")
 		}
 		pattern = "refs/tags/" + version
 	}
 	// Ask Git for numeric version order and include peeled annotated tags.
 	out, err := exec.Command("git", "ls-remote", "--tags", "--sort=-v:refname", rulesRepo, pattern, pattern+"^{}").Output()
 	if err != nil {
-		return "", "", fmt.Errorf("listing rules_cpp tags: %w", err)
+		return "", "", fmt.Errorf("listing rules_cppm tags: %w", err)
 	}
 	var tag, commit string
 	for line := range strings.Lines(string(out)) {
@@ -44,14 +45,14 @@ func resolveRulesTag(version string) (string, string, error) {
 	}
 	if tag == "" {
 		if version != "latest" {
-			return "", "", fmt.Errorf("rules_cpp tag %s not found", version)
+			return "", "", fmt.Errorf("rules_cppm tag %s not found", version)
 		}
-		return "", "", fmt.Errorf("no stable rules_cpp tags found")
+		return "", "", fmt.Errorf("no stable rules_cppm tags found")
 	}
 	return tag, commit, nil
 }
 
-func newBuckProject(dir, version string, stderr io.Writer) error {
+func newBuckProject(dir, version string, gcc bool, stderr io.Writer) error {
 	dest, err := filepath.Abs(dir)
 	if err != nil {
 		return err
@@ -68,10 +69,8 @@ func newBuckProject(dir, version string, stderr io.Writer) error {
 	if err := gitCheckout(tmp, rulesRepo, tag, commit); err != nil {
 		return err
 	}
-	cmd := exec.Command("python3", "-I", filepath.Join(tmp, "new.py"), dest)
-	cmd.Stderr = stderr
-	if err := cmd.Run(); err != nil {
-		return fmt.Errorf("creating rules_cpp project: %w", err)
+	if err := buckproject.Create(dest, tmp, gcc); err != nil {
+		return fmt.Errorf("creating Buck2 project with rules_cppm %s: %w", tag, err)
 	}
 	if err := exec.Command("git", "init", "-q", dest).Run(); err != nil {
 		fmt.Fprintln(stderr, "cmk: warning: git init failed:", err)

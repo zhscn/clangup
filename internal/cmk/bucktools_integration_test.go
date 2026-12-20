@@ -12,19 +12,21 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+
+	"github.com/zhscn/clangup/internal/cmk/buckproject"
 )
 
 // Exercise the same external cell a standalone consumer loads. The checkout
-// supplies only the starter and never needs a copy of the cmk sources.
+// supplies the rules. The project template comes from the cmk binary.
 func TestBuckToolsIntegration(t *testing.T) {
-	rules := os.Getenv("CMK_RULES_CPP")
+	rules := os.Getenv("CMK_RULES_CPPM")
 	if rules == "" {
-		t.Skip("set CMK_RULES_CPP to a rules_cpp checkout")
+		t.Skip("set CMK_RULES_CPPM to a rules_cppm checkout")
 	}
 	work := t.TempDir()
 	root := filepath.Join(work, "demo")
-	if out, err := exec.Command("python3", filepath.Join(rules, "new.py"), root).CombinedOutput(); err != nil {
-		t.Fatal(err, string(out))
+	if err := buckproject.Create(root, rules, false); err != nil {
+		t.Fatal(err)
 	}
 	t.Chdir(root)
 	t.Setenv("BUCK2", "")
@@ -74,7 +76,7 @@ func TestBuckToolsIntegration(t *testing.T) {
 		return actions.String()
 	}
 	if prefix := os.Getenv("LLVM_PREFIX"); prefix != "" {
-		write(".buckconfig.local", "[rules_cpp]\nllvm_prefix = "+prefix)
+		write(".buckconfig.local", "[rules_cppm]\nllvm_prefix = "+prefix)
 	}
 	// Exercise a workspace-selected interpreter for every embedded BXL action.
 	write("bootstrap", `#!/bin/sh
@@ -87,7 +89,7 @@ exec python3 "$@"`)
 	write(common, strings.Replace(read(common), "system_python_bootstrap_toolchain(", "system_python_bootstrap_toolchain(interpreter = "+strconv.Quote(filepath.Join(root, "bootstrap"))+", ", 1))
 	original := read(".buckconfig")
 	run(0, "modules", "check")
-	write("generated/BUCK", `load("@rules_cpp//:defs.bzl", "cpp_module")
+	write("generated/BUCK", `load("@rules_cppm//:defs.bzl", "cpp_module")
 genrule(name="part", srcs=["part.in"], out="part.cppm", cmd='cp "$SRCS" "$OUT"')
 cpp_module(name="api", srcs=["api.cppm", ":part"], preprocessor_flags=["-DSELECTED"])`)
 	write("generated/api.cppm", "export module api;\nexport import :part;")
@@ -216,7 +218,7 @@ cpp_module(name="api", srcs=["api.cppm", ":part"], preprocessor_flags=["-DSELECT
 	write("dep/BUCK", `genrule(name="header", srcs=["macro.in"], out="macro.h", cmd="cp $SRCS $OUT")
 cxx_library(name="dep", exported_headers={"macro.h":":header"}, visibility=["PUBLIC"])`)
 	write("dep/macro.in", "#define VALUE 42")
-	write("use/BUCK", `load("@rules_cpp//:defs.bzl", "cpp_module_binary")
+	write("use/BUCK", `load("@rules_cppm//:defs.bzl", "cpp_module_binary")
 cpp_module_binary(name="app", srcs=["main.cc"], deps=["//dep:dep"])`)
 	write("use/main.cc", "#include <dep/macro.h>\nstatic_assert(VALUE == 42);\nint main() {}")
 	run(0, "lint", "//use:app")
@@ -227,7 +229,7 @@ cpp_module_binary(name="app", srcs=["main.cc"], deps=["//dep:dep"])`)
 	if strings.Contains(whatRan(), "cpp_compile root//use:app") {
 		t.Fatal("lint compiled the application")
 	}
-	write("mini/BUCK", `load("@rules_cpp//:defs.bzl","cpp_module_binary")
+	write("mini/BUCK", `load("@rules_cppm//:defs.bzl","cpp_module_binary")
 cpp_module_binary(name="app", srcs=glob(["*.cc"]), headers=glob(["*.h"]))`)
 	write("mini/a.cc", "#ifdef __clang_analyzer__\n#include \"analyzer.h\"\n#endif\nint a() {return 0;}")
 	write("mini/analyzer.h", "int value;")

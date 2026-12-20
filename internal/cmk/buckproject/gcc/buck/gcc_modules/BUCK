@@ -1,0 +1,1 @@
+# The project registers gcc_toolchains from defs.bzl in the toolchains cell.

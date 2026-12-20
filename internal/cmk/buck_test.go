@@ -13,7 +13,7 @@ import (
 func TestNewBuckProjectGuards(t *testing.T) {
 	t.Chdir(t.TempDir())
 	for _, args := range [][]string{
-		{"--buck2", "--modules"}, {"--buck2", "--toolchain=system"}, {"--buck2", "--configs=none"},
+		{"--gcc"}, {"--buck2", "--modules"}, {"--buck2", "--toolchain=system"}, {"--buck2", "--configs=none"},
 		{"--buck2", "--asan=false"}, {"--buck2", "--launcher=none"},
 		{"--buck2=v0.1.0", "--modules"}, {"--buck2="}, {"--buck2=main"}, {"--buck2=v1.*"},
 	} {
@@ -35,11 +35,13 @@ func TestNewBuckProjectVersions(t *testing.T) {
 	t.Setenv("GIT_CONFIG_VALUE_0", rulesRepo)
 	commit := func(value string) {
 		t.Helper()
-		script := fmt.Sprintf("import pathlib, sys\np = pathlib.Path(sys.argv[1])\np.mkdir()\n(p / 'version').write_text(%q)\n", value)
-		if err := os.WriteFile(filepath.Join(repo, "new.py"), []byte(script), 0644); err != nil {
+		if err := os.MkdirAll(filepath.Join(repo, "rules"), 0755); err != nil {
 			t.Fatal(err)
 		}
-		gitRun(t, repo, "add", "new.py")
+		if err := os.WriteFile(filepath.Join(repo, "rules", "version"), []byte(value), 0644); err != nil {
+			t.Fatal(err)
+		}
+		gitRun(t, repo, "add", "rules")
 		gitRun(t, repo, "commit", "-qm", value)
 	}
 	commit("old")
@@ -60,11 +62,24 @@ func TestNewBuckProjectVersions(t *testing.T) {
 		{"numeric", "--buck2=0.10.0", "new"}, {"stable", "--buck2=latest", "new"},
 	} {
 		args := []string{"new", tc.flag, tc.dir, "-y"}
+		if tc.dir == "explicit" {
+			args = append(args, "--gcc")
+		}
 		var out bytes.Buffer
 		if Run(args, &out, &out, "test") != 0 {
 			t.Fatal(out.String())
 		}
-		if got, err := os.ReadFile(filepath.Join(tc.dir, "version")); err != nil || string(got) != tc.want {
+		for _, file := range []string{"buck2", ".buckconfig", ".gitignore", ".clang-format", ".clang-tidy", "PACKAGE", "math/math.cppm", "app/main.cc", "buck/testing/main.cc", "buck/toolchains/common.bzl"} {
+			info, err := os.Stat(filepath.Join(tc.dir, file))
+			if err != nil || (file == "buck2" && info.Mode()&0111 == 0) {
+				t.Fatalf("invalid starter file %s: %v", file, err)
+			}
+		}
+		tools, err := os.ReadFile(filepath.Join(tc.dir, "buck/toolchains/BUCK"))
+		if err != nil || strings.Contains(string(tools), "gcc_toolchains()") != (tc.dir == "explicit") || fileExists(filepath.Join(tc.dir, "buck/gcc_modules/defs.bzl")) != (tc.dir == "explicit") {
+			t.Fatalf("unexpected toolchain for %s: %s", tc.dir, tools)
+		}
+		if got, err := os.ReadFile(filepath.Join(tc.dir, "buck/rules_cppm/version")); err != nil || string(got) != tc.want {
 			t.Fatalf("%s: got %q, %v", tc.dir, got, err)
 		}
 	}

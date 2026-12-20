@@ -1,0 +1,19 @@
+#!/usr/bin/env dotslash
+
+{
+  "name": "buck2",
+  "platforms": {
+    "linux-x86_64": {
+      "size": 29112457,
+      "hash": "sha256",
+      "digest": "1b30ef9c93a93c8df3db43c24f80a4f92e1f2caa2bbb5a7476d940e4c9465370",
+      "format": "zst",
+      "path": "buck2-x86_64-unknown-linux-gnu",
+      "providers": [
+        {
+          "url": "https://github.com/meta/buck2/releases/download/2026-12-15/buck2-x86_64-unknown-linux-gnu.zst"
+        }
+      ]
+    }
+  }
+}

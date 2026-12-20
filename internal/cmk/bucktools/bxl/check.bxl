@@ -2,7 +2,7 @@
 
 load("@prelude//cxx:comp_db.bzl", "CxxCompilationDbInfo")
 load("@prelude//utils:utils.bzl", "flatten")
-load("@rules_cpp//:providers.bzl", "ModuleCompilationInfo")
+load("@rules_cppm//:providers.bzl", "ModuleCompilationInfo")
 load(":actions.bzl", "source_check")
 load("@prelude//:paths.bzl", "paths")
 

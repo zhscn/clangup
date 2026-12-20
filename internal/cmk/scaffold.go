@@ -147,6 +147,7 @@ func scaffoldIsGCC(selector string) bool {
 
 type newOptions struct {
 	RulesVersion string
+	BuckGCC      bool
 	Yes          bool
 	Toolchain    string
 	Launcher     string
@@ -861,7 +862,7 @@ func runNew(name string, options newOptions, in io.Reader, errOut io.Writer, int
 	}
 
 	if options.RulesVersion != "" {
-		return newBuckProject(dir, options.RulesVersion, errOut)
+		return newBuckProject(dir, options.RulesVersion, options.BuckGCC, errOut)
 	}
 
 	env := detectHostEnv()

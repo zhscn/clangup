@@ -1,0 +1,8 @@
+load("@rules_cppm//:defs.bzl", "cpp_module_binary")
+
+cpp_module_binary(
+    name = "app",
+    srcs = glob(["**/*.cc"]),
+    headers = glob(["**/*.h", "**/*.hpp"]),
+    deps = ["//math:math"],
+)

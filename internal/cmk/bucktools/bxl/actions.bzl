@@ -1,8 +1,8 @@
 """Share one configured target's checks across BXL requests."""
 
 load("@prelude//cxx:comp_db.bzl", "CxxCompilationDbInfo")
-load("@rules_cpp//:providers.bzl", "ModuleCommands", "ModuleCompilationInfo")
-load("@rules_cpp//:toolchain.bzl", "ModuleTools")
+load("@rules_cppm//:providers.bzl", "ModuleCommands", "ModuleCompilationInfo")
+load("@rules_cppm//:toolchain.bzl", "ModuleTools")
 
 def _lint(actions, settings, command, output):
     depfile = actions.declare_output(settings.base + ".d", has_content_based_path = True)

@@ -276,7 +276,7 @@ cmk modules check //math:math --strict-names
 cmk modules check -m debug -m asan --advisory --json
 ```
 
-From a trusted rules_cpp workspace, pass one or more full labels to
+From a trusted rules_cppm workspace, pass one or more full labels to
 check those targets and their module dependencies. With no labels, cmk
 uses `uquery` to find module libraries and binaries under `//...`.
 Use explicit labels to limit the work in large repositories or when

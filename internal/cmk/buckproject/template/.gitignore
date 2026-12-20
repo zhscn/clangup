@@ -1,0 +1,7 @@
+/buck-out/
+/.ruff_cache/
+.buckconfig.local
+/compile_commands.json
+/.tools/
+__pycache__/
+*.pyc

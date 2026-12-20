@@ -1,0 +1,62 @@
+constraint(
+    name = "compilation_mode",
+    default = "dbg",
+    values = ["dbg", "opt", "fastbuild"],
+    visibility = ["PUBLIC"],
+)
+
+constraint(
+    name = "sanitizer",
+    default = "none",
+    values = ["none", "address", "thread", "undefined", "leak"],
+    visibility = ["PUBLIC"],
+)
+
+constraint(
+    name = "hardening",
+    default = "debug",
+    values = ["none", "fast", "extensive", "debug"],
+    visibility = ["PUBLIC"],
+)
+
+constraint(
+    name = "stdlib",
+    default = "libc++",
+    values = ["driver", "libc++", "libstdc++"],
+    visibility = ["PUBLIC"],
+)
+
+constraint(
+    name = "linker",
+    default = "lld",
+    values = ["lld", "system"],
+    visibility = ["PUBLIC"],
+)
+
+constraint(
+    name = "rtlib",
+    default = "compiler-rt",
+    values = ["compiler-rt", "libgcc"],
+    visibility = ["PUBLIC"],
+)
+
+constraint(
+    name = "unwindlib",
+    default = "libgcc",
+    values = ["libgcc", "libunwind"],
+    visibility = ["PUBLIC"],
+)
+
+constraint(
+    name = "lto",
+    default = "none",
+    values = ["none", "thin", "full"],
+    visibility = ["PUBLIC"],
+)
+
+constraint(name = "exceptions", default = "on", values = ["on", "off"], visibility = ["PUBLIC"])
+constraint(name = "rtti", default = "on", values = ["on", "off"], visibility = ["PUBLIC"])
+constraint(name = "tests", default = "on", values = ["on", "off"], visibility = ["PUBLIC"])
+constraint(name = "coverage", default = "off", values = ["on", "off"], visibility = ["PUBLIC"])
+constraint(name = "split_dwarf", default = "off", values = ["on", "off"], visibility = ["PUBLIC"])
+constraint(name = "non_cascading", default = "off", values = ["on", "off"], visibility = ["PUBLIC"])

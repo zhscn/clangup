@@ -36,24 +36,25 @@ cmk new myapp --toolchain libcxx --launcher ccache --asan=false
 
 ### Start a Buck2 project
 
-Install Git and Python 3.11+ and choose a new directory outside other Buck2
-workspaces. By default, `cmk new demo --buck2` selects the highest stable
-[rules_cpp](https://github.com/zhscn/rules_cpp/tags) tag by version number
-(`vMAJOR.MINOR.PATCH`). To choose a specific version, run
-`cmk new demo --buck2=v0.1.0`.
-
-Both forms query GitHub, check out the commit behind the selected tag in
-a temporary directory and run its `new.py`. Commit the copied rules,
-configuration, toolchains and Buck2 launcher to your project. Subsequent
-builds use those files and do not query rules_cpp for updates.
+Run `cmk new` outside existing Buck2 workspaces. cmk embeds the
+[project template](buck2/README.md) and uses Git to fetch only the
+selected [rules_cppm](https://github.com/zhscn/rules_cppm/tags) release.
+The default is the highest stable `vMAJOR.MINOR.PATCH` tag. The template
+requires the rule cell layout from v0.4.0 or newer.
 
 ```sh
 cmk new demo --buck2
+cmk new pinned --buck2=v0.4.0
+cmk new gnu --buck2 --gcc
 cd demo
 ```
 
-The starter targets x86-64 Linux. Install DotSlash on `PATH` and follow
-the [LLVM setup](https://github.com/zhscn/rules_cpp/blob/main/docs/workspace.md#using-clangup-on-linux)
+Commit the launcher, configuration, toolchains and `buck/rules_cppm/`
+with your project. Builds use the local files. To adopt a new template
+or rules version, follow the [workspace guide](buck2/workspace.md#update-the-local-rule-cell).
+
+The Clang starter targets x86-64 Linux. Install Python 3.11+ and DotSlash on `PATH` and follow
+the [LLVM setup](buck2/workspace.md#using-clangup-on-linux)
 for a matching compiler and runtime. The launcher downloads Buck2 on first use.
 
 ```sh
@@ -70,8 +71,8 @@ a specific configuration or discover targets across the workspace.
 Use Buck2 labels to check the targets selected by your build configuration.
 Run the checks in a trusted workspace with Git and a matching LLVM
 installation. The embedded BXL queries Prelude's `CxxCompilationDbInfo`
-and the rules_cpp providers. Check that the project's
-`buck/rules_cpp/providers.bzl` exposes `ModuleCompilationInfo` with typed
+and the rules_cppm providers. Check that the project's
+`buck/rules_cppm/providers.bzl` exposes `ModuleCompilationInfo` with typed
 source nodes and `ModuleCommands`. Lint also uses `ModuleTools.dep_processor`.
 The [module source checker](cxx-modules.md#buck2-module-checks) reads the
 source graph and only materializes selected sources.

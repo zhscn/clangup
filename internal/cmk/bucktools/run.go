@@ -194,7 +194,7 @@ func (o Options) ModuleSources(targets []string) ([]string, error) {
 		}
 		targets = strings.Fields(string(out))
 		if len(targets) == 0 {
-			return nil, fmt.Errorf("no rules_cpp module targets found in //...")
+			return nil, fmt.Errorf("no rules_cppm module targets found in //...")
 		}
 	}
 	var args, paths []string

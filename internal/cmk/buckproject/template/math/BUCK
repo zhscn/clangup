@@ -1,0 +1,8 @@
+load("//buck/testing:defs.bzl", "tested_cpp_module")
+
+tested_cpp_module(
+    name = "math",
+    srcs = glob(["**/*.cppm", "**/*.cc"]),
+    headers = glob(["**/*.h", "**/*.hpp"]),
+    visibility = ["PUBLIC"],
+)
