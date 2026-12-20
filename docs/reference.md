@@ -14,11 +14,11 @@ For task-oriented guides, see:
 
 `cmk.yaml` resides at the project root, declares `version: 1`, and rejects unknown fields (`KnownFields` strict decoding).
 
-`cmk new` pins CMake 4.5.1 and Ninja 1.13.2. `cmk init` leaves both versions unset. The defaults in the tables below apply when a field is omitted.
+For CMake projects, `cmk new` pins CMake 4.5.1 and Ninja 1.13.2. `cmk init` leaves both versions unset. The defaults in the tables below apply when a field is omitted.
 
 ### Editor JSON Schema
 
-`cmk init` and `cmk new` emit a `yaml-language-server` modeline on line 1:
+When generating `cmk.yaml`, `cmk init` and `cmk new` emit a `yaml-language-server` modeline on line 1:
 
 ```yaml
 # yaml-language-server: $schema=https://dl.clangup.dev/schemas/cmk.schema.json
@@ -415,6 +415,7 @@ cmk collects exports in dependency name order before appending project, preset, 
 
 ### `cmk` commands
 
+- **`cmk new <name> --buck2`** — Create a [standalone rules_cpp project](workflow.md#start-a-buck2-project) in a new directory. The starter includes a module, inline tests and an application. CMake template options including `--modules` do not apply.
 - **`cmk new <name> [-y|--yes] [--toolchain <sel|system>] [--launcher <ccache|sccache|none>] [--asan[=false] | --configs <list>] [--modules]`** (`n`) — Create a new C++23 project directory with detected toolchain/launcher defaults and common build configuration templates (`Debug`, `Release`, `Asan`, plus commented/selectable `Ubsan`, `Tsan`, `Fuzz`, and stdlib hardening). `--configs` accepts a comma-separated combination of `asan`, `ubsan`, `tsan`, `fuzz`, `hardening`, or `none` (mutually exclusive with `--asan`). Pass `--modules` to scaffold a module library in `src/`, an application in `app/`, and a CTest target in `tests/` controlled by `BUILD_TESTING`.
 - **`cmk init [-f|--force] [-y|--yes] [--toolchain <sel|system>] [--launcher <ccache|sccache|none>] [--asan] [--gitignore]`** — Detect host/project defaults and generate `cmk.yaml`.
 - **`cmk config [-p <preset> | -b <dir>] [--fresh | --if-stale] [-- <cmake-args...>]`** (`c`) — Configure a managed build tree.
@@ -424,6 +425,7 @@ cmk collects exports in dependency name order before appending project, preset, 
 - **`cmk install [--prefix <dir>] [--component <name>] [--strip] [--no-build]`** — Build and install via `cmake --install`.
 - **[`cmk prepare [source...]`](cxx-modules.md#4-preparing-module-dependencies-for-tools-cmk-prepare)** — Prepare generated Rust headers, Ninja module maps and required BMIs. Omit the source list to cover the selected configuration. Existing unmanaged trees must export `compile_commands.json`.
 - **`cmk modules cmake [-o|--output <file>]`** — Print or write the embedded standalone `CmkModules.cmake` helper (`cmk_module_library` and `cmk_module_executable`). All discovered files enter `CXX_MODULES`. See [declaring targets and ordinary sources](cxx-modules.md#declaring-targets-and-ordinary-sources).
+- **`cmk modules check [//pkg:target...] [-m|--modifier <name>]... [--strict-names] [--module <name>] [--advisory] [--json]`** — Check [Buck2 module graphs](cxx-modules.md#buck2-module-checks). Repeat modifiers in build order. Omit labels for automatic discovery in a Buck2 workspace.
 - **`cmk modules check [dir...] [-b <dir>|-p <preset>] [-c <config>] [--advisory] [--strict-names] [--module <name>] [--interface-ext <ext>]... [--source-ext <ext>]... [--private-dir <name>] [--platform-dir <name>] [--json]`** — Check C++ module file-set membership, `PUBLIC`/`PRIVATE` visibility, imports of implementation partitions by interfaces, missing interface partition re-exports, duplicates, and optional path-to-module naming consistency. `--module` sets the root name for `--strict-names`. Use `--interface-ext` and `--source-ext` to override the interface and implementation partition suffixes for directory discovery and naming checks. `--advisory` requests a review of module dependencies and visibility in the configured graph. Exits `0` when clean or when all findings are advisory, `1` on layout errors, and `2` on usage or operational errors.
 - **`cmk build-tu [source-or-target...]`** (`tu`) — Build Ninja object targets resolved from source paths, exact object target names, or unambiguous substrings.
 - **`cmk fmt [path...] [-a|--all | -s|--staged | -u|--unstaged | --commit <rev> | --branch[=<base>]] [-j|--jobs <n>] [-d|--dry-run | --check] [--diff] [--json] [-v|--verbose]`** (`f`) — Run `clang-format` on selected files or directories (directories are walked recursively, skipping hidden directories, CMake/Ninja build trees, and `format.ignore`). Exits `0` when clean/formatted, `1` when check/diff finds unformatted files, and `2` on configuration or tool errors.

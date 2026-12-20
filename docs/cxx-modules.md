@@ -268,6 +268,34 @@ Use `cmk modules check --advisory` to review dependencies against the configured
 
 Before configuration, pass one library root per directory argument. This mode assumes the helper's library layout and checks all platforms, including overlapping scopes such as `unix/` and `linux/`. Use repeated `--interface-ext` or `--source-ext` flags to match custom extension lists and `--private-dir` or `--platform-dir` to match renamed directories. Directory mode cannot see CMake exclusions or executable visibility.
 
+### Buck2 module checks
+
+```sh
+cmk modules check //app:app -m release
+cmk modules check //math:math --strict-names
+cmk modules check -m debug -m asan --advisory --json
+```
+
+From a trusted rules_cpp workspace, pass one or more full labels to
+check those targets and their module dependencies. With no labels, cmk
+uses `uquery` to find module libraries and binaries under `//...`.
+Use explicit labels to limit the work in large repositories or when
+some targets are incompatible with the selected platform.
+
+cmk runs the workspace's `./buck2` or falls back to `buck2` on `PATH`.
+It builds `[module-sources]` with the supplied modifiers in order. This
+can execute source generators. Buck2 resolves `select()` and supplies
+the selected files, direct dependencies and forwarded dependencies.
+Shared targets count once per configuration. The checker uses package
+paths for naming and reads source text before preprocessing. Build the
+actual target to validate conditional imports.
+
+An explicit directory selects the CMake helper layout checks. With no
+arguments, cmk searches upward for `.buckconfig`, `cmk.yaml` or
+`CMakeCache.txt`. CMake takes precedence in a tie. Use a target label
+or `-m` to select Buck2, or a CMake tree flag to select CMake. Keep
+CMake file discovery and tree flags separate from Buck2 requests.
+
 ### Checks performed
 
 - `non-bmi-in-module-set` reports an ordinary source or plain `module M;` unit in a module file set, including any such file discovered under a library root.

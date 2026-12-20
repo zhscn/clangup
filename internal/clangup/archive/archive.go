@@ -1,4 +1,4 @@
-// Package archive extracts published tool and compiler archives into a staging directory.
+// Package archive extracts published archives into a staging directory.
 package archive
 
 import (
@@ -16,9 +16,9 @@ import (
 type Format int
 
 const (
-	Toolchain Format = iota // tar.zst with the full compiler installation
-	Tool                    // tar.zst with a bin directory
-	Kitware                 // tar.gz with an extra top-level directory
+	Toolchain      Format = iota // tar.zst with the full compiler installation
+	Tool                         // tar.zst with a bin directory
+	TarGzStripRoot               // tar.gz with an extra top-level directory
 )
 
 func Extract(filename, destination string, format Format) error {
@@ -27,6 +27,11 @@ func Extract(filename, destination string, format Format) error {
 		return err
 	}
 	defer file.Close()
+	return ExtractReader(file, destination, format)
+}
+
+// ExtractReader lets callers extract verified bytes without reopening a cached file.
+func ExtractReader(file io.Reader, destination string, format Format) error {
 	root, err := os.OpenRoot(destination)
 	if err != nil {
 		return err
@@ -42,7 +47,7 @@ func Extract(filename, destination string, format Format) error {
 		}
 		defer decoder.Close()
 		stream = decoder
-	case Kitware:
+	case TarGzStripRoot:
 		decoder, err := gzip.NewReader(file)
 		if err != nil {
 			return err
@@ -140,13 +145,13 @@ func entryName(name string, format Format) (string, error) {
 	if !filepath.IsLocal(name) || strings.ContainsRune(name, 0) {
 		return "", fmt.Errorf("unsafe archive path %q", name)
 	}
-	if format == Kitware {
+	if format == TarGzStripRoot {
 		_, name, _ = strings.Cut(strings.TrimPrefix(name, "./"), "/")
 		if name == "" {
 			return ".", nil
 		}
 		if !filepath.IsLocal(name) {
-			return "", fmt.Errorf("unsafe Kitware archive path %q", name)
+			return "", fmt.Errorf("unsafe archive path %q", name)
 		}
 	}
 	return filepath.Clean(name), nil

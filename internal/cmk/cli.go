@@ -174,7 +174,7 @@ func newNewCommand() *cobra.Command {
 	command := &cobra.Command{
 		Use:     "new <name>",
 		Aliases: []string{"n"},
-		Short:   "Create a new CMake project",
+		Short:   "Create a CMake or Buck2 project",
 		Args:    cobra.ExactArgs(1),
 		RunE: func(command *cobra.Command, args []string) error {
 			flags := command.Flags()
@@ -191,7 +191,11 @@ func newNewCommand() *cobra.Command {
 	flags.StringVar(&options.Launcher, "launcher", "", "Compiler launcher (ccache, sccache, or 'none')")
 	flags.BoolVar(&options.Asan, "asan", true, "Include an Asan build configuration")
 	flags.StringSliceVar(&options.Configs, "configs", nil, "Extra build configurations (asan,ubsan,tsan,fuzz,hardening, or none)")
+	flags.BoolVar(&options.Buck2, "buck2", false, "Create a standalone rules_cpp project with Buck2")
 	flags.BoolVar(&options.Modules, "modules", false, "Scaffold a C++23 module library, application, and test")
+	for _, flag := range []string{"modules", "asan", "configs", "toolchain", "launcher"} {
+		command.MarkFlagsMutuallyExclusive("buck2", flag)
+	}
 	command.MarkFlagsMutuallyExclusive("asan", "configs")
 	registerNewFlagCompletions(command)
 	return command

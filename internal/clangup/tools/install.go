@@ -186,7 +186,7 @@ func stage(name string, pin Pin, dir string) error {
 	case "cmake", "ninja":
 		format := archive.Tool
 		if name == "cmake" && !privateCMake.MatchString(pin.Version) {
-			format = archive.Kitware
+			format = archive.TarGzStripRoot
 		}
 		err = archive.Extract(file, prefix, format)
 	}

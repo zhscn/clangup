@@ -7,6 +7,8 @@ Keep targets and usage requirements in `CMakeLists.txt`. Keep toolchain selectio
 - **`clangup`** installs prebuilt, PGO/BOLT-optimized Clang and GCC toolchains (`default`, `libcxx`, `gcc` channels) so compiler drivers and C++ runtime ABIs stay consistent across CMake, `FetchContent`, and external build scripts. It also manages [versioned installations of CMake, Ninja, and cmk](docs/toolchains.md#installing-build-tools).
 - **`cmk`** drives Ninja Multi-Config builds, sanitizers, single-TU builds, `clang-format`/`clang-tidy`, and IDE presets—and also works on any existing CMake build tree without a `cmk.yaml`.
 
+For [Buck2 projects](docs/workflow.md#start-a-buck2-project), use `cmk new demo --buck2` to create a standalone rules_cpp workspace and `cmk modules check //app:app` to check its module graph.
+
 ## Installation
 
 Install prebuilt `clangup` and `cmk` binaries on Linux (x86-64 or ARM64) or macOS (Apple Silicon):

@@ -8,7 +8,7 @@ import (
 	"testing"
 )
 
-func TestKitwarePaths(t *testing.T) {
+func TestTarGzStripRootPaths(t *testing.T) {
 	for _, test := range []struct {
 		name, link string
 		valid      bool
@@ -46,7 +46,7 @@ func TestKitwarePaths(t *testing.T) {
 				t.Fatal(err)
 			}
 			dest := t.TempDir()
-			err = Extract(path, dest, Kitware)
+			err = Extract(path, dest, TarGzStripRoot)
 			if (err == nil) != test.valid {
 				t.Fatalf("Extract(%s -> %s) = %v", test.name, test.link, err)
 			}

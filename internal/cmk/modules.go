@@ -20,18 +20,11 @@ var cmkModulesCMake []byte
 
 // --- Static module layout & declaration checker ---
 
-type moduleCheckReport struct {
-	Mode          string               `json:"mode"`
-	Targets       int                  `json:"targets,omitempty"`
-	ModuleUnits   int                  `json:"module_units"`
-	SourceFiles   int                  `json:"source_files"`
-	Findings      []cxxmodules.Finding `json:"findings"`
-	StrictNames   bool                 `json:"strict_names,omitempty"`
-	InspectedPath string               `json:"inspected_path,omitempty"`
-}
+type moduleCheckReport = cxxmodules.Report
 
 type moduleCheckOptions struct {
 	treeOptions
+	Modifiers     []string
 	Advisory      bool
 	StrictNames   bool
 	ModuleName    string
@@ -127,36 +120,7 @@ func checkModulePathName(moduleName, baseDir, absFile string, opts moduleCheckOp
 	if err != nil || strings.HasPrefix(rel, "..") {
 		return ""
 	}
-	rel = filepath.ToSlash(rel)
-	ext := filepath.Ext(rel)
-	path := strings.TrimSuffix(rel, ext)
-	parts := strings.Split(path, "/")
-	if len(parts) > 2 && parts[0] == opts.PlatformDir {
-		parts = parts[2:]
-	}
-	rootName := sanitizeModuleIdentifier(moduleName)
-	implementation := opts.implementationExt(strings.ToLower(ext))
-	expected := expectedModuleNames(rootName, parts, implementation)
-	got := u.FullName()
-	if slices.Contains(expected, got) {
-		return ""
-	}
-	return fmt.Sprintf("module `%s` does not match path `%s` (expected %s)", got, filepath.ToSlash(rel), strings.Join(expected, " or "))
-}
-
-func expectedModuleNames(rootName string, parts []string, implementation bool) []string {
-	// mod.cppm names the containing directory. The root can also use M.cppm.
-	if parts[len(parts)-1] == "mod" || (len(parts) == 1 && parts[0] == rootName) {
-		parts = parts[:len(parts)-1]
-	}
-	if implementation {
-		return []string{rootName + ":" + strings.Join(append(parts, "impl"), ".")}
-	}
-	if len(parts) == 0 {
-		return []string{rootName}
-	}
-	dotted := strings.Join(parts, ".")
-	return []string{rootName + ":" + dotted, rootName + "." + dotted}
+	return cxxmodules.CheckPath(sanitizeModuleIdentifier(moduleName), rel, opts.PlatformDir, opts.implementationExt(strings.ToLower(filepath.Ext(rel))), u)
 }
 
 func sanitizeModuleIdentifier(name string) string {
@@ -378,7 +342,7 @@ func checkBuildTreeModules(buildDir, config string, opts moduleCheckOptions) (*m
 		report.Findings = append(report.Findings, cxxmodules.ReviewVisibility(graph)...)
 	}
 
-	sortFindings(report.Findings)
+	cxxmodules.SortFindings(report.Findings)
 	return report, nil
 }
 
@@ -479,7 +443,7 @@ func checkModuleDirectory(dir, displayRoot string, opts moduleCheckOptions) (*mo
 	}
 	report.Targets = 1
 	report.Findings = inspectTargetEntries(moduleName, moduleName, entries, opts)
-	sortFindings(report.Findings)
+	cxxmodules.SortFindings(report.Findings)
 	return report, nil
 }
 
@@ -507,21 +471,6 @@ func normalizeExtensions(exts, defaults []string) []string {
 func pathWithinDir(path, dir string) bool {
 	rel, err := filepath.Rel(dir, path)
 	return err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator))
-}
-
-func sortFindings(findings []cxxmodules.Finding) {
-	slices.SortFunc(findings, func(a, b cxxmodules.Finding) int {
-		if c := strings.Compare(a.File, b.File); c != 0 {
-			return c
-		}
-		if a.Line != b.Line {
-			return a.Line - b.Line
-		}
-		if c := strings.Compare(a.Code, b.Code); c != 0 {
-			return c
-		}
-		return strings.Compare(a.Message, b.Message)
-	})
 }
 
 // --- CLI commands: `cmk modules cmake` and `cmk modules check` ---
@@ -563,16 +512,33 @@ func newModulesCMakeCommand() *cobra.Command {
 func newModulesCheckCommand() *cobra.Command {
 	var options moduleCheckOptions
 	command := &cobra.Command{
-		Use:   "check [dir...]",
+		Use:   "check [dir... | //pkg:target...]",
 		Short: "Check C++ module file sets, visibility, partition imports and exports, and naming",
 		Args:  cobra.ArbitraryArgs,
 		RunE: func(command *cobra.Command, args []string) error {
+			root, err := moduleBuckRoot(args, options)
+			if err != nil {
+				return exitErr(2, err)
+			}
+			if root != "" {
+				for _, flag := range []string{"interface-ext", "source-ext", "private-dir", "platform-dir"} {
+					if command.Flags().Changed(flag) {
+						return exitErr(2, fmt.Errorf("--%s does not apply to Buck2 targets", flag))
+					}
+				}
+				report, err := checkBuckTargets(root, args, options, command.ErrOrStderr())
+				if err != nil {
+					return exitErr(2, err)
+				}
+				return writeModuleReport(report, options.JSON, command.OutOrStdout(), command.ErrOrStderr())
+			}
 			return cmdModulesCheck(args, options, command.OutOrStdout(), command.ErrOrStderr())
 		},
 	}
 	flags := command.Flags()
 	addTreeFlags(flags, &options.treeOptions)
 	registerTreeFlagCompletions(command, &options.treeOptions)
+	flags.StringArrayVarP(&options.Modifiers, "modifier", "m", nil, "Buck2 configuration modifier (repeatable, in order)")
 	flags.BoolVar(&options.Advisory, "advisory", false, "Review unused module edges and public visibility in configured graphs")
 	flags.BoolVar(&options.StrictNames, "strict-names", false, "Also verify module names match directory paths")
 	flags.StringVar(&options.ModuleName, "module", "", "Root module name for --strict-names")
@@ -609,7 +575,7 @@ func cmdModulesCheck(dirs []string, options moduleCheckOptions, stdout, stderr i
 			combined.SourceFiles += r.SourceFiles
 			combined.Findings = append(combined.Findings, r.Findings...)
 		}
-		sortFindings(combined.Findings)
+		cxxmodules.SortFindings(combined.Findings)
 		report = combined
 	} else {
 		// Prefer inspecting the configured build tree via File API codemodel-v2.
@@ -640,7 +606,11 @@ func cmdModulesCheck(dirs []string, options moduleCheckOptions, stdout, stderr i
 		}
 	}
 
-	if options.JSON {
+	return writeModuleReport(report, options.JSON, stdout, stderr)
+}
+
+func writeModuleReport(report *moduleCheckReport, asJSON bool, stdout, stderr io.Writer) error {
+	if asJSON {
 		enc := json.NewEncoder(stdout)
 		enc.SetIndent("", "  ")
 		if err := enc.Encode(report); err != nil {
@@ -665,10 +635,8 @@ func cmdModulesCheck(dirs []string, options moduleCheckOptions, stdout, stderr i
 		}
 	}
 
-	for _, f := range report.Findings {
-		if !strings.HasPrefix(f.Code, "review-") {
-			return &exitCodeError{code: 1, silent: true}
-		}
+	if report.HasErrors() {
+		return &exitCodeError{code: 1, silent: true}
 	}
 	return nil
 }

@@ -1,6 +1,6 @@
 ---
 name: cmk
-description: Configure, build, test, format, and lint CMake projects with cmk. Use for cmk.yaml projects, CmkModules.cmake targets and module checks, explicit cmk requests, or changes to cmk itself.
+description: Configure, build, test, format, and lint CMake projects with cmk. Use for Buck2 scaffolding and rules_cpp module checks, cmk.yaml projects, CmkModules.cmake targets and module checks, explicit cmk requests, or changes to cmk itself.
 ---
 
 # cmk Workflow
@@ -62,6 +62,21 @@ use the docs from the revision being edited.
   and writes its filtered database under `<build-dir>/.cmk/lint/`.
 - Use `cmk env` or `cmk shell` for resolved toolchain and dependency search
   paths. Linux clangup `libcxx` toolchains default to libc++.
+
+## Buck2 projects
+
+Use `cmk new demo --buck2` in a new directory outside other Buck2 workspaces.
+This runs a pinned rules_cpp starter with Python 3.11+. Use the project's
+`./buck2` for builds and tests. Check DotSlash on PATH and the local LLVM
+prefix in `.buckconfig.local`. Run `./buck2 run toolchains//:doctor`,
+`./buck2 test //math:math` and `./buck2 run //app:app -m release`.
+
+In trusted workspaces use `cmk modules check //app:app -m release` to
+check the selected dependency graph. Repeat modifiers in build order.
+With no labels cmk discovers module targets under `//...`. Explicit
+labels select Buck2 even beside `cmk.yaml`. Directory arguments check
+the CMake helper conventions. Buck2 builds `[module-sources]` and may
+run generators. Use `--strict-names`, `--advisory` and `--json` as needed.
 
 ## C++ modules
 

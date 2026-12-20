@@ -34,6 +34,33 @@ cmk new myapp --toolchain libcxx --launcher ccache --asan=false
 
 > To scaffold a C++23 module library with an application and a test, pass `--modules`. See [C++20 and C++23 modules](cxx-modules.md).
 
+### Start a Buck2 project
+
+Use Python 3.11+ and choose a new directory outside other Buck2 workspaces.
+`cmk` downloads a pinned [rules_cpp](https://github.com/zhscn/rules_cpp)
+archive, verifies its SHA-256 even on cache hits, and runs its starter.
+The project owns the copied rules, configuration and toolchains. Keep them
+in Git with the Buck2 launcher. Build and test directly with Buck2.
+
+```sh
+cmk new demo --buck2
+cd demo
+```
+
+The starter targets x86-64 Linux. Install DotSlash on `PATH` and follow
+the [LLVM setup](https://github.com/zhscn/rules_cpp/blob/main/docs/workspace.md#using-clangup-on-linux)
+for a matching compiler and runtime. The launcher downloads Buck2 on first use.
+
+```sh
+./buck2 run toolchains//:doctor
+cmk modules check //app:app --strict-names
+./buck2 test //math:math
+./buck2 run //app:app -m release
+```
+
+See [Buck2 module checks](cxx-modules.md#buck2-module-checks) to inspect
+a specific configuration or discover targets across the workspace.
+
 ### Adopt an existing CMake repository
 
 `cmk init` leaves CMake and Ninja on `PATH` so the project keeps its existing tool selection. Uncomment the version fields to opt into managed tools.
