@@ -9,6 +9,7 @@ import (
 	"regexp"
 	"strings"
 
+	"github.com/zhscn/clangup/internal/cmk/bucktools"
 	"github.com/zhscn/cxxmodules/buck"
 )
 
@@ -75,7 +76,7 @@ func newBuckProject(dir, version string, stderr io.Writer) error {
 	if err := exec.Command("git", "init", "-q", dest).Run(); err != nil {
 		fmt.Fprintln(stderr, "cmk: warning: git init failed:", err)
 	}
-	fmt.Fprintf(stderr, "cmk: created %s\n  cd %q && ./buck2 run toolchains//:doctor\n  cmk modules check //app:app\n  ./buck2 run //app:app -m release\n", dir, dir)
+	fmt.Fprintf(stderr, "cmk: created %s\n  cd %q && ./buck2 run toolchains//:doctor\n  ./buck2 test //math:math\n  ./buck2 run //app:app -m release\n", dir, dir)
 	return nil
 }
 
@@ -125,39 +126,8 @@ func findBuckRoot(explicit bool) (string, error) {
 }
 
 func checkBuckTargets(root string, targets []string, opts moduleCheckOptions, stderr io.Writer) (*moduleCheckReport, error) {
-	exe := buckExecutable(root)
-	run := func(args ...string) ([]string, error) {
-		cmd := exec.Command(exe, args...)
-		cmd.Dir = root
-		cmd.Stderr = stderr
-		out, err := cmd.Output()
-		if err != nil {
-			return nil, fmt.Errorf("buck2 %s: %w", args[0], err)
-		}
-		lines := strings.TrimRight(string(out), "\r\n")
-		if lines == "" {
-			return nil, nil
-		}
-		return strings.Split(lines, "\n"), nil
-	}
-	if len(targets) == 0 {
-		var err error
-		targets, err = run("uquery", `kind("^module_(library|binary)$", //...)`)
-		if err != nil {
-			return nil, err
-		}
-		if len(targets) == 0 {
-			return nil, fmt.Errorf("no rules_cpp module targets found in //...")
-		}
-	}
-	args := []string{"build", "--show-full-simple-output"}
-	for _, m := range opts.Modifiers {
-		args = append(args, "-m", m)
-	}
-	for _, t := range targets {
-		args = append(args, t+"[module-sources]")
-	}
-	paths, err := run(args...)
+	tools := bucktools.Options{Root: root, Executable: buckExecutable(root), Modifiers: opts.Modifiers, Err: stderr}
+	paths, err := tools.ModuleSources(targets)
 	if err != nil {
 		return nil, err
 	}

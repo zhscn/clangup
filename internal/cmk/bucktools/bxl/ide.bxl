@@ -1,15 +1,35 @@
 """Project configured rule outputs without reconstructing compiler commands."""
 
-load("@rules_cpp//:providers.bzl", "ModuleCompilationInfo")
+load("@rules_cpp//:providers.bzl", "ModuleCommands", "ModuleCompilationInfo")
 load("@prelude//:paths.bzl", "paths")
+load("@prelude//cxx:comp_db.bzl", "CxxCompilationDbInfo")
 
-def _output(ctx, target, selectors):
-    label = ctx.configured_targets(target, modifiers = ctx.modifiers).label.with_sub_target(selectors)
-    built = ctx.build([label])
-    for failure in built[label].failures():
-        fail(str(failure))
-    outputs = ctx.output.ensure_multiple(built)
-    ctx.output.print_json({"target": str(label), "path": outputs[label][0]})
+def _sources(ctx):
+    targets = ctx.cli_args.target
+    actions = ctx.bxl_actions().actions
+    outputs = []
+    for label, result in ctx.analysis(ctx.configured_targets(targets, modifiers = ctx.modifiers)).items():
+        graph = result.providers()[ModuleCompilationInfo].graph
+        nodes = {}
+        for node in graph.traverse():
+            nodes[node.label] = {
+                "module": node.module, "sources": node.sources,
+                "deps": node.deps, "forward": node.exported_deps,
+            }
+            ctx.output.ensure_multiple(cmd_args(node.sources.values()))
+        target = str(label.raw_target())
+        manifest = actions.write_json("sources/{}.json".format(len(outputs)), {
+            "version": 1,
+            "target": target,
+            "configuration": str(label),
+            "graph": nodes,
+            "module": nodes[target]["module"],
+            "sources": nodes[target]["sources"],
+        }, absolute = True)
+        outputs.append(ctx.output.ensure(manifest))
+    ctx.output.print_json(outputs)
+
+sources = bxl_main(impl = _sources, cli_args = {"target": cli_args.list(cli_args.target_label(), default = [])})
 
 def _impact(ctx):
     node = ctx.configured_targets(ctx.cli_args.target, modifiers = ctx.modifiers)
@@ -36,7 +56,28 @@ def _prepare(ctx):
             fail("Specify --target and a package-relative --file. Owners of {}: {}".format(path, [str(n.label) for n in owners]))
         target = owners[0].label
         path = paths.relativize(path, target.package)
-    _output(ctx, target, ["prepare", path])
+    node = ctx.configured_targets(target, modifiers = ctx.modifiers)
+    providers = ctx.analysis(node).providers()
+    matches = [e for e in providers[CxxCompilationDbInfo].info.values() if e.src.short_path == path and not e.is_header]
+    if len(matches) != 1:
+        fail("Expected one translation unit named {} in {}".format(path, node.label))
+    entry = matches[0]
+    module = providers.get(ModuleCompilationInfo)
+    if module:
+        resolved = ctx.lazy.resolve_dynamic_value(module.commands).resolve()
+        args = resolved.providers[ModuleCommands].arguments[path]
+    else:
+        cc = entry.cxx_compile_cmd
+        args = cmd_args(cc.base_compile_cmd, cc.argsfile.args_without_file_prefix_args, entry.args)
+    ctx.output.ensure_multiple(args)
+    actions = ctx.bxl_actions().actions
+    db = actions.declare_output("compile_commands.json", has_content_based_path = False)
+    actions.write_json(db.as_output(), [{
+        "file": entry.src,
+        "directory": ctx.fs.abs_path_unsafe(ctx.root()),
+        "arguments": args,
+    }], absolute = True)
+    ctx.output.print_json({"path": ctx.output.ensure(db)})
 
 impact = bxl_main(impl = _impact, cli_args = {"target": cli_args.target_label()})
 prepare = bxl_main(

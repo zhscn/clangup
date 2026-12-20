@@ -83,10 +83,11 @@ func TestBuckModuleSelection(t *testing.T) {
 	write("buck2", `#!/bin/sh
 set -eu
 case "$1" in
+ audit) echo '{}' ;;
  uquery) echo root//:demo ;;
- build)
+ bxl)
    echo "$*" > args
-   echo "$PWD/manifest with spaces.json" ;;
+   echo '["manifest with spaces.json"]' ;;
  *) exit 1 ;;
 esac
 `)
@@ -124,7 +125,7 @@ esac
 		t.Fatalf("%+v", r)
 	}
 	args, err := os.ReadFile("args")
-	if err != nil || !strings.Contains(string(args), "-m debug -m asan //:demo[module-sources]") {
+	if err != nil || !strings.Contains(string(args), "ide.bxl:sources -m debug -m asan -- --target //:demo") {
 		t.Fatalf("%s %v", args, err)
 	}
 	check(2, "//:demo", "-b", "build")

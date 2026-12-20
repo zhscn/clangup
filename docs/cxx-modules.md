@@ -283,8 +283,9 @@ Use explicit labels to limit the work in large repositories or when
 some targets are incompatible with the selected platform.
 
 cmk runs the workspace's `./buck2` or falls back to `buck2` on `PATH`.
-It builds `[module-sources]` with the supplied modifiers in order. This
-can execute source generators. Buck2 resolves `select()` and supplies
+The [embedded BXL](workflow.md#check-buck2-targets) applies modifiers in
+order and reads `ModuleCompilationInfo.graph` to generate the checker input.
+This can run source generators. It requires no module scan or compilation. Buck2 resolves `select()` and supplies
 the selected files, direct dependencies and forwarded dependencies.
 Shared targets count once per configuration. The checker uses package
 paths for naming and reads source text before preprocessing. Build the

@@ -69,8 +69,9 @@ def format_file(tool, src, output):
     write_report(output, [src], findings)
 
 
-def lint(tool, output, depfile, *command):
-    from depfile import validate_depfile
+def lint(tool, output, depfile, *args):
+    split = args.index("--")
+    processor, command = args[:split], args[split + 1 :]
 
     src = command[-1]
     scratch = Path(os.environ["BUCK_SCRATCH_PATH"])
@@ -102,7 +103,7 @@ def lint(tool, output, depfile, *command):
         sys.exit(diagnostics or f"{tool} failed with status {result.returncode}")
     if not raw.is_file() or ": " not in raw.read_text():
         sys.exit(diagnostics + f"{tool} did not produce dependencies for {src}")
-    validate_depfile(depfile, raw)
+    subprocess.run([*processor, "validate", raw, depfile], check=True)
     findings = []
     if fixes.exists():
         dependencies = Path(depfile).read_text().splitlines()

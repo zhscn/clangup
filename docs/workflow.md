@@ -58,7 +58,6 @@ for a matching compiler and runtime. The launcher downloads Buck2 on first use.
 
 ```sh
 ./buck2 run toolchains//:doctor
-cmk modules check //app:app --strict-names
 ./buck2 test //math:math
 ./buck2 run //app:app -m release
 ```
@@ -69,11 +68,13 @@ a specific configuration or discover targets across the workspace.
 ### Check Buck2 targets
 
 Use Buck2 labels to check the targets selected by your build configuration.
-These commands require a trusted rules_cpp workspace exposing
-`ModuleCompilationInfo` and `ModuleCommands`, Git and a matching LLVM
-installation. Check `buck/rules_cpp/providers.bzl` when using an older
-starter. The [module source checker](cxx-modules.md#buck2-module-checks)
-only needs the `[module-sources]` output.
+Run the checks in a trusted workspace with Git and a matching LLVM
+installation. The embedded BXL queries Prelude's `CxxCompilationDbInfo`
+and the rules_cpp providers. Check that the project's
+`buck/rules_cpp/providers.bzl` exposes `ModuleCompilationInfo` with typed
+source nodes and `ModuleCommands`. Lint also uses `ModuleTools.dep_processor`.
+The [module source checker](cxx-modules.md#buck2-module-checks) reads the
+source graph and only materializes selected sources.
 
 ```sh
 cmk fmt --diff //app:app //math:math
@@ -105,7 +106,8 @@ has no BUCK file. Label-based checks need no `cmk.yaml`.
 For editor tooling, `prepare --buck2` looks up a unique owner from a path
 relative to the current directory. For shared or generated files, pass a
 label and a package-relative file name. The command prints the absolute
-path to the single-file compilation database. `impact` prints a JSON map
+path to the single-file compilation database for either a module unit or
+an ordinary Prelude C++ source. `impact` prints a JSON map
 of module importers and compilation plans. Use `./buck2 log what-ran` after
 a build to see which actions actually ran.
 

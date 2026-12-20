@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -75,6 +76,47 @@ func TestBuckToolsIntegration(t *testing.T) {
 		write(".buckconfig.local", "[rules_cpp]\nllvm_prefix = "+prefix)
 	}
 	original := read(".buckconfig")
+	run(0, "modules", "check")
+	write("generated/BUCK", `load("@rules_cpp//:defs.bzl", "cpp_module")
+genrule(name="part", srcs=["part.in"], out="part.cppm", cmd='cp "$SRCS" "$OUT"')
+cpp_module(name="api", srcs=["api.cppm", ":part"], preprocessor_flags=["-DSELECTED"])`)
+	write("generated/api.cppm", "export module api;\nexport import :part;")
+	write("generated/part.in", "export module api:part;")
+	write("generated/unused.cc", "export module api:unused;")
+	run(0, "modules", "check", "//generated:api", "//app:app", "-m", "release")
+	if log := whatRan(); strings.Contains(log, "cpp_scan") || strings.Contains(log, "cpp_compile") {
+		t.Fatal("source check required compilation", log)
+	}
+	write("generated/part.in", "export module api:part;\nimport missing;")
+	if !strings.Contains(run(1, "modules", "check", "--json", "//generated:api"), "missing-provider") {
+		t.Fatal("missing generated source diagnostic")
+	}
+	write("generated/part.in", "export module api:part;")
+	checkCommand := func(db, flag string) {
+		t.Helper()
+		var entries []struct {
+			Directory string
+			Arguments []string
+		}
+		if err := json.Unmarshal([]byte(read(db)), &entries); err != nil || len(entries) != 1 {
+			t.Fatalf("expected a single command: %s", read(db))
+		}
+		entry := entries[0]
+		if !slices.Contains(entry.Arguments, flag) {
+			t.Fatalf("missing %s in %v", flag, entry.Arguments)
+		}
+		args := slices.DeleteFunc(entry.Arguments, func(arg string) bool { return arg == "-c" })
+		cmd := exec.Command(args[0], append(args[1:], "-fsyntax-only")...)
+		cmd.Dir = entry.Directory
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("prepared command failed: %v\n%s", err, out)
+		}
+	}
+	checkCommand(run(0, "prepare", "//generated:api", "part.cppm"), "-DSELECTED")
+	checkCommand(run(0, "prepare", "//generated:api", "api.cppm"), "-DSELECTED")
+	if log := whatRan(); strings.Contains(log, "cpp_compile root//generated:api api.cppm") || strings.Contains(log, "cxx_link") {
+		t.Fatal("prepare built the requested TU or linked", log)
+	}
 	run(0, "check", "--deps", "//app:app")
 	run(0, "check", "--deps", "//app:app")
 	if log := whatRan(); log != "" {
@@ -114,7 +156,7 @@ func TestBuckToolsIntegration(t *testing.T) {
 		t.Fatal("missing importers")
 	}
 	db := run(0, "prepare", "--buck2", "app/main.cc", "-m", "release")
-	if !strings.Contains(read(db), "-DNDEBUG") || db != run(0, "prepare", "//app:app", "main.cc", "-m", "release") {
+	if !strings.Contains(read(db), "-DNDEBUG") || read(db) != read(run(0, "prepare", "//app:app", "main.cc", "-m", "release")) {
 		t.Fatal("incorrect configured command")
 	}
 	write("math/other.h", "int    other();")
@@ -150,6 +192,7 @@ func TestBuckToolsIntegration(t *testing.T) {
 	write("native/BUCK", `cxx_library(name="lib", srcs=["lib.cc"], headers=["lib.h"], preprocessor_flags=["-DVALUE=42"])`)
 	write("native/lib.cc", "#include \"lib.h\"\nint f() { return VALUE; }")
 	write("native/lib.h", "int     f();")
+	checkCommand(run(0, "prepare", "//native:lib", "lib.cc"), "-DVALUE=42")
 	raw := run(1, "check", "--json", "//native:lib")
 	if !json.Valid([]byte(raw)) || !strings.Contains(raw, "native/lib.h") {
 		t.Fatal(raw)

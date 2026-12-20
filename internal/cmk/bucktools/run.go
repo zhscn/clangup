@@ -179,3 +179,37 @@ func (o Options) Query(kind string, args []string) error {
 	_, err = o.Out.Write(data)
 	return err
 }
+
+// ModuleSources requests only the selected source artifacts, including generated units.
+func (o Options) ModuleSources(targets []string) ([]string, error) {
+	config, err := o.config()
+	if err != nil {
+		return nil, err
+	}
+	if len(targets) == 0 {
+		// In the external BXL cell //... would select the tools themselves.
+		out, err := o.run("uquery", `kind("^module_(library|binary)$", //...)`)
+		if err != nil {
+			return nil, err
+		}
+		targets = strings.Fields(string(out))
+		if len(targets) == 0 {
+			return nil, fmt.Errorf("no rules_cpp module targets found in //...")
+		}
+	}
+	var args, paths []string
+	for _, target := range targets {
+		args = append(args, "--target", target)
+	}
+	if err := o.bxl(config, "ide.bxl:sources", args, &paths); err != nil {
+		return nil, err
+	}
+
+	for i, path := range paths {
+		paths[i], err = o.artifact(path)
+		if err != nil {
+			return nil, err
+		}
+	}
+	return paths, nil
+}

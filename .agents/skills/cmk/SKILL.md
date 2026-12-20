@@ -86,17 +86,19 @@ In trusted workspaces use `cmk modules check //app:app -m release` to
 check the selected dependency graph. Repeat modifiers in build order.
 With no labels cmk discovers module targets under `//...`. Explicit
 labels select Buck2 even beside `cmk.yaml`. Directory arguments check
-the CMake helper conventions. Buck2 builds `[module-sources]` and may
-run generators. Use `--strict-names`, `--advisory` and `--json` as needed.
+the CMake helper conventions. cmk reads `ModuleCompilationInfo.graph`
+through BXL and may run source generators. Use `--strict-names`, `--advisory` and `--json` as needed.
 
-With a rules_cpp checkout exposing `ModuleCompilationInfo` and `ModuleCommands`,
+With rules_cpp exposing typed module source nodes, `ModuleCommands` and
+`ModuleTools.dep_processor`,
 use `cmk fmt --diff //app:app`, `cmk lint //app:app -m release` or
 `cmk check --json //...`. These label-based checks are read-only. Pass
 `--fix` to fmt or lint only for authorized edits. `--deps` expands the set
 of checked and potentially edited targets. Lint requires Clang. Use labels
 to select Buck2 sources. Leave `cmk.yaml` out of Buck2-only workspaces.
 For a source with one owner use `cmk prepare --buck2 app/main.cc`. For a
-specific target use `cmk prepare //app:app main.cc`. Inspect possible rebuilds
+specific target use `cmk prepare //app:app main.cc`. Both forms support
+ordinary Prelude C++ sources and module units. Inspect possible rebuilds
 with `cmk impact //app:app`. cmk loads its embedded BXL through a temporary
 external cell configuration. Keep project cells and BUCK files unchanged.
 

@@ -8,8 +8,8 @@ def _lint(actions, settings, command, output):
     depfile = actions.declare_output(settings.base + ".d", has_content_based_path = True)
     actions.run(
         cmd_args(settings.driver, "lint", settings.tidy, output,
-                 settings.tag.tag_artifacts(depfile.as_output()), command),
-        env = {"PYTHONPATH": settings.processor, "CMK_CLANG_CONFIG": settings.config},
+                 settings.tag.tag_artifacts(depfile.as_output()), settings.processor, "--", command),
+        env = {"CMK_CLANG_CONFIG": settings.config},
         category = "cpp_tidy",
         identifier = settings.identifier,
         dep_files = {"headers": settings.tag},
@@ -71,7 +71,7 @@ def _check(ctx):
             opts = struct(
                 base = prefix, driver = driver, tidy = cmd_args(tools.root, format = "{}/bin/clang-tidy"),
                 config = ctx.attrs.config,
-                tag = cc.headers_dep_files.tag, processor = tools.dep_tools,
+                tag = cc.headers_dep_files.tag, processor = tools.dep_processor,
                 identifier = str(target.label.raw_target()) + " " + path,
             )
             if module:
