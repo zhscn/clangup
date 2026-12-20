@@ -101,6 +101,12 @@ cpp_module(name="api", srcs=["api.cppm", ":part"], preprocessor_flags=["-DSELECT
 	if !strings.Contains(run(1, "modules", "check", "--json", "//generated:api"), "missing-provider") {
 		t.Fatal("missing generated source diagnostic")
 	}
+	write("generated/api.cppm", "export module api;\nimport :part;")
+	write("generated/part.in", "module api:part;")
+	if !strings.Contains(run(1, "modules", "check", "--json", "//generated:api"), "interface-imports-impl-partition") {
+		t.Fatal("missing implementation partition diagnostic")
+	}
+	write("generated/api.cppm", "export module api;\nexport import :part;")
 	write("generated/part.in", "export module api:part;")
 	checkCommand := func(db, flag string) {
 		t.Helper()
@@ -211,7 +217,7 @@ cpp_module(name="api", srcs=["api.cppm", ":part"], preprocessor_flags=["-DSELECT
 cxx_library(name="dep", exported_headers={"macro.h":":header"}, visibility=["PUBLIC"])`)
 	write("dep/macro.in", "#define VALUE 42")
 	write("use/BUCK", `load("@rules_cpp//:defs.bzl", "cpp_module_binary")
-cpp_module_binary(name="app", deps=["//dep:dep"])`)
+cpp_module_binary(name="app", srcs=["main.cc"], deps=["//dep:dep"])`)
 	write("use/main.cc", "#include <dep/macro.h>\nstatic_assert(VALUE == 42);\nint main() {}")
 	run(0, "lint", "//use:app")
 	write("dep/macro.in", "#define VALUE 43")
@@ -222,7 +228,7 @@ cpp_module_binary(name="app", deps=["//dep:dep"])`)
 		t.Fatal("lint compiled the application")
 	}
 	write("mini/BUCK", `load("@rules_cpp//:defs.bzl","cpp_module_binary")
-cpp_module_binary(name="app")`)
+cpp_module_binary(name="app", srcs=glob(["*.cc"]), headers=glob(["*.h"]))`)
 	write("mini/a.cc", "#ifdef __clang_analyzer__\n#include \"analyzer.h\"\n#endif\nint a() {return 0;}")
 	write("mini/analyzer.h", "int value;")
 	write("mini/b.cc", "int main() {}")
