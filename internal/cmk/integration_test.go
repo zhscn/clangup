@@ -340,8 +340,9 @@ target_link_libraries(app PRIVATE m)
 `)
 	write("src/base.cppm", "export module base;\nexport int base_val() { return 40; }\n")
 	write("src/m.cppm", "export module m;\nimport base;\nexport int answer() { return base_val() + 2; }\n")
-	write("src/main.cc", "import m;\nint main() { return answer() - 42; }\n")
-	write(".clang-tidy", "Checks: 'bugprone-*'\n")
+	write("src/main.cc", "import m;\n#ifdef __clang_analyzer__\n#ifndef CMK_FROM_PARENT\n#error missing clang-tidy ExtraArgs\n#endif\n#endif\nint main() { return answer() - 42; }\n")
+	write(".clang-tidy", "Checks: 'bugprone-*'\nExtraArgs: [-DCMK_FROM_PARENT]\n")
+	write("src/.clang-tidy", "InheritParentConfig: true\nChecks: '-bugprone-easily-swappable-parameters'\n")
 	write("cmk.yaml", "version: 1\ntoolchain:\n  default: "+selector+"\ncmake:\n  compile-commands: default\n")
 
 	t.Chdir(root)
@@ -376,5 +377,42 @@ target_link_libraries(app PRIVATE m)
 	}
 	if err := cmdPrepare([]string{"unlisted.cc"}, opts); err == nil {
 		t.Fatal("prepare accepted a source outside the compilation database")
+	}
+}
+
+func TestIntegrationFormatDiscovery(t *testing.T) {
+	if _, err := exec.LookPath("clang-format"); err != nil {
+		t.Skip("clang-format not on PATH")
+	}
+	root := t.TempDir()
+	t.Chdir(root)
+	if err := os.Mkdir("src", 0755); err != nil {
+		t.Fatal(err)
+	}
+	for name, data := range map[string]string{
+		"cmk.yaml":             "version: 1\n",
+		".clang-format":        "BasedOnStyle: LLVM\nPointerAlignment: Left\n",
+		"src/_clang-format":    "BasedOnStyle: InheritParentConfig\nIndentWidth: 4\n",
+		".clang-format-ignore": "src/ignored.cc\n",
+		"src/ignored.cc":       "int   x;\n",
+		"src/main.cc":          "int * f(){return nullptr;}\n",
+	} {
+		if err := os.WriteFile(name, []byte(data), 0644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, flag := range []string{"--diff", "--check"} {
+		var out, stderr strings.Builder
+		if code := Run([]string{"fmt", flag, "src/ignored.cc"}, &out, &stderr, "test"); code != 0 {
+			t.Fatalf("%s: %d %s %s", flag, code, out.String(), stderr.String())
+		}
+	}
+	if err := cmdFmt([]string{"src"}, fmtOptions{}, os.Stdout, os.Stderr); err != nil {
+		t.Fatal(err)
+	}
+	for name, want := range map[string]string{"src/ignored.cc": "int   x;\n", "src/main.cc": "int* f() { return nullptr; }\n"} {
+		if data, err := os.ReadFile(name); err != nil || string(data) != want {
+			t.Fatalf("%s: %q %v", name, data, err)
+		}
 	}
 }

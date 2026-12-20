@@ -117,15 +117,10 @@ target-env:
     ASAN_OPTIONS: detect_leaks=1:halt_on_error=1
 
 format:
-  command: tools/clang-format
   ignore: ["third_party/**"]
 
 lint:
-  command: tools/clang-tidy
   ignore: ["third_party/**"]
-  warnings-as-errors: false
-  header-filter: "^(src|include)/"
-  extra-args: ["-Wno-unknown-warning-option"]
 ```
 
 ---
@@ -263,12 +258,13 @@ subdirectory of `CXXBRIDGE_OUT_DIR`. CMake also compiles the generated
 - **`install`**: `prefix` (`string`, root-relative if not absolute), `component` (`string`), `strip` (`bool`). Overridden by CLI flags on `cmk install`.
 - **`env`**: `map<string, string>` exported to `config`, `build`, `run`, `test`, `install`, `env`, and `shell`, and included in the configure injection stamp.
 - **`target-env`**: `map<target, map<string, string>>` overlaid on top of `env` when running `cmk run <target>`.
-- **`format`**: `command` (`string`, custom `clang-format` path), `ignore` (`string[]`, project-relative globs; patterns without `/` match basenames at any depth, `**` matches across directories).
-- **`lint`**: `command` (`string`, custom `clang-tidy` path), `ignore` (`string[]`), `warnings-as-errors` (`bool`), `header-filter` (`string`), `extra-args` (`string[]`).
+- **`format.ignore` and `lint.ignore`** exclude files from path and Git selections using project-relative globs. Patterns without `/` match basenames at any depth. Use `**` to span directories. Buck2 checks select files through target labels.
+
+Clang reads [style and diagnostic settings](workflow.md#clang-configuration) from the source tree. Path-based commands use the selected clangup toolchain or, when no selector is set, the executables on `PATH`.
 
 #### Variable expansion (`${NAME}`)
 
-Strings in `variables`, `args`, `build-dir`, `configurations` flags, `install.prefix`, `env`, `target-env`, `dependencies.<name>.env`, `rust.<name>.env`, and `format.command`/`lint.command` expand **`${NAME}`** up to 10 passes:
+Strings in `variables`, `args`, `build-dir`, `configurations` flags, `install.prefix`, `env`, `target-env`, `dependencies.<name>.env`, and `rust.<name>.env` expand **`${NAME}`** up to 10 passes:
 1. Built-in `${PROJECT_ROOT}` (absolute path to the project root).
 2. Process environment variables (`os.LookupEnv`).
 3. Unknown `${NAME}` tokens remain literal.
@@ -428,8 +424,11 @@ cmk collects exports in dependency name order before appending project, preset, 
 - **`cmk modules check [//pkg:target...] [-m|--modifier <name>]... [--strict-names] [--module <name>] [--advisory] [--json]`** — Check [Buck2 module graphs](cxx-modules.md#buck2-module-checks). Repeat modifiers in build order. Omit labels for automatic discovery in a Buck2 workspace.
 - **`cmk modules check [dir...] [-b <dir>|-p <preset>] [-c <config>] [--advisory] [--strict-names] [--module <name>] [--interface-ext <ext>]... [--source-ext <ext>]... [--private-dir <name>] [--platform-dir <name>] [--json]`** — Check C++ module file-set membership, `PUBLIC`/`PRIVATE` visibility, imports of implementation partitions by interfaces, missing interface partition re-exports, duplicates, and optional path-to-module naming consistency. `--module` sets the root name for `--strict-names`. Use `--interface-ext` and `--source-ext` to override the interface and implementation partition suffixes for directory discovery and naming checks. `--advisory` requests a review of module dependencies and visibility in the configured graph. Exits `0` when clean or when all findings are advisory, `1` on layout errors, and `2` on usage or operational errors.
 - **`cmk build-tu [source-or-target...]`** (`tu`) — Build Ninja object targets resolved from source paths, exact object target names, or unambiguous substrings.
+- **`cmk fmt|lint|check <label...> [-m <modifier>]... [--deps] [--json]`** — Run [Buck2 checks](workflow.md#check-buck2-targets). Use `//...` to select all targets in the root cell. `fmt` accepts `--diff`, `--check` and `--dry-run`. Only `fmt` and `lint` accept `--fix`. CI can use `check` for both. Exit status 0 means clean, 1 means findings including warnings, and 2 means a check could not run. JSON contains `targets` and `diagnostics`.
+- **`cmk prepare --buck2 <path>`** or **`cmk prepare <label> <unit> [-m <modifier>]...`** — Prepare a Buck2 module translation unit and print its compilation database path. Both forms accept ordered modifiers.
+- **`cmk impact <label> [-m <modifier>]...`** — Print the configured Buck2 module graph as JSON with `units` and `importers`.
 - **`cmk fmt [path...] [-a|--all | -s|--staged | -u|--unstaged | --commit <rev> | --branch[=<base>]] [-j|--jobs <n>] [-d|--dry-run | --check] [--diff] [--json] [-v|--verbose]`** (`f`) — Run `clang-format` on selected files or directories (directories are walked recursively, skipping hidden directories, CMake/Ninja build trees, and `format.ignore`). Exits `0` when clean/formatted, `1` when check/diff finds unformatted files, and `2` on configuration or tool errors.
-- **`cmk lint [path...] [-b|-p|-c] [-i|--interactive | -a|--all | -s|--staged | -u|--unstaged | --commit <rev> | --branch[=<base>]] [-j|--jobs <n>] [--fix] [-W|--warnings-as-errors] [--json] [-v|--verbose]`** (`l`) — Run `clang-tidy`, deduplicating identical diagnostics across translation units (such as shared headers). With `--fix` and multiple files/jobs, exports fixes in parallel and applies them via `clang-apply-replacements` (falling back to serial `--fix` when unavailable). Exits `0` when clean (or warnings only without `-W`), `1` on lint errors/warnings-as-errors, and `2` on configuration or tool errors.
+- **`cmk lint [path...] [-b|-p|-c] [-i|--interactive | -a|--all | -s|--staged | -u|--unstaged | --commit <rev> | --branch[=<base>]] [-j|--jobs <n>] [--fix] [-W|--warnings-as-errors] [--json] [-v|--verbose]`** (`l`) — Run `clang-tidy`, deduplicating identical diagnostics across translation units (such as shared headers). With `--fix` and multiple files/jobs, exports fixes in parallel and applies them via `clang-apply-replacements` (falling back to serial `--fix` when unavailable). Exits `0` when clean or when only unpromoted warnings remain, `1` on lint errors/warnings-as-errors, and `2` on configuration or tool errors.
 - **`cmk add <name> [--url <url> [--sha256 <hex>] | --git <url> --ref <ref>] [--cmake-name <pkg>] [--needs <a,b>] [--script <path>]`** (`a`) — Add a dependency and recipe stub.
 - **`cmk sync [dep...] [-f|--force]`** (`s`) — Build dependencies into the shared store.
 - **`cmk update [dep|toolchain|cmake|ninja...]`** — With no arguments, refresh floating toolchain channels, managed `cmake`/`ninja` pins, and Git refs in `cmk.lock` while respecting exact versions in `cmk.yaml`. Explicitly naming `toolchain` installs the current release of the host's channel and updates its lock entry. If the matching selector pins an exact release, cmk also updates that entry in `cmk.yaml`. See [updating pinned toolchains and build tools](workflow.md#updating-pinned-toolchains-and-build-tools).

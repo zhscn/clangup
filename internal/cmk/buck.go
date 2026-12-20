@@ -83,7 +83,7 @@ func newBuckProject(dir, version string, stderr io.Writer) error {
 func moduleBuckRoot(args []string, opts moduleCheckOptions) (string, error) {
 	labels := 0
 	for _, arg := range args {
-		if cell, _, ok := strings.Cut(arg, "//"); ok && !strings.Contains(cell, "/") {
+		if buckLabel(arg) {
 			if strings.ContainsAny(arg, "[]\r\n") || strings.HasPrefix(arg, "-") {
 				return "", fmt.Errorf("expected a Buck2 target label, got %q", arg)
 			}
@@ -97,6 +97,10 @@ func moduleBuckRoot(args []string, opts moduleCheckOptions) (string, error) {
 		}
 		return "", nil
 	}
+	return findBuckRoot(explicit)
+}
+
+func findBuckRoot(explicit bool) (string, error) {
 	dir, err := os.Getwd()
 	if err != nil {
 		return "", err
@@ -121,10 +125,7 @@ func moduleBuckRoot(args []string, opts moduleCheckOptions) (string, error) {
 }
 
 func checkBuckTargets(root string, targets []string, opts moduleCheckOptions, stderr io.Writer) (*moduleCheckReport, error) {
-	exe := filepath.Join(root, "buck2")
-	if !fileExists(exe) {
-		exe = "buck2"
-	}
+	exe := buckExecutable(root)
 	run := func(args ...string) ([]string, error) {
 		cmd := exec.Command(exe, args...)
 		cmd.Dir = root

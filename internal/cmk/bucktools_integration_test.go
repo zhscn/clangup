@@ -1,0 +1,196 @@
+//go:build integration
+
+package cmk
+
+import (
+	"bytes"
+	"encoding/json"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+// Exercise the same external cell a standalone consumer loads. The checkout
+// supplies only the starter and never needs a copy of the cmk sources.
+func TestBuckToolsIntegration(t *testing.T) {
+	rules := os.Getenv("CMK_RULES_CPP")
+	if rules == "" {
+		t.Skip("set CMK_RULES_CPP to a rules_cpp checkout")
+	}
+	work := t.TempDir()
+	root := filepath.Join(work, "demo")
+	if out, err := exec.Command("python3", filepath.Join(rules, "new.py"), root).CombinedOutput(); err != nil {
+		t.Fatal(err, string(out))
+	}
+	t.Chdir(root)
+	t.Setenv("BUCK2", "")
+	t.Cleanup(func() {
+		cmd := exec.Command(filepath.Join(root, "buck2"), "kill")
+		cmd.Dir = root
+		_ = cmd.Run()
+	})
+	write := func(path, body string) {
+		t.Helper()
+		if err := os.MkdirAll(filepath.Dir(path), 0755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(body+"\n"), 0644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	read := func(path string) string {
+		t.Helper()
+		b, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(b)
+	}
+	run := func(want int, args ...string) string {
+		t.Helper()
+		var out, stderr bytes.Buffer
+		if got := Run(args, &out, &stderr, "test"); got != want {
+			t.Fatalf("%v: got %d, want %d\n%s\n%s", args, got, want, &out, &stderr)
+		}
+		return strings.TrimSpace(out.String())
+	}
+	whatRan := func() string {
+		out, err := exec.Command("./buck2", "log", "what-ran").Output()
+		if err != nil {
+			t.Fatal(err)
+		}
+		// Buck2 also reports dep_file hits, which reuse the previous result.
+		var actions strings.Builder
+		for line := range strings.Lines(string(out)) {
+			fields := strings.SplitN(line, "\t", 4)
+			if len(fields) >= 3 && fields[2] == "local" {
+				actions.WriteString(fields[1] + "\n")
+			}
+		}
+		return actions.String()
+	}
+	if prefix := os.Getenv("LLVM_PREFIX"); prefix != "" {
+		write(".buckconfig.local", "[rules_cpp]\nllvm_prefix = "+prefix)
+	}
+	original := read(".buckconfig")
+	run(0, "check", "--deps", "//app:app")
+	run(0, "check", "--deps", "//app:app")
+	if log := whatRan(); log != "" {
+		t.Fatalf("unexpected repeat actions: %s", log)
+	}
+	// Neither the project root nor the intermediate directory owns a package.
+	write("group/lib/BUCK", `cxx_library(name="lib", srcs=["src/a.cc"])`)
+	write("group/lib/src/a.cc", "int   *ptr = 0;")
+	run(1, "fmt", "//group/lib:lib")
+	write("group/_clang-format", "DisableFormat: true")
+	run(0, "fmt", "//group/lib:lib")
+	write("group/_clang-format", "DisableFormat: false")
+	run(1, "fmt", "//group/lib:lib")
+	write("group/lib/src/.clang-format-ignore", "a.cc")
+	run(0, "fmt", "--fix", "//group/lib:lib")
+	if read("group/lib/src/a.cc") != "int   *ptr = 0;\n" {
+		t.Fatal("ignored file changed")
+	}
+	if err := os.Remove("group/lib/src/.clang-format-ignore"); err != nil {
+		t.Fatal(err)
+	}
+	run(1, "fmt", "//group/lib:lib")
+	run(0, "lint", "//group/lib:lib")
+	write("group/lib/src/.clang-tidy", "InheritParentConfig: true\nChecks: '-performance-*'")
+	write("group/.clang-tidy", "Checks: '-*,modernize-use-nullptr'")
+	run(1, "lint", "//group/lib:lib")
+	write("group/.clang-tidy", "Checks: '-*,modernize-use-auto'")
+	run(0, "lint", "//group/lib:lib")
+	write("group/.clang-tidy", "Checks: '-*,modernize-use-nullptr'")
+	run(1, "lint", "//group/lib:lib")
+	if err := os.Remove("group/.clang-tidy"); err != nil {
+		t.Fatal(err)
+	}
+	run(0, "lint", "//group/lib:lib")
+	run(0, "modules", "check", "//app:app")
+	if !strings.Contains(run(0, "impact", "//app:app"), `"importers"`) {
+		t.Fatal("missing importers")
+	}
+	db := run(0, "prepare", "--buck2", "app/main.cc", "-m", "release")
+	if !strings.Contains(read(db), "-DNDEBUG") || db != run(0, "prepare", "//app:app", "main.cc", "-m", "release") {
+		t.Fatal("incorrect configured command")
+	}
+	write("math/other.h", "int    other();")
+	run(0, "fmt", "//app:app")
+	if !strings.Contains(run(1, "fmt", "--deps", "--diff", "//app:app"), "+int other();") {
+		t.Fatal("missing format diff")
+	}
+	if read("math/other.h") != "int    other();\n" {
+		t.Fatal("check changed a source")
+	}
+	run(0, "fmt", "--deps", "--fix", "//app:app")
+	if read("math/other.h") != "int other();\n" {
+		t.Fatal("format fix not applied")
+	}
+	write(".clang-tidy", "Checks: '-*,modernize-use-nullptr'")
+	write("app/main.cc", "import math;\nint *ptr = 0;\nint main() { return square(4) != 16; }")
+	if !strings.Contains(run(1, "lint", "--json", "//app:app"), "modernize-use-nullptr") {
+		t.Fatal("missing lint warning")
+	}
+	t.Chdir("app")
+	run(0, "lint", "--fix", "//app:app")
+	t.Chdir(root)
+	if !strings.Contains(read("app/main.cc"), "nullptr") {
+		t.Fatal("lint fix not applied")
+	}
+	write("math/math.cppm", "export module math;\nexport constexpr int square(int n) { return n * n; }")
+	write("app/main.cc", "import math;\nstatic_assert(square(3) == 9);\nint main() {}")
+	run(0, "lint", "//app:app")
+	write("math/math.cppm", "export module math;\nexport constexpr int square(int n) { return n + n; }")
+	if !strings.Contains(run(1, "lint", "//app:app"), "static assertion failed") {
+		t.Fatal("changed BMI not checked")
+	}
+	write("native/BUCK", `cxx_library(name="lib", srcs=["lib.cc"], headers=["lib.h"], preprocessor_flags=["-DVALUE=42"])`)
+	write("native/lib.cc", "#include \"lib.h\"\nint f() { return VALUE; }")
+	write("native/lib.h", "int     f();")
+	raw := run(1, "check", "--json", "//native:lib")
+	if !json.Valid([]byte(raw)) || !strings.Contains(raw, "native/lib.h") {
+		t.Fatal(raw)
+	}
+	write("dep/BUCK", `genrule(name="header", srcs=["macro.in"], out="macro.h", cmd="cp $SRCS $OUT")
+cxx_library(name="dep", exported_headers={"macro.h":":header"}, visibility=["PUBLIC"])`)
+	write("dep/macro.in", "#define VALUE 42")
+	write("use/BUCK", `load("@rules_cpp//:defs.bzl", "cpp_module_binary")
+cpp_module_binary(name="app", deps=["//dep:dep"])`)
+	write("use/main.cc", "#include <dep/macro.h>\nstatic_assert(VALUE == 42);\nint main() {}")
+	run(0, "lint", "//use:app")
+	write("dep/macro.in", "#define VALUE 43")
+	if !strings.Contains(run(1, "lint", "//use:app"), "static assertion failed") {
+		t.Fatal("generated header change missed")
+	}
+	if strings.Contains(whatRan(), "cpp_compile root//use:app") {
+		t.Fatal("lint compiled the application")
+	}
+	write("mini/BUCK", `load("@rules_cpp//:defs.bzl","cpp_module_binary")
+cpp_module_binary(name="app")`)
+	write("mini/a.cc", "#ifdef __clang_analyzer__\n#include \"analyzer.h\"\n#endif\nint a() {return 0;}")
+	write("mini/analyzer.h", "int value;")
+	write("mini/b.cc", "int main() {}")
+	write("mini/unused.h", "int unused;")
+	run(0, "lint", "//mini:app")
+	write("mini/unused.h", "int changed;")
+	run(0, "lint", "//mini:app")
+	if log := whatRan(); strings.Contains(log, "cpp_tidy") {
+		t.Fatal("unused header invalidated lint", log)
+	}
+	write("mini/analyzer.h", "int updated;")
+	run(0, "lint", "//mini:app")
+	if log := whatRan(); !strings.Contains(log, "cpp_tidy root//mini:app a.cc") || strings.Contains(log, "cpp_tidy root//mini:app b.cc") {
+		t.Fatal(log)
+	}
+	if read(".buckconfig") != original {
+		t.Fatal("modified .buckconfig")
+	}
+	for _, path := range []string{".cmk_bxl", "buck/cxx_tools"} {
+		if _, err := os.Stat(path); !os.IsNotExist(err) {
+			t.Fatalf("unexpected workspace entry %s", path)
+		}
+	}
+}

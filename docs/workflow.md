@@ -66,6 +66,57 @@ cmk modules check //app:app --strict-names
 See [Buck2 module checks](cxx-modules.md#buck2-module-checks) to inspect
 a specific configuration or discover targets across the workspace.
 
+### Check Buck2 targets
+
+Use Buck2 labels to check the targets selected by your build configuration.
+These commands require a trusted rules_cpp workspace exposing
+`ModuleCompilationInfo` and `ModuleCommands`, Git and a matching LLVM
+installation. Check `buck/rules_cpp/providers.bzl` when using an older
+starter. The [module source checker](cxx-modules.md#buck2-module-checks)
+only needs the `[module-sources]` output.
+
+```sh
+cmk fmt --diff //app:app //math:math
+cmk lint //app:app --deps -m release
+cmk check //... --json
+cmk prepare --buck2 app/main.cc
+cmk prepare //app:app main.cc -m release
+cmk impact //app:app
+```
+
+With labels, both `fmt` and `lint` are read-only by default. Choose targets
+you maintain, review diagnostics, then run `cmk lint --fix //app:app` or
+`cmk fmt --fix //app:app`. Each command rechecks after editing. A fix that
+also requires a file outside the selected targets stays pending. Git external
+cells and generated files are read-only. Use `--deps` with care because it
+can include local third-party sources. With ordinary paths, `cmk fmt` retains
+its [CMake behavior](reference.md) and formats files in place by default.
+
+`cmk check` combines format and lint. It includes ordinary Prelude C++ targets
+in the same workspace. Buck2 runs one formatting action per handwritten
+source or header and one lint action per Clang translation unit. Lint uses
+the selected compile command, generated headers and imported BMIs. A change
+to any of these inputs can invalidate a cached check. The CLI queries source
+directories through BXL and fingerprints [Clang configuration files](#clang-configuration)
+in those directories and their ancestors. Adding, editing or removing a
+configuration can rerun checks for affected targets, even when the directory
+has no BUCK file. Label-based checks need no `cmk.yaml`.
+
+For editor tooling, `prepare --buck2` looks up a unique owner from a path
+relative to the current directory. For shared or generated files, pass a
+label and a package-relative file name. The command prints the absolute
+path to the single-file compilation database. `impact` prints a JSON map
+of module importers and compilation plans. Use `./buck2 log what-ran` after
+a build to see which actions actually ran.
+
+cmk uses `BUCK2`, the workspace launcher or `buck2` on PATH, in that order.
+It packages its embedded BXL scripts into a local Git bundle under the
+user cache directory in `cmk/bxl/`. A command-scoped configuration registers
+the bundle as the `cmk_bxl` cell. Reserve this name and the logical path
+`.cmk_bxl` for the tool. Buck2 materializes the cell in `buck-out` and
+reuses the same checks across invocations. The launcher and project
+dependencies may still need network access on first use.
+
 ### Adopt an existing CMake repository
 
 `cmk init` leaves CMake and Ninja on `PATH` so the project keeps its existing tool selection. Uncomment the version fields to opt into managed tools.
@@ -186,7 +237,34 @@ Setting `cmake.launcher: ccache` injects `CMAKE_<LANG>_COMPILER_LAUNCHER` when `
 
 ## 4. Formatting, linting, and developer environment
 
+### Clang configuration
+
+For both CMake and Buck2, place `.clang-format` and `.clang-tidy` at the
+project root for shared settings. Clang starts at each source file and
+searches parent directories. A nested configuration can inherit parent
+settings with `BasedOnStyle: InheritParentConfig` for clang-format or
+`InheritParentConfig: true` for clang-tidy. Clang-format also recognizes
+`_clang-format` and reads exclusions from `.clang-format-ignore`.
+
+Enable checks explicitly in `.clang-tidy` because some Clang versions enable
+none by default. For example, this configuration promotes analyzer findings
+to errors and includes diagnostics from project headers.
+
+```yaml
+Checks: '-*,clang-analyzer-*,performance-*'
+WarningsAsErrors: 'clang-analyzer-*'
+HeaderFilterRegex: '(^|/)(src|include)/'
+```
+
+Use `ExtraArgs` or `ExtraArgsBefore` in the same file for compiler arguments
+specific to linting. Keep flags required by the build in the build system.
+
 ### `cmk fmt` and `cmk lint`
+
+For path and Git selections, `format.ignore` and `lint.ignore` in `cmk.yaml`
+can exclude files before cmk invokes Clang. For example, `lint.ignore` skips
+translation units, while `HeaderFilterRegex` controls which diagnostics
+clang-tidy reports from included headers.
 
 With no arguments, both commands inspect C/C++ files (`.c`, `.cc`, `.cpp`, `.cxx`, `.h`, `.hpp`, `.cppm`, `.ixx`, …) changed relative to `HEAD`, using the project toolchain's `clang-format` and `clang-tidy`:
 

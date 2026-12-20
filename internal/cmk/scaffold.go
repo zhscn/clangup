@@ -646,12 +646,9 @@ func renderCmkYAML(plan initPlan) string {
 		b.WriteString("  ignore: " + list + "\n")
 	} else {
 		b.WriteString("# format:\n")
-		b.WriteString("#   command: tools/clang-format\n")
 		b.WriteString("#   ignore: [third_party/**]\n\n")
 		b.WriteString("# lint:\n")
-		b.WriteString("#   command: tools/clang-tidy\n")
 		b.WriteString("#   ignore: [third_party/**]\n")
-		b.WriteString("#   header-filter: ^(src|include)/\n")
 	}
 	return b.String()
 }

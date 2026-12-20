@@ -31,8 +31,8 @@ type Config struct {
 	Install   InstallCfg                   `yaml:"install"`
 	Env       map[string]string            `yaml:"env"`
 	TargetEnv map[string]map[string]string `yaml:"target-env"`
-	Fmt       FmtCfg                       `yaml:"format"`
-	Lint      LintCfg                      `yaml:"lint"`
+	Fmt       FileScopeCfg                 `yaml:"format"`
+	Lint      FileScopeCfg                 `yaml:"lint"`
 }
 
 // ToolchainCfg maps platform names to clangup selectors. Exact
@@ -119,17 +119,8 @@ type InstallCfg struct {
 	Strip     bool   `yaml:"strip"`
 }
 
-type FmtCfg struct {
-	Command string   `yaml:"command"`
-	Ignore  []string `yaml:"ignore"`
-}
-
-type LintCfg struct {
-	Command          string   `yaml:"command"`
-	Ignore           []string `yaml:"ignore"`
-	WarningsAsErrors bool     `yaml:"warnings-as-errors"`
-	HeaderFilter     string   `yaml:"header-filter"`
-	ExtraArgs        []string `yaml:"extra-args"`
+type FileScopeCfg struct {
+	Ignore []string `yaml:"ignore"`
 }
 
 var depNameRe = regexp.MustCompile(`^[A-Za-z0-9_.-]+$`)

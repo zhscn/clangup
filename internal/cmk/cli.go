@@ -4,6 +4,9 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"slices"
+
+	"github.com/zhscn/clangup/internal/cmk/bucktools"
 
 	"github.com/spf13/cobra"
 	"github.com/spf13/pflag"
@@ -163,7 +166,7 @@ func newRootCommand(version string, rawArgs ...string) *cobra.Command {
 		newAddCommand(), newDevCommand(), newConfigCommand(), newBuildCommand(rawArgs...),
 		newEnsureConfiguredCommand(),
 		newRunCommand(rawArgs...), newTestCommand(), newInstallCommand(), newTUCommand(), newPrepareCommand(),
-		newFmtCommand(), newLintCommand(), newModulesCommand(), newEnvCommand(),
+		newFmtCommand(), newLintCommand(), newBuckCheckCommand(), newImpactCommand(), newModulesCommand(), newEnvCommand(),
 		newShellCommand(), newCleanCommand(), newDoctorCommand(), newSchemaCommand(), newVersionCommand(version),
 	)
 	return root
@@ -416,15 +419,22 @@ func newInstallCommand() *cobra.Command {
 
 func newPrepareCommand() *cobra.Command {
 	var options variantOptions
+	var buck bucktools.Options
+	var useBuck bool
 	command := &cobra.Command{
-		Use:   "prepare [source...]",
-		Short: "Prepare Rust headers and C++ module dependencies for tooling with Ninja",
+		Use:   "prepare [source...] | prepare [//pkg:target] <source>",
+		Short: "Prepare tooling inputs with Ninja or a Buck2 target",
 		Args:  cobra.ArbitraryArgs,
-		RunE: func(_ *cobra.Command, args []string) error {
+		RunE: func(command *cobra.Command, args []string) error {
+			if useBuck || len(buck.Modifiers) > 0 || slices.ContainsFunc(args, buckLabel) {
+				return buckPrepare(command, args, buck)
+			}
 			return cmdPrepare(args, options)
 		},
 	}
 	addVariantFlags(command, &options)
+	addBuckModifiers(command, &buck)
+	command.Flags().BoolVar(&useBuck, "buck2", false, "Find the Buck2 owner of one source file")
 	return command
 }
 
@@ -446,8 +456,14 @@ func newTUCommand() *cobra.Command {
 
 func newFmtCommand() *cobra.Command {
 	var options fmtOptions
+	var buck bucktools.Options
 	options.Jobs = defaultJobs()
-	command := &cobra.Command{Use: "fmt [path...]", Aliases: []string{"f"}, Short: "Format source files with clang-format", Args: cobra.ArbitraryArgs, RunE: func(command *cobra.Command, args []string) error {
+	command := &cobra.Command{Use: "fmt [path... | label...]", Aliases: []string{"f"}, Short: "Format source files with clang-format", Args: cobra.ArbitraryArgs, RunE: func(command *cobra.Command, args []string) error {
+		if slices.ContainsFunc(args, buckLabel) || buck.Deps || len(buck.Modifiers) > 0 || buck.Fix {
+			buck.JSON = options.JSON
+			buck.Diff = options.Diff
+			return buckCheck(command, "fmt", args, buck)
+		}
 		if len(args) > 0 && options.hasAny() {
 			return exitErr(2, fmt.Errorf("pass path(s), or one format scope"))
 		}
@@ -470,13 +486,24 @@ func newFmtCommand() *cobra.Command {
 	flags.BoolVar(&options.JSON, "json", false, "Emit machine-readable JSON output")
 	flags.BoolVarP(&options.Verbose, "verbose", "v", false, "Print verbose output")
 	command.MarkFlagsMutuallyExclusive("all", "staged", "unstaged", "commit", "branch")
+	addBuckChecks(command, &buck)
+	command.Flags().BoolVar(&buck.Fix, "fix", false, "Apply Buck2 formatting changes (labels are read-only by default)")
+	for _, flag := range []string{"check", "dry-run", "diff"} {
+		command.MarkFlagsMutuallyExclusive("fix", flag)
+	}
 	return command
 }
 
 func newLintCommand() *cobra.Command {
 	var options lintOptions
+	var buck bucktools.Options
 	options.Jobs = defaultJobs()
-	command := &cobra.Command{Use: "lint [path...]", Aliases: []string{"l"}, Short: "Lint source files with clang-tidy", Args: cobra.ArbitraryArgs, RunE: func(command *cobra.Command, args []string) error {
+	command := &cobra.Command{Use: "lint [path... | label...]", Aliases: []string{"l"}, Short: "Lint source files with clang-tidy", Args: cobra.ArbitraryArgs, RunE: func(command *cobra.Command, args []string) error {
+		if slices.ContainsFunc(args, buckLabel) || buck.Deps || len(buck.Modifiers) > 0 {
+			buck.JSON = options.JSON
+			buck.Fix = options.Fix
+			return buckCheck(command, "lint", args, buck)
+		}
 		if len(args) > 0 && (options.Interactive || options.hasAny()) {
 			return exitErr(2, fmt.Errorf("pass path(s), or one lint scope"))
 		}
@@ -501,6 +528,7 @@ func newLintCommand() *cobra.Command {
 	flags.BoolVar(&options.JSON, "json", false, "Emit machine-readable JSON output")
 	flags.BoolVarP(&options.Verbose, "verbose", "v", false, "Print verbose output")
 	command.MarkFlagsMutuallyExclusive("interactive", "all", "staged", "unstaged", "commit", "branch")
+	addBuckChecks(command, &buck)
 	return command
 }
 

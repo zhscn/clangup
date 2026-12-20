@@ -106,7 +106,7 @@ func TestSelectLintScopeFilesCommitAndBranch(t *testing.T) {
 	gitRun(t, root, "add", ".")
 	gitRun(t, root, "commit", "-m", "feature")
 
-	p := &Project{Root: root, Cfg: &Config{Lint: LintCfg{Ignore: []string{"generated/**"}}}}
+	p := &Project{Root: root, Cfg: &Config{Lint: FileScopeCfg{Ignore: []string{"generated/**"}}}}
 	want := []string{added, tracked}
 	slices.Sort(want)
 	for name, options := range map[string]lintOptions{
@@ -237,7 +237,7 @@ func TestSelectScopedFilesAllFallsBackOutsideGit(t *testing.T) {
 
 func writeFakeClangFormat(t *testing.T, dir string) string {
 	t.Helper()
-	script := filepath.Join(dir, "fake-clang-format")
+	script := filepath.Join(dir, "clang-format")
 	body := `#!/bin/sh
 set -eu
 mode="stdout"
@@ -248,7 +248,7 @@ elif [ "${1:-}" = "-i" ]; then
   mode="inplace"
   shift
 fi
-file="$1"
+file="${1#--assume-filename=}"
 if grep -q "UNFORMATTED" "$file"; then
   if [ "$mode" = "xml" ]; then
     printf "<?xml version='1.0'?>\n<replacements xml:space='preserve' incomplete_format='false'>\n<replacement offset='0' length='11'>FORMATTED</replacement>\n</replacements>\n"
@@ -277,7 +277,8 @@ func TestFmtBranchCommitDirAndJobsCLI(t *testing.T) {
 	root := initGitRepo(t)
 	gitRun(t, root, "branch", "-M", "main")
 	fakeFmt := writeFakeClangFormat(t, t.TempDir())
-	cmkYAML := "version: 1\nformat:\n  command: " + fakeFmt + "\n  ignore:\n    - vendor/**\n"
+	t.Setenv("PATH", filepath.Dir(fakeFmt)+":"+os.Getenv("PATH"))
+	cmkYAML := "version: 1\nformat:\n  ignore:\n    - vendor/**\n"
 	for rel, content := range map[string]string{
 		"cmk.yaml":          cmkYAML,
 		"src/base.cc":       "int ok = 1;\n",
@@ -375,7 +376,8 @@ func TestParseClangFormatReplacementsAndUnifiedDiff(t *testing.T) {
 func TestFmtCheckDiffJSONAndExitCodes(t *testing.T) {
 	root := initGitRepo(t)
 	fakeFmt := writeFakeClangFormat(t, t.TempDir())
-	cmkYAML := "version: 1\nformat:\n  command: " + fakeFmt + "\n"
+	t.Setenv("PATH", filepath.Dir(fakeFmt)+":"+os.Getenv("PATH"))
+	cmkYAML := "version: 1\n"
 	okFile := filepath.Join(root, "src", "ok.cc")
 	badFile := filepath.Join(root, "src", "bad.cc")
 	for path, content := range map[string]string{

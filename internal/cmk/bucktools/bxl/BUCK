@@ -1,0 +1,3 @@
+load(":tools.bzl", "developer_tools")
+
+developer_tools(name = "tools", default_target_platform = "prelude//platforms:default")

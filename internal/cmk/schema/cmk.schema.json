@@ -166,10 +166,6 @@
       "description": "Settings for cmk fmt (clang-format).",
       "additionalProperties": false,
       "properties": {
-        "command": {
-          "type": "string",
-          "description": "Custom clang-format executable path (absolute or project-relative)."
-        },
         "ignore": {
           "type": "array",
           "items": { "type": "string" },
@@ -182,28 +178,10 @@
       "description": "Settings for cmk lint (clang-tidy).",
       "additionalProperties": false,
       "properties": {
-        "command": {
-          "type": "string",
-          "description": "Custom clang-tidy executable path (absolute or project-relative)."
-        },
         "ignore": {
           "type": "array",
           "items": { "type": "string" },
           "description": "Project-relative globs excluded from cmk lint."
-        },
-        "warnings-as-errors": {
-          "type": "boolean",
-          "default": false,
-          "description": "Treat clang-tidy warnings as errors."
-        },
-        "header-filter": {
-          "type": "string",
-          "description": "Regular expression passed as -header-filter to clang-tidy."
-        },
-        "extra-args": {
-          "type": "array",
-          "items": { "type": "string" },
-          "description": "Additional compiler flags passed to clang-tidy via --extra-arg."
         }
       }
     }

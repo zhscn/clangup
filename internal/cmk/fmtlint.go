@@ -608,7 +608,7 @@ func cmdFmt(explicitPaths []string, options fmtOptions, out, errOut io.Writer) e
 			fmt.Fprintln(logOut, file)
 		}
 	}
-	clangFormat, err := p.configuredTool("clang-format", p.Cfg.Fmt.Command)
+	clangFormat, err := p.tool("clang-format")
 	if err != nil {
 		return exitErr(2, err)
 	}
@@ -630,7 +630,8 @@ func cmdFmt(explicitPaths []string, options fmtOptions, out, errOut io.Writer) e
 			if err != nil {
 				return res{}, err
 			}
-			cmd := exec.Command(clangFormat, abs)
+			cmd := exec.Command(clangFormat, "--assume-filename="+abs)
+			cmd.Stdin = bytes.NewReader(before)
 			cmd.Dir = p.Root
 			var stdout, stderr bytes.Buffer
 			cmd.Stdout = &stdout
@@ -786,12 +787,9 @@ func compileDBFiles(buildDir string) ([]string, error) {
 	return files, nil
 }
 
-func lintCommandArgs(dir string, cfg LintCfg, warningsAsErrors, fix, useColor bool) []string {
+func lintCommandArgs(dir string, warningsAsErrors, fix, useColor bool) []string {
 	args := []string{"-p", dir}
-	if cfg.HeaderFilter != "" {
-		args = append(args, "-header-filter="+cfg.HeaderFilter)
-	}
-	if warningsAsErrors || cfg.WarningsAsErrors {
+	if warningsAsErrors {
 		args = append(args, "-warnings-as-errors=*")
 	}
 	if fix {
@@ -800,7 +798,7 @@ func lintCommandArgs(dir string, cfg LintCfg, warningsAsErrors, fix, useColor bo
 	if useColor {
 		args = append(args, "--use-color")
 	}
-	return append(args, cfg.ExtraArgs...)
+	return args
 }
 
 type lintNote struct {
@@ -1153,7 +1151,7 @@ func cmdLint(explicitPaths []string, options lintOptions, out, errOut io.Writer)
 	}
 
 	useColor := !options.JSON && stdoutIsTerminal()
-	clangTidy, err := p.configuredTool("clang-tidy", p.Cfg.Lint.Command)
+	clangTidy, err := p.tool("clang-tidy")
 	if err != nil {
 		return exitErr(2, err)
 	}
@@ -1187,7 +1185,7 @@ func cmdLint(explicitPaths []string, options lintOptions, out, errOut io.Writer)
 		}
 	}
 
-	tidyArgs := lintCommandArgs(lintDBDir, p.Cfg.Lint, options.WarningsAsErrors, options.Fix && !parallelFix, useColor)
+	tidyArgs := lintCommandArgs(lintDBDir, options.WarningsAsErrors, options.Fix && !parallelFix, useColor)
 
 	type lintItem struct {
 		idx  int

@@ -63,6 +63,16 @@ use the docs from the revision being edited.
 - Use `cmk env` or `cmk shell` for resolved toolchain and dependency search
   paths. Linux clangup `libcxx` toolchains default to libc++.
 
+## Clang settings
+
+For CMake and Buck2, look for `.clang-format` (or `_clang-format`) and
+`.clang-tidy` starting in the source directory and walking up. Check
+`.clang-format-ignore` before investigating skipped files. For nested
+styles, use `BasedOnStyle: InheritParentConfig` or `InheritParentConfig: true`
+in clang-format and clang-tidy respectively. Set `Checks`, `WarningsAsErrors`,
+`HeaderFilterRegex` and `ExtraArgs` in `.clang-tidy`. Use `format.ignore` and
+`lint.ignore` in `cmk.yaml` only to narrow path or Git selections.
+
 ## Buck2 projects
 
 Use `cmk new demo --buck2` in a new directory outside other Buck2 workspaces.
@@ -78,6 +88,17 @@ With no labels cmk discovers module targets under `//...`. Explicit
 labels select Buck2 even beside `cmk.yaml`. Directory arguments check
 the CMake helper conventions. Buck2 builds `[module-sources]` and may
 run generators. Use `--strict-names`, `--advisory` and `--json` as needed.
+
+With a rules_cpp checkout exposing `ModuleCompilationInfo` and `ModuleCommands`,
+use `cmk fmt --diff //app:app`, `cmk lint //app:app -m release` or
+`cmk check --json //...`. These label-based checks are read-only. Pass
+`--fix` to fmt or lint only for authorized edits. `--deps` expands the set
+of checked and potentially edited targets. Lint requires Clang. Use labels
+to select Buck2 sources. Leave `cmk.yaml` out of Buck2-only workspaces.
+For a source with one owner use `cmk prepare --buck2 app/main.cc`. For a
+specific target use `cmk prepare //app:app main.cc`. Inspect possible rebuilds
+with `cmk impact //app:app`. cmk loads its embedded BXL through a temporary
+external cell configuration. Keep project cells and BUCK files unchanged.
 
 ## C++ modules
 

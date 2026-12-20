@@ -1,0 +1,45 @@
+"""Project configured rule outputs without reconstructing compiler commands."""
+
+load("@rules_cpp//:providers.bzl", "ModuleCompilationInfo")
+load("@prelude//:paths.bzl", "paths")
+
+def _output(ctx, target, selectors):
+    label = ctx.configured_targets(target, modifiers = ctx.modifiers).label.with_sub_target(selectors)
+    built = ctx.build([label])
+    for failure in built[label].failures():
+        fail(str(failure))
+    outputs = ctx.output.ensure_multiple(built)
+    ctx.output.print_json({"target": str(label), "path": outputs[label][0]})
+
+def _impact(ctx):
+    node = ctx.configured_targets(ctx.cli_args.target, modifiers = ctx.modifiers)
+    graph = ctx.analysis(node).providers()[ModuleCompilationInfo].graph
+    actions = ctx.bxl_actions().actions
+    manifest = actions.write_json("plans.json", [
+        {"label": entry.label, "plan": entry.plan}
+        for entry in graph.traverse(ordering = "postorder")
+    ], with_inputs = True)
+    output = actions.declare_output("impact.json")
+    actions.run(
+        cmd_args("/usr/bin/python3", "-B", ctx.fs.source("cmk_bxl//checks.py"), "impact", manifest, output.as_output()),
+        category = "cpp_impact",
+        local_only = True,
+    )
+    ctx.output.print_json({"target": str(node.label), "path": ctx.output.ensure(output)})
+
+def _prepare(ctx):
+    target = ctx.cli_args.target
+    path = ctx.cli_args.file
+    if target == None:
+        owners = ctx.uquery().owner(ctx.root() + "/" + path)
+        if len(owners) != 1:
+            fail("Specify --target and a package-relative --file. Owners of {}: {}".format(path, [str(n.label) for n in owners]))
+        target = owners[0].label
+        path = paths.relativize(path, target.package)
+    _output(ctx, target, ["prepare", path])
+
+impact = bxl_main(impl = _impact, cli_args = {"target": cli_args.target_label()})
+prepare = bxl_main(
+    impl = _prepare,
+    cli_args = {"target": cli_args.option(cli_args.target_label()), "file": cli_args.string()},
+)
