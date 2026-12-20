@@ -6,10 +6,28 @@
 
 With a `clangup` toolchain, `cmk` supplies the matching bundled `clang-scan-deps` when available. When `toolchain` is omitted, CMake discovers the system compiler's scanner. In both cases, CMake 4.5+ detects the active C++ standard library and queries the compiler for its module manifest:
 
-- On Linux, select `libcxx` for the bundled static libc++ manifest or `default` for the system libstdc++ manifest.
+- On Linux, the `libcxx` channel selects bundled static libc++ by default. The `default` channel selects system libstdc++ unless the project requests another standard library.
 - On macOS, the Apple SDK determines standard library module availability.
 
-If your system CMake is older than 4.5, pin `"cmake": { "version": "4.5.1" }` in `cmk.yaml`. With CMake 4.5+, Ninja or Ninja Multi-Config, and a compatible standard library manifest, any C++20/23 target can write `import std;`.
+To use the bundled libc++ and its module manifest with the Linux `default`
+channel, set the standard library before CMake detects the compiler. Merge
+these settings into `cmk.yaml`, preserving any existing C++ flags.
+
+```yaml
+toolchain:
+  linux: default
+cmake:
+  version: "4.5.1"
+  variables:
+    CMAKE_CXX_FLAGS: "-stdlib=libc++"
+```
+
+Run `cmk config --fresh` after changing the standard library. Use the same
+library for separately built C++ dependencies that share types with the
+application. See [toolchain revisions and module caches](toolchains.md#clang-package-revisions-and-module-caches)
+when upgrading Clang.
+
+With CMake 4.5+, Ninja or Ninja Multi-Config, and a compatible standard library manifest, C++20/23 targets can use `import std;`.
 
 For a small target with one named module, declare it directly in a `CXX_MODULES` file set:
 

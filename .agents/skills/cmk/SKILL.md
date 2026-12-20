@@ -90,6 +90,11 @@ it with the output of `cmk modules cmake` before replacing it.
   at any depth. Only import them from private files.
   See the [module guide](https://github.com/zhscn/clangup/blob/main/docs/cxx-modules.md)
   for file sets, platform filtering, `import std;`, and installation.
+- On Linux, the `default` Clang channel can use bundled libc++ for
+  `import std;`. Include `-stdlib=libc++` in `cmake.variables.CMAKE_CXX_FLAGS`
+  before compiler detection and run `cmk config --fresh` when switching
+  libraries. Rebuild BMIs and precompiled headers after changing the
+  toolchain package revision, even if the compiler version is unchanged.
 - Before configuring, `cmk modules check src --strict-names --module myapp`
   checks a library directory under the naming conventions. After `cmk config`,
   use `cmk modules check` for the actual targets, visibility, and platform.

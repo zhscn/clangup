@@ -23,6 +23,21 @@ All three channels are built with PGO; both Clang channels also use ThinLTO on L
 - Choose `libcxx` on Linux for a self-contained modern C++ runtime (usable on hosts as old as EL7 while keeping host glibc and `libgcc_s`). On x86-64 Linux, `libcxx` requires an x86-64-v3 CPU; on older x86-64 hosts, use `default` and pass `-stdlib=libc++`.
 - Choose `default` on Linux when linking against system libraries built with libstdc++.
 
+## Clang package revisions and module caches
+
+In `default@23.1.8-2`, `23.1.8` is the upstream compiler version and `2` is
+the package revision for that channel. Revision 2 includes the
+[Clang 23 module fixes](../channels/llvm/README.md#c-named-modules-in-clang-2318),
+including a fix for lookup hanging when a header and an indirect import
+introduce the same overloads. Check `clangup list --remote default` for
+published revisions. Each channel ships independently.
+
+Two packages can report the same Clang version and still serialize different
+declarations. Keep each revision in its own installation directory and
+rebuild binary module interfaces (BMIs) and precompiled headers when switching.
+For a managed project, use `cmk update toolchain` to select the latest release
+of the configured channel and review the changes to `cmk.yaml` and `cmk.lock`.
+
 ## Everyday commands
 
 ```sh
