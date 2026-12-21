@@ -86,7 +86,8 @@ prefix in `.buckconfig.local`. Run `./buck2 run toolchains//:doctor`,
 
 In trusted workspaces use `cmk modules check //app:app -m release` to
 check the selected dependency graph. Repeat modifiers in build order.
-With no labels cmk discovers module targets under `//...`. Explicit
+Use `//pkg/...` for a subtree. With no labels cmk selects targets providing
+`ModuleCompilationInfo` under `//...`. Explicit
 labels select Buck2 even beside `cmk.yaml`. Directory arguments check
 the CMake helper conventions. cmk reads `ModuleCompilationInfo.graph`
 through BXL and may run source generators. Use `--strict-names`, `--advisory` and `--json` as needed.
@@ -98,7 +99,8 @@ use `cmk fmt --diff //app:app`, `cmk lint //app:app -m release` or
 `--fix` to fmt or lint only for authorized edits. `--deps` expands the set
 of checked and potentially edited targets. Lint requires Clang. Use labels
 to select Buck2 sources. Leave `cmk.yaml` out of Buck2-only workspaces.
-For a source with one owner use `cmk prepare --buck2 app/main.cc`. For a
+For a source with one owner use `cmk prepare app/main.cc`. Pass `--buck2`
+when a CMake project shares the workspace. For a
 specific target use `cmk prepare //app:app main.cc`. Both forms support
 ordinary Prelude C++ sources and module units. Inspect possible rebuilds
 with `cmk impact //app:app`. cmk loads its embedded BXL through a temporary
@@ -139,6 +141,8 @@ it with the output of `cmk modules cmake` before replacing it.
 - Before configuring, `cmk modules check src --strict-names --module myapp`
   checks a library directory under the naming conventions. After `cmk config`,
   use `cmk modules check` for the actual targets, visibility, and platform.
+  Use the same preset and configuration as the build. Explicit CMake tree
+  flags require an existing configured tree.
   Directory arguments and build-tree flags are mutually exclusive. Use
   `--json` for automation. Exit 1 reports findings and 2 means the check
   could not complete. Reconfigure after moving files if metadata is stale.
@@ -236,6 +240,9 @@ and that any C++ code intended for cross-language LTO uses compatible flags.
 
 Run development commands from the root of the clangup repository. The
 implementation lives in `internal/cmk` and the entry point in `cmd/cmk`.
+Module parsing and graph checks live in `internal/cmk/cxxmodules`. CMake
+source selection lives in `modules_cmake.go` and Buck2 manifest handling in
+`bucktools/manifest.go`. Both adapters use `checks` for clang-tidy diagnostics.
 Format edited Go files with `gofmt` and verify Go changes with
 `go test ./...`. To exercise changed behavior against another project, build
 a temporary binary from `./cmd/cmk`; the installed binary may be older.

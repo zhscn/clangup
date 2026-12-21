@@ -5,9 +5,10 @@ import (
 	"fmt"
 	"maps"
 	"os"
-	"regexp"
 	"slices"
 	"strings"
+
+	"github.com/zhscn/clangup/internal/cmk/checks"
 )
 
 type checkReport struct {
@@ -65,30 +66,28 @@ type summary struct {
 	Diagnostics []diagnostic `json:"diagnostics"`
 }
 
-// The same header can trigger a warning in several translation units. Keep
-// each primary diagnostic together with its notes, excerpts and suggestions.
-var primary = regexp.MustCompile(`(?m)^.+:[0-9]+:[0-9]+: (warning|error|fatal error): `)
+// Keep the original text for formats that clang-tidy doesn't recognize.
+type message struct{ key, text string }
 
-func messages(f finding, diff bool) []string {
-	if f.Kind == "fmt" {
-		if diff {
-			return []string{f.Diff}
+func messages(root string, f finding, diff bool) []message {
+	if f.Kind == "lint" {
+		var parts []message
+		for _, d := range checks.ParseTidy(root, f.Message) {
+			parts = append(parts, message{d.Key(), d.Text()})
 		}
-		return []string{f.Message}
-	}
-	starts := primary.FindAllStringIndex(f.Message, -1)
-	var parts []string
-	offset := 0
-	for i, start := range starts {
-		if i != 0 {
-			parts = append(parts, f.Message[offset:start[0]])
-			offset = start[0]
+		if len(parts) > 0 {
+			return parts
 		}
 	}
-	return append(parts, f.Message[offset:])
+	text := f.Message
+	if f.Kind == "fmt" && diff {
+		text = f.Diff
+	}
+	text = strings.TrimRight(text, "\n") + "\n"
+	return []message{{text, text}}
 }
 
-func summarize(reports []checkReport, diff bool) summary {
+func summarize(root string, reports []checkReport, diff bool) summary {
 	byTarget := map[string][]finding{}
 	for _, report := range reports {
 		byTarget[report.Target] = append(byTarget[report.Target], report.Findings...)
@@ -97,14 +96,13 @@ func summarize(reports []checkReport, diff bool) summary {
 	seen := map[[2]string]int{}
 	for _, target := range result.Targets {
 		for _, f := range byTarget[target] {
-			for _, message := range messages(f, diff) {
-				message = strings.TrimRight(message, "\n") + "\n"
-				key := [2]string{f.Kind, message}
+			for _, message := range messages(root, f, diff) {
+				key := [2]string{f.Kind, message.key}
 				index, found := seen[key]
 				if !found {
 					index = len(result.Diagnostics)
 					seen[key] = index
-					result.Diagnostics = append(result.Diagnostics, diagnostic{Kind: f.Kind, Message: message})
+					result.Diagnostics = append(result.Diagnostics, diagnostic{Kind: f.Kind, Message: message.text})
 				}
 				d := &result.Diagnostics[index]
 				if len(d.Targets) == 0 || d.Targets[len(d.Targets)-1] != target {

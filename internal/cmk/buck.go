@@ -10,8 +10,6 @@ import (
 	"strings"
 
 	"github.com/zhscn/clangup/internal/cmk/buckproject"
-	"github.com/zhscn/clangup/internal/cmk/bucktools"
-	"github.com/zhscn/cxxmodules/buck"
 )
 
 const rulesRepo = "https://github.com/zhscn/rules_cppm.git"
@@ -81,62 +79,4 @@ func newBuckProject(dir, version string, gcc bool, stderr io.Writer) error {
 	}
 	fmt.Fprintf(stderr, "cmk: created %s\n  cd %q && ./buck2 run toolchains//:doctor\n  ./buck2 test //math:math\n  ./buck2 run //app:app -m release\n", dir, dir)
 	return nil
-}
-
-// Explicit paths and build-tree options keep their existing meaning in mixed workspaces.
-func moduleBuckRoot(args []string, opts moduleCheckOptions) (string, error) {
-	labels := 0
-	for _, arg := range args {
-		if buckLabel(arg) {
-			if strings.ContainsAny(arg, "[]\r\n") || strings.HasPrefix(arg, "-") {
-				return "", fmt.Errorf("expected a Buck2 target label, got %q", arg)
-			}
-			labels++
-		}
-	}
-	explicit := labels > 0 || len(opts.Modifiers) > 0
-	if labels != len(args) || opts.BuildDir != "" || opts.Config != "" || opts.Preset != "" {
-		if explicit {
-			return "", fmt.Errorf("cannot combine Buck2 targets or modifiers with source directories or CMake tree flags")
-		}
-		return "", nil
-	}
-	return findBuckRoot(explicit)
-}
-
-func findBuckRoot(explicit bool) (string, error) {
-	dir, err := os.Getwd()
-	if err != nil {
-		return "", err
-	}
-	for {
-		if !explicit && (fileExists(filepath.Join(dir, configFileName)) || fileExists(filepath.Join(dir, "CMakeCache.txt"))) {
-			return "", nil
-		}
-		if fileExists(filepath.Join(dir, ".buckconfig")) {
-			return dir, nil
-		}
-		parent := filepath.Dir(dir)
-		if dir == parent {
-			break
-		}
-		dir = parent
-	}
-	if explicit {
-		return "", fmt.Errorf("no Buck2 workspace (.buckconfig) found")
-	}
-	return "", nil
-}
-
-func checkBuckTargets(root string, targets []string, opts moduleCheckOptions, stderr io.Writer) (*moduleCheckReport, error) {
-	tools := bucktools.Options{Root: root, Executable: buckExecutable(root), Modifiers: opts.Modifiers, Err: stderr}
-	paths, err := tools.ModuleSources(targets)
-	if err != nil {
-		return nil, err
-	}
-	cwd, err := os.Getwd()
-	if err != nil {
-		return nil, err
-	}
-	return buck.Check(paths, cwd, buck.Options{Advisory: opts.Advisory, StrictNames: opts.StrictNames, ModuleName: opts.ModuleName})
 }

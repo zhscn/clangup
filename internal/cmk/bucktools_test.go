@@ -60,3 +60,32 @@ echo '{"root//app:app (debug)":"report.json"}'
 	}
 	run(2, "check", "//...")
 }
+
+func TestDeveloperToolScope(t *testing.T) {
+	root := t.TempDir()
+	t.Chdir(root)
+	if err := os.Mkdir("app", 0755); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{".buckconfig", "app/main.cc"} {
+		if err := os.WriteFile(name, nil, 0644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if buckLabel("app//main.cc") || !buckLabel("other//app:main") {
+		t.Fatal("ambiguous file and label selection")
+	}
+	for _, tc := range []struct {
+		args []string
+		want string
+	}{
+		{[]string{"lint", "app/main.cc"}, "Buck2 lint requires a target label"},
+		{[]string{"prepare", "--buck2", "-b", "build", "app/main.cc"}, "CMake tree flags"},
+		{[]string{"fmt", "--fix", "app/main.cc"}, "--fix requires a Buck2 label"},
+	} {
+		var out bytes.Buffer
+		if got := Run(tc.args, &out, &out, "test"); got != 2 || !strings.Contains(out.String(), tc.want) {
+			t.Fatalf("%v: %d %s", tc.args, got, &out)
+		}
+	}
+}

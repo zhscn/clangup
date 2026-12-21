@@ -12,14 +12,13 @@ import (
 	"strings"
 )
 
-type Options struct {
-	Root, Executable      string
-	Modifiers             []string
-	Deps, Fix, Diff, JSON bool
-	Out, Err              io.Writer
+type Workspace struct {
+	Root, Executable string
+	Modifiers        []string
+	Out, Err         io.Writer
 }
 
-func (o Options) run(args ...string) ([]byte, error) {
+func (o Workspace) run(args ...string) ([]byte, error) {
 	cmd := exec.Command(o.Executable, args...)
 	cmd.Dir = o.Root
 	cmd.Stderr = o.Err
@@ -30,7 +29,7 @@ func (o Options) run(args ...string) ([]byte, error) {
 	return data, nil
 }
 
-func (o Options) config() (string, error) {
+func (o Workspace) config() (string, error) {
 	// Ask Buck2 to resolve includes and aliases before adding our private cell.
 	raw, err := o.run("audit", "config", "--json", "cells", "repositories", "cell_aliases")
 	if err != nil {
@@ -55,7 +54,7 @@ func (o Options) config() (string, error) {
 	return cellConfig(section)
 }
 
-func (o Options) bxl(config, entry string, args []string, dest any) error {
+func (o Workspace) bxl(config, entry string, args []string, dest any) error {
 	cmd := []string{"bxl", "--config-file", config, "cmk_bxl//:" + entry}
 	for _, m := range o.Modifiers {
 		cmd = append(cmd, "-m", m)
@@ -71,16 +70,22 @@ func (o Options) bxl(config, entry string, args []string, dest any) error {
 	return nil
 }
 
-func (o Options) artifact(path string) (string, error) {
+func (o Workspace) artifact(path string) (string, error) {
 	if !filepath.IsLocal(path) {
 		return "", fmt.Errorf("expected a workspace-relative artifact, got %q", path)
 	}
 	return filepath.Join(o.Root, path), nil
 }
 
-func (o Options) reports(config, kind string, targets []string) ([]checkReport, error) {
+// CheckOptions controls the requested checks and their output. Source queries
+// share the workspace configuration but never apply fixes.
+type CheckOptions struct {
+	Deps, Fix, Diff, JSON bool
+}
+
+func (o Workspace) reports(config, kind string, targets []string, deps bool) ([]checkReport, error) {
 	var args []string
-	if o.Deps {
+	if deps {
 		args = append(args, "--deps", "true")
 	}
 	for _, target := range targets {
@@ -118,16 +123,16 @@ func (o Options) reports(config, kind string, targets []string) ([]checkReport, 
 	return reports, nil
 }
 
-func (o Options) Check(kind string, targets []string) (bool, error) {
+func (o Workspace) Check(kind string, targets []string, opts CheckOptions) (bool, error) {
 	config, err := o.config()
 	if err != nil {
 		return false, err
 	}
-	reports, err := o.reports(config, kind, targets)
+	reports, err := o.reports(config, kind, targets, opts.Deps)
 	if err != nil {
 		return false, err
 	}
-	if o.Fix {
+	if opts.Fix {
 		changed, err := applyFixes(o.Root, kind, reports)
 		if err != nil {
 			return false, err
@@ -136,14 +141,14 @@ func (o Options) Check(kind string, targets []string) (bool, error) {
 			for _, path := range changed {
 				fmt.Fprintln(o.Err, "Updated", path)
 			}
-			reports, err = o.reports(config, kind, targets)
+			reports, err = o.reports(config, kind, targets, opts.Deps)
 			if err != nil {
 				return false, err
 			}
 		}
 	}
-	result := summarize(reports, o.Diff)
-	if o.JSON {
+	result := summarize(o.Root, reports, opts.Diff)
+	if opts.JSON {
 		err = json.NewEncoder(o.Out).Encode(result)
 	} else {
 		for _, d := range result.Diagnostics {
@@ -155,7 +160,7 @@ func (o Options) Check(kind string, targets []string) (bool, error) {
 	return len(result.Diagnostics) != 0, err
 }
 
-func (o Options) Query(kind string, args []string) error {
+func (o Workspace) Query(kind string, args []string) error {
 	config, err := o.config()
 	if err != nil {
 		return err
@@ -178,38 +183,4 @@ func (o Options) Query(kind string, args []string) error {
 	}
 	_, err = o.Out.Write(data)
 	return err
-}
-
-// ModuleSources requests only the selected source artifacts, including generated units.
-func (o Options) ModuleSources(targets []string) ([]string, error) {
-	config, err := o.config()
-	if err != nil {
-		return nil, err
-	}
-	if len(targets) == 0 {
-		// In the external BXL cell //... would select the tools themselves.
-		out, err := o.run("uquery", `kind("^module_(library|binary)$", //...)`)
-		if err != nil {
-			return nil, err
-		}
-		targets = strings.Fields(string(out))
-		if len(targets) == 0 {
-			return nil, fmt.Errorf("no rules_cppm module targets found in //...")
-		}
-	}
-	var args, paths []string
-	for _, target := range targets {
-		args = append(args, "--target", target)
-	}
-	if err := o.bxl(config, "ide.bxl:sources", args, &paths); err != nil {
-		return nil, err
-	}
-
-	for i, path := range paths {
-		paths[i], err = o.artifact(path)
-		if err != nil {
-			return nil, err
-		}
-	}
-	return paths, nil
 }

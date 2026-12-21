@@ -4,9 +4,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"slices"
-
-	"github.com/zhscn/clangup/internal/cmk/bucktools"
 
 	"github.com/spf13/cobra"
 	"github.com/spf13/pflag"
@@ -423,22 +420,26 @@ func newInstallCommand() *cobra.Command {
 
 func newPrepareCommand() *cobra.Command {
 	var options variantOptions
-	var buck bucktools.Options
-	var useBuck bool
+	var buck buckSelection
+
 	command := &cobra.Command{
 		Use:   "prepare [source...] | prepare [//pkg:target] <source>",
 		Short: "Prepare tooling inputs with Ninja or a Buck2 target",
 		Args:  cobra.ArbitraryArgs,
 		RunE: func(command *cobra.Command, args []string) error {
-			if useBuck || len(buck.Modifiers) > 0 || slices.ContainsFunc(args, buckLabel) {
-				return buckPrepare(command, args, buck)
+			workspace, err := buck.workspace(command, args, "prepare")
+			if err != nil {
+				return exitErr(2, err)
+			}
+			if workspace != nil {
+				return buckPrepare(workspace, args)
 			}
 			return cmdPrepare(args, options)
 		},
 	}
 	addVariantFlags(command, &options)
 	addBuckModifiers(command, &buck)
-	command.Flags().BoolVar(&useBuck, "buck2", false, "Find the Buck2 owner of one source file")
+	command.Flags().BoolVar(&buck.Force, "buck2", false, "Find the Buck2 owner of one source file")
 	return command
 }
 
@@ -460,13 +461,17 @@ func newTUCommand() *cobra.Command {
 
 func newFmtCommand() *cobra.Command {
 	var options fmtOptions
-	var buck bucktools.Options
+	var buck buckSelection
 	options.Jobs = defaultJobs()
 	command := &cobra.Command{Use: "fmt [path... | label...]", Aliases: []string{"f"}, Short: "Format source files with clang-format", Args: cobra.ArbitraryArgs, RunE: func(command *cobra.Command, args []string) error {
-		if slices.ContainsFunc(args, buckLabel) || buck.Deps || len(buck.Modifiers) > 0 || buck.Fix {
+		workspace, err := buck.workspace(command, args, "fmt")
+		if err != nil {
+			return exitErr(2, err)
+		}
+		if workspace != nil {
 			buck.JSON = options.JSON
 			buck.Diff = options.Diff
-			return buckCheck(command, "fmt", args, buck)
+			return buckCheck(workspace, "fmt", args, buck.CheckOptions)
 		}
 		if len(args) > 0 && options.hasAny() {
 			return exitErr(2, fmt.Errorf("pass path(s), or one format scope"))
@@ -500,13 +505,17 @@ func newFmtCommand() *cobra.Command {
 
 func newLintCommand() *cobra.Command {
 	var options lintOptions
-	var buck bucktools.Options
+	var buck buckSelection
 	options.Jobs = defaultJobs()
 	command := &cobra.Command{Use: "lint [path... | label...]", Aliases: []string{"l"}, Short: "Lint source files with clang-tidy", Args: cobra.ArbitraryArgs, RunE: func(command *cobra.Command, args []string) error {
-		if slices.ContainsFunc(args, buckLabel) || buck.Deps || len(buck.Modifiers) > 0 {
+		workspace, err := buck.workspace(command, args, "lint")
+		if err != nil {
+			return exitErr(2, err)
+		}
+		if workspace != nil {
 			buck.JSON = options.JSON
 			buck.Fix = options.Fix
-			return buckCheck(command, "lint", args, buck)
+			return buckCheck(workspace, "lint", args, buck.CheckOptions)
 		}
 		if len(args) > 0 && (options.Interactive || options.hasAny()) {
 			return exitErr(2, fmt.Errorf("pass path(s), or one lint scope"))

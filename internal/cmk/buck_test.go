@@ -112,7 +112,7 @@ case "$1" in
  *) exit 1 ;;
 esac
 `)
-	write("manifest with spaces.json", fmt.Sprintf(`{"version":1,"target":"root//:demo","module":"demo","sources":{"demo.cppm":%q},"graph":{"root//:demo":{"module":"demo","sources":{"demo.cppm":%q}}}}`, filepath.Join(root, "demo.cppm"), filepath.Join(root, "demo.cppm")))
+	write("manifest with spaces.json", fmt.Sprintf(`{"version":1,"target":"root//:demo","graph":{"root//:demo":{"module":"demo","sources":{"demo.cppm":%q}}}}`, filepath.Join(root, "demo.cppm")))
 	write("demo.cppm", "export module demo;")
 	check := func(code int, args ...string) moduleCheckReport {
 		t.Helper()
@@ -138,7 +138,7 @@ esac
 	}
 	t.Chdir(root)
 	write("cmk.yaml", "")
-	if got, err := moduleBuckRoot(nil, moduleCheckOptions{}); err != nil || got != "" {
+	if got, err := findBuckRoot(false); err != nil || got != "" {
 		t.Fatalf("mixed workspace: %q %v", got, err)
 	}
 	write("demo.cppm", "export module demo;\nimport missing;")

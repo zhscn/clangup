@@ -97,16 +97,20 @@ builds only require the rule cell and registered toolchains. Check
 cmk fmt --diff //app:app //math:math
 cmk lint --deps -m release //app:app
 cmk check --json //...
-cmk prepare --buck2 app/main.cc
+cmk prepare app/main.cc
 cmk prepare //app:app main.cc -m release
 cmk impact //app:app
 ```
 
+In a [mixed workspace](../workflow.md#select-a-workspace-for-developer-tools), add `--buck2` to prepare a source by path.
 Pass labels for read-only checks. Add `--fix` to fmt or lint to edit selected
 files and recheck. `--deps` expands selection to configured target dependencies,
 which can include vendored code. Use `cmk check` for both checks in CI.
 Buck2 reuses cached actions across these commands. Lint requires Clang and
-a matching clang-tidy.
+a matching clang-tidy. When a local clang-format or clang-tidy changes
+in place, clean the cache
+with `./buck2 clean` before trusting cached reports. Versioned installation
+directories let Buck2 distinguish tools by their paths.
 
 The starter puts `.clang-format` and `.clang-tidy` at the workspace root.
 Clang searches upward from each source file. Use `.clang-format-ignore`
@@ -129,8 +133,8 @@ cmk modules check //app:app -m release --strict-names
 cmk modules check //app:app //math:math -m debug -m asan --advisory --json
 ```
 
-cmk queries the configured source graph through BXL and runs the
-[cxxmodules checker](https://github.com/zhscn/cxxmodules/tree/main/buck).
+cmk queries the configured source graph through BXL and runs its
+[built-in module checker](../cxx-modules.md#buck2-module-checks).
 Run `cmk modules check` in a Buck2 workspace to
 discover module libraries and binaries under `//...`. In workspaces
 that also have `cmk.yaml`, supply a label to select Buck2. A directory

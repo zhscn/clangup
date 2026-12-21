@@ -264,6 +264,13 @@ cmk modules check --advisory --json
 
 With a configured build tree, `cmk modules check` reads the CMake File API codemodel for actual file sets, visibility, explicit sources, exclusions, and the active platform. This also works for projects that list their own sources. Re-run `cmk config` if the metadata is stale. `cmk doctor` runs the same read-only check alongside its compiler, standard library, scanning, and `import std;` checks.
 
+A configuration can add sources or change which module providers a target sees.
+The check uses the same preset and configuration defaults as the build.
+For an unmanaged multi-config tree, cmk reads `CMAKE_DEFAULT_BUILD_TYPE`
+or uses the first entry in `CMAKE_CONFIGURATION_TYPES`. Use `-c` to check
+another configuration. An explicit `-b`, `-p` or `-c` requires a configured
+tree. Only an implicit selection can fall back to inspecting `src/`.
+
 Use `cmk modules check --advisory` to review dependencies against the configured graph. Findings with a `review-` prefix need human review. A dependency may supply headers or link libraries even when no source imports its modules. Missing graph information limits which visibility suggestions the checker can make.
 
 Before configuration, pass one library root per directory argument. This mode assumes the helper's library layout and checks all platforms, including overlapping scopes such as `unix/` and `linux/`. Use repeated `--interface-ext` or `--source-ext` flags to match custom extension lists and `--private-dir` or `--platform-dir` to match renamed directories. Directory mode cannot see CMake exclusions or executable visibility.
@@ -276,11 +283,12 @@ cmk modules check //math:math --strict-names
 cmk modules check -m debug -m asan --advisory --json
 ```
 
-From a trusted rules_cppm workspace, pass one or more full labels to
-check those targets and their module dependencies. With no labels, cmk
-uses `uquery` to find module libraries and binaries under `//...`.
-Use explicit labels to limit the work in large repositories or when
-some targets are incompatible with the selected platform.
+In a trusted rules_cppm workspace, pass full labels to check specific
+targets and their module dependencies. A pattern such as `//net/...` or
+`//net:` selects configured targets that provide `ModuleCompilationInfo`.
+An explicit target must provide module information. With no labels, cmk
+uses `//...`. Buck2 analyzes the selected targets before filtering by
+provider, so narrow the pattern in large workspaces.
 
 cmk runs the workspace's `./buck2` or falls back to `buck2` on `PATH`.
 The [embedded BXL](workflow.md#check-buck2-targets) applies modifiers in
@@ -308,7 +316,7 @@ CMake file discovery and tree flags separate from Buck2 requests.
 
 ### Optional path-to-module naming (`--strict-names`)
 
-`--strict-names` adds `module-name-mismatch`. It uses the target name (stripping a trailing `_lib` for libraries) or directory name as the root. Override it with `--module <name>`. Paths are relative to the file set base or directory root. The check strips a leading `platform/<os>/` prefix and keeps `detail` in the partition name.
+`--strict-names` adds `module-name-mismatch`. It uses the target name (stripping a trailing `_lib` for libraries) or directory name as the root. Override it with `--module <name>`. Each path is relative to the file set base directory containing that file, or to the directory root in layout mode. The check strips a leading `platform/<os>/` prefix and keeps `detail` in the partition name.
 
 | Relative path for root `net` | Accepted name |
 | --- | --- |

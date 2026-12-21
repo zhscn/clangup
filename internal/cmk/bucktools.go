@@ -4,70 +4,25 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"slices"
-	"strings"
 
 	"github.com/spf13/cobra"
-	"github.com/spf13/pflag"
 	"github.com/zhscn/clangup/internal/cmk/bucktools"
 )
 
-func buckLabel(arg string) bool {
-	cell, _, ok := strings.Cut(arg, "//")
-	return ok && !strings.Contains(cell, "/")
-}
-
-func addBuckModifiers(cmd *cobra.Command, opts *bucktools.Options) {
+func addBuckModifiers(cmd *cobra.Command, opts *buckSelection) {
 	cmd.Flags().StringArrayVarP(&opts.Modifiers, "modifier", "m", nil, "Buck2 configuration modifier (repeatable, in order)")
 }
 
-func addBuckChecks(cmd *cobra.Command, opts *bucktools.Options) {
+func addBuckChecks(cmd *cobra.Command, opts *buckSelection) {
 	addBuckModifiers(cmd, opts)
 	cmd.Flags().BoolVar(&opts.Deps, "deps", false, "Include configured Buck2 target dependencies")
 }
 
-func buckToolOptions(cmd *cobra.Command, labels []string, opts bucktools.Options, flags ...string) (bucktools.Options, error) {
-	var invalid string
-	cmd.Flags().Visit(func(f *pflag.Flag) {
-		if f.Name != "modifier" && !slices.Contains(flags, f.Name) {
-			invalid = f.Name
-		}
-	})
-	if invalid != "" {
-		return opts, fmt.Errorf("--%s is not available for Buck2 targets", invalid)
-	}
-	for _, label := range labels {
-		if !buckLabel(label) || strings.HasPrefix(label, "-") || strings.ContainsAny(label, "[]\r\n") {
-			return opts, fmt.Errorf("expected a Buck2 target label, got %q", label)
-		}
-	}
-	root, err := findBuckRoot(true)
-	if err != nil {
-		return opts, err
-	}
-	opts.Root, err = filepath.EvalSymlinks(root)
-	if err != nil {
-		return opts, err
-	}
-	opts.Executable = buckExecutable(opts.Root)
-	opts.Out = cmd.OutOrStdout()
-	opts.Err = cmd.ErrOrStderr()
-	return opts, nil
-}
-
-func buckCheck(cmd *cobra.Command, kind string, targets []string, opts bucktools.Options) error {
+func buckCheck(workspace *bucktools.Workspace, kind string, targets []string, opts bucktools.CheckOptions) error {
 	if len(targets) == 0 {
 		return exitErr(2, fmt.Errorf("provide a Buck2 label or //..."))
 	}
-	flags := []string{"deps", "json", "fix"}
-	if kind == "fmt" {
-		flags = append(flags, "diff", "check", "dry-run")
-	}
-	opts, err := buckToolOptions(cmd, targets, opts, flags...)
-	if err != nil {
-		return exitErr(2, err)
-	}
-	found, err := opts.Check(kind, targets)
+	found, err := workspace.Check(kind, targets, opts)
 	if err != nil {
 		return exitErr(2, err)
 	}
@@ -78,9 +33,13 @@ func buckCheck(cmd *cobra.Command, kind string, targets []string, opts bucktools
 }
 
 func newBuckCheckCommand() *cobra.Command {
-	var opts bucktools.Options
+	var opts buckSelection
 	cmd := &cobra.Command{Use: "check <label...>", Short: "Check formatting and lint for Buck2 targets", RunE: func(cmd *cobra.Command, args []string) error {
-		return buckCheck(cmd, "all", args, opts)
+		workspace, err := opts.workspace(cmd, args, "all")
+		if err != nil {
+			return exitErr(2, err)
+		}
+		return buckCheck(workspace, "all", args, opts.CheckOptions)
 	}}
 	addBuckChecks(cmd, &opts)
 	cmd.Flags().BoolVar(&opts.JSON, "json", false, "Emit machine-readable JSON output")
@@ -88,9 +47,9 @@ func newBuckCheckCommand() *cobra.Command {
 }
 
 func newImpactCommand() *cobra.Command {
-	var opts bucktools.Options
+	var opts buckSelection
 	cmd := &cobra.Command{Use: "impact <label>", Short: "Print the configured Buck2 module import graph as JSON", Args: cobra.ExactArgs(1), RunE: func(cmd *cobra.Command, args []string) error {
-		o, err := buckToolOptions(cmd, args, opts)
+		o, err := opts.workspace(cmd, args, "impact")
 		if err != nil {
 			return err
 		}
@@ -100,7 +59,7 @@ func newImpactCommand() *cobra.Command {
 	return cmd
 }
 
-func buckPrepare(cmd *cobra.Command, args []string, opts bucktools.Options) error {
+func buckPrepare(o *bucktools.Workspace, args []string) error {
 	var labels, query []string
 	if len(args) > 0 && buckLabel(args[0]) {
 		labels = args[:1]
@@ -109,10 +68,6 @@ func buckPrepare(cmd *cobra.Command, args []string, opts bucktools.Options) erro
 	}
 	if len(args) != 1 || buckLabel(args[0]) {
 		return fmt.Errorf("expected [//pkg:target] <source> for Buck2 prepare")
-	}
-	o, err := buckToolOptions(cmd, labels, opts, "buck2")
-	if err != nil {
-		return err
 	}
 	path := args[0]
 	if len(labels) == 0 {

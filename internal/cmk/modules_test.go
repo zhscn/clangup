@@ -121,6 +121,7 @@ func TestModulesCheckBuildTreeAndDoctor(t *testing.T) {
 		}
 	}
 
+	write(filepath.Join(buildDir, "CMakeCache.txt"), "CMAKE_GENERATOR:INTERNAL=Ninja\n")
 	write(filepath.Join(root, "src/mod.cppm"), "export module demo;\nimport :detail.priv;\n")
 	write(filepath.Join(root, "src/detail/priv.cppm"), "module demo:detail.priv;\n")
 	write(filepath.Join(root, "src/wrong.cppm"), "module demo;\n")
@@ -366,5 +367,40 @@ func TestConfiguredCMakeVisibility(t *testing.T) {
 	}
 	if len(cm.Findings) != 1 || cm.Findings[0].Code != "hidden-provider" || cm.Findings[0].Line != 1 || cm.Findings[0].File != "main.cc" {
 		t.Fatalf("%+v", cm)
+	}
+}
+
+func TestModuleTreeUsesSelectedConfigurationAndFileBase(t *testing.T) {
+	root := t.TempDir()
+	t.Chdir(root)
+	write := func(name, body string) {
+		t.Helper()
+		if err := os.MkdirAll(filepath.Dir(name), 0755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(name, []byte(body), 0644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write("src/net.cppm", "export module net;\nexport import :bad;\n")
+	write("api/foo.cppm", "export module net:bad;\n")
+	write("build/CMakeCache.txt", "CMAKE_GENERATOR:INTERNAL=Ninja Multi-Config\nCMAKE_CONFIGURATION_TYPES:STRING=Debug;Release\nCMAKE_DEFAULT_BUILD_TYPE:STRING=Release\n")
+	const reply = "build/.cmake/api/v1/reply/"
+	write(reply+"index-1.json", `{"reply":{"codemodel-v2":{"jsonFile":"model.json"}}}`)
+	write(reply+"net.json", `{"name":"net","type":"STATIC_LIBRARY","fileSets":[{"type":"CXX_MODULES","baseDirectories":["src","api"]}],"sources":[{"path":"src/net.cppm","fileSetIndex":0},{"path":"api/foo.cppm","fileSetIndex":0}]}`)
+	for _, build := range []string{filepath.Join(root, "build"), root} {
+		write(reply+"model.json", `{"paths":{"source":`+jsonString(root)+`,"build":`+jsonString(build)+`},"configurations":[{"name":"Debug","targets":[]},{"name":"Release","targets":[{"name":"net","jsonFile":"net.json"}]}]}`)
+		var out, stderr bytes.Buffer
+		if code := Run([]string{"modules", "check", "--strict-names", "--json"}, &out, &stderr, "test"); code != 1 || !strings.Contains(out.String(), "module-name-mismatch") || !strings.Contains(out.String(), "api/foo.cppm") {
+			t.Fatalf("%s: %d %s %s", build, code, &out, &stderr)
+		}
+		if r, err := checkBuildTreeModules("build", "Debug", moduleCheckOptions{}); err != nil || r.ModuleUnits != 0 {
+			t.Fatalf("Debug: %+v %v", r, err)
+		}
+	}
+	write("second/CMakeCache.txt", "CMAKE_GENERATOR:INTERNAL=Ninja\n")
+	var out, stderr bytes.Buffer
+	if code := Run([]string{"modules", "check", "-c", "Missing"}, &out, &stderr, "test"); code != 2 || strings.Contains(out.String(), "module check clean") {
+		t.Fatalf("explicit configuration fell back to src/: %d %s %s", code, &out, &stderr)
 	}
 }

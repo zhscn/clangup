@@ -89,6 +89,10 @@ exec python3 "$@"`)
 	write(common, strings.Replace(read(common), "system_python_bootstrap_toolchain(", "system_python_bootstrap_toolchain(interpreter = "+strconv.Quote(filepath.Join(root, "bootstrap"))+", ", 1))
 	original := read(".buckconfig")
 	run(0, "modules", "check")
+	run(0, "modules", "check", "//...")
+	if read(run(0, "prepare", "app/main.cc")) != read(run(0, "prepare", "--buck2", "app/main.cc")) {
+		t.Fatal("implicit workspace selection changed the compile command")
+	}
 	write("generated/BUCK", `load("@rules_cppm//:defs.bzl", "cxx_module")
 genrule(name="part", srcs=["part.in"], out="part.cppm", cmd='cp "$SRCS" "$OUT"')
 cxx_module(name="api", srcs=["api.cppm", ":part"], preprocessor_flags=["-DSELECTED"])`)
@@ -143,6 +147,9 @@ cxx_module(name="api", srcs=["api.cppm", ":part"], preprocessor_flags=["-DSELECT
 	// Neither the project root nor the intermediate directory owns a package.
 	write("group/lib/BUCK", `cxx_library(name="lib", srcs=["src/a.cc"])`)
 	write("group/lib/src/a.cc", "int   *ptr = 0;")
+	run(0, "modules", "check", "//...")
+	run(2, "modules", "check", "//app:app", "//group/lib:lib")
+	run(0, "modules", "check", "//generated:")
 	run(1, "fmt", "//group/lib:lib")
 	write("group/_clang-format", "DisableFormat: true")
 	run(0, "fmt", "//group/lib:lib")

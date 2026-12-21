@@ -1,0 +1,4 @@
+interface:
+  display_name: "C++ Module Native"
+  short_description: "设计、实现与审查 C++ 命名模块、分区及其构建依赖"
+  default_prompt: "用 $cpp-module-native 检查这个 C++ 库的模块边界、分区依赖和增量构建，按项目现有构建方式验证。"

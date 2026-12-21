@@ -66,6 +66,20 @@ for a matching compiler and runtime. The launcher downloads Buck2 on first use.
 See [Buck2 module checks](cxx-modules.md#buck2-module-checks) to inspect
 a specific configuration or discover targets across the workspace.
 
+### Select a workspace for developer tools
+
+A source file can have different owners and compile flags in different builds.
+Select a CMake tree with `-b`, `-p` or `-c`, or select Buck2 with a label or
+`-m`. To find the owner of a source file, `cmk prepare app/main.cc` walks
+upward to the nearest `.buckconfig`, `cmk.yaml` or `CMakeCache.txt`.
+CMake takes precedence in a tie. Use `cmk prepare --buck2 app/main.cc`
+in a mixed workspace, or `cmk prepare //app:app main.cc` when several
+targets compile the same file. The latter takes a package-relative path.
+
+`cmk modules check` uses the same discovery order. Pass a directory to
+check its layout independently of a build. For Buck2 lint, pass labels
+so the checks use the selected targets' compilation commands.
+
 ### Check Buck2 targets
 
 Use Buck2 labels to check the targets selected by your build configuration.
