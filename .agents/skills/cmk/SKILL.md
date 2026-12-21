@@ -73,6 +73,10 @@ in clang-format and clang-tidy respectively. Set `Checks`, `WarningsAsErrors`,
 `HeaderFilterRegex` and `ExtraArgs` in `.clang-tidy`. Use `lint.ignore` in
 `cmk.yaml` to narrow Git or directory selections for linting.
 
+In a Git workspace, `cmk fmt --all` and `cmk lint --all` select tracked
+files. Check a new module project before staging with `cmk fmt --check src app tests`
+and `cmk lint src app tests`. Outside Git, `--all` walks the workspace.
+
 ## Buck2 projects
 
 Use `cmk new demo --buck2` in a new directory outside other Buck2 workspaces.

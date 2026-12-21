@@ -325,6 +325,12 @@ Path-based formatting uses the nearest Buck2 workspace when it is nested inside 
 selections. `HeaderFilterRegex` in `.clang-tidy` controls diagnostics from
 included headers. Use `.clang-format-ignore` for formatting exclusions.
 
+In a Git workspace, `--all` selects tracked files, including files added
+to the index. A newly scaffolded project can therefore report no files
+before its first `git add`. Pass directories explicitly to include untracked
+sources. For a new module project, run `cmk fmt --check src app tests` and
+`cmk lint src app tests`. Outside Git, `--all` walks the workspace.
+
 With no arguments, both commands inspect C/C++ files (`.c`, `.cc`, `.cpp`, `.cxx`, `.h`, `.hpp`, `.cppm`, `.ixx`, …) changed relative to `HEAD`, using the project toolchain's `clang-format` and `clang-tidy`:
 
 ```sh

@@ -114,7 +114,8 @@ starts a new package. The starter keeps presets and constraints in
 [buck/config/](../../internal/cmk/buckproject/template/buck/config/) and maps them to flags in
 [buck/toolchains/](../../internal/cmk/buckproject/template/buck/toolchains/). Updating the [rule cell](workspace.md#update-the-local-rule-cell)
 leaves those project choices intact. The starter enables inline tests in
-Debug and disables them in Release, which enables ThinLTO.
+Debug and disables them in Release. Release uses ThinLTO with Clang and
+[`-flto` with GCC](extensions.md#gcc-backend).
 
 ```sh
 ./buck2 test //math:math -m debug -m asan

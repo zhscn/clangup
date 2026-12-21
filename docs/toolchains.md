@@ -71,7 +71,7 @@ The command prints the absolute path to the executable. Versions can coexist
 without changing the commands selected by your shell.
 
 ```sh
-clangup tool install cmk@0.9.0
+clangup tool install cmk@0.10.0
 clangup tool install cmake@4.5.1
 clangup tool install cmake@4.5.1-clangup.1
 clangup tool install ninja@1.13.2
@@ -81,7 +81,9 @@ clangup tool list
 clangup tool resolve ninja@1.13.2 --format json
 ```
 
-Each selector must name an exact published package. A package version can
+Each selector must name an exact published package. For cmk, use a numeric
+release version. Download [prerelease binaries](releases.md#try-a-prerelease)
+directly from GitHub Releases. A package version can
 differ from the output of `--version`.
 
 | Tool | Version in the selector | Distribution |
@@ -89,7 +91,7 @@ differ from the output of `--version`.
 | `cmake` | `4.5.1` | Kitware release, including CTest |
 | `cmake` | `4.5.1-clangup.1` | [Patched CMake](cxx-modules.md#pair-interfaces-with-implementation-partitions) and CTest from clangup R2 |
 | `ninja` | `1.13.2` | Ninja from clangup R2 |
-| `cmk` | `0.9.0` | The `cmk` executable from the corresponding clangup GitHub release |
+| `cmk` | `0.10.0` | The `cmk` executable from the corresponding clangup GitHub release |
 
 The installer checks the downloaded SHA256 and the required executables before
 publishing the installation under `$CLANGUP_HOME/tools/<name>/<version>/<platform>`.

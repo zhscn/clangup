@@ -5,6 +5,30 @@ Install the latest stable CLIs with the [installer](../README.md#installation). 
 version. Both commands share one release tag. A toolchain channel has its own
 release cycle, so use `cmk.lock` to reproduce the compiler and build tools.
 
+## Try a prerelease
+
+The installer follows the latest stable release. `clangup tool install cmk@VERSION`
+accepts numeric cmk versions. To try a release candidate alongside your stable
+installation, download both CLIs from the same GitHub tag and verify them
+before running them. On Linux x86-64 with GitHub CLI installed, replace
+the example tag with the candidate you want to test.
+
+```sh
+(
+  set -e
+  tag=v1.0.0-rc.2
+  dir=$(mktemp -d)
+  cd "$dir"
+  gh release download "$tag" --repo zhscn/clangup -p '*-linux-amd64' -p SHA256SUMS
+  for cli in clangup cmk; do
+    grep "  ${cli}-linux-amd64$" SHA256SUMS | sha256sum -c -
+    install -m 755 "$cli-linux-amd64" "$cli"
+    "./$cli" version
+  done
+  echo "Installed in $dir"
+)
+```
+
 ## Public interfaces for 1.x
 
 - Projects declare `version: 1` in `cmk.yaml`. Keep `cmk.lock` in version control.

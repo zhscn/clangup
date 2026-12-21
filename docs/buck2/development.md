@@ -6,6 +6,26 @@ of a separate rules_cppm checkout. Use an absolute path to that checkout
 in `CMK_RULES_CPPM`. The [architecture guide](https://github.com/zhscn/rules_cppm/blob/main/docs/architecture.md) describes
 the boundary between project policy and the module graph.
 
+## Decide where a change belongs
+
+Would the project still need this feature if it used only headers and
+ordinary C++ sources? If so, look first at Prelude and the consuming
+project. A module library still needs an archive and a test runner.
+Prelude can archive the objects and run `cxx_test`. The project decides
+which configurations compile inline tests and which macros enable them.
+
+Keep reusable project defaults in the cmk template. A generated workspace
+owns those files and can update its rule cell independently. Keep compiler
+distribution in clangup and developer commands in cmk. For example,
+`cmk prepare` queries the configured graph for editor inputs. The rule
+cell supplies the compilation commands and the artifacts needed to load
+imported BMIs.
+
+Change rules_cppm when the compiler's import graph determines which actions
+to run, which module names a target may import or which BMIs it must read.
+Test that change both in the standalone rule consumer and in the template
+suite below.
+
 ## Find the implementation
 
 | Area | Entry points |

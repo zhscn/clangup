@@ -35,7 +35,10 @@ object variants for ordinary libraries. For explicit PIE on a
 | Preset | Mode | libc++ checks | LTO | Inline tests |
 | --- | --- | --- | --- | --- |
 | `debug` (default) | `dbg` | Debug | Off | Enabled |
-| `release` | `opt` | Fast | Thin | Disabled |
+| `release` | `opt` | Fast | ThinLTO (Clang), `-flto` (GCC) | Disabled |
+
+The [GCC template](extensions.md#gcc-backend) maps both `thin_lto` and
+`full_lto` to `-flto`. Use `-m release -m no_lto` to disable LTO on either compiler.
 
 ```sh
 ./buck2 run //app:app -m release -m asan
