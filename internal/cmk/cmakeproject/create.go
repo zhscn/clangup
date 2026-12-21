@@ -145,7 +145,8 @@ const modulesGreetTestCcTemplate = `#include <string>
 import {mod};
 
 int main() {
-  return {mod}::greeting("modules") == "Hello, modules!" ? 0 : 1;
+  const auto message = {mod}::greeting("modules");
+  return message == "Hello, modules!" ? 0 : 1;
 }
 `
 

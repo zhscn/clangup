@@ -64,6 +64,23 @@ func compareDotVersions(a, b string) int {
 	return 0
 }
 
+func TestIntegrationNewModulesFormat(t *testing.T) {
+	// Short module names let clang-format collapse a single-statement main.
+	for _, name := range []string{"hello", "hello-modules"} {
+		t.Run(name, func(t *testing.T) {
+			t.Chdir(t.TempDir())
+			var out bytes.Buffer
+			if code := Run([]string{"new", name, "--modules", "-y", "--toolchain", "system"}, &out, &out, "test"); code != 0 {
+				t.Fatal(out.String())
+			}
+			t.Chdir(name)
+			if code := Run([]string{"fmt", "--check", "src", "app", "tests"}, &out, &out, "test"); code != 0 {
+				t.Fatal(out.String())
+			}
+		})
+	}
+}
+
 func TestIntegrationNewModulesScaffoldLifecycle(t *testing.T) {
 	requireModuleTools(t)
 	t.Setenv("CC", "clang")
