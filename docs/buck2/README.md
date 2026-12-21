@@ -1,6 +1,6 @@
 # C++ modules with Buck2
 
-Use `cpp_module` for a named C++ module and `cpp_module_binary` for
+Use `cxx_module` for a named C++ module and `cxx_module_binary` for
 an executable that imports modules. These rules extend the bundled
 Buck2 Prelude on x86-64 Linux. The compiler discovers imports, and Buck2
 schedules compilation of binary module interfaces (BMIs) and objects.
@@ -17,7 +17,7 @@ For individual tasks, jump to the [guides](#guides).
 Run cmk outside any existing Buck2 workspace and choose a new directory.
 The cmk binary contains the launcher, configuration, toolchains and example
 sources. Git fetches the latest stable rules_cppm release. To pin the rules,
-use `--buck2=v0.4.0`. For GCC 16 add `--gcc`.
+use `--buck2=v0.5.0`. For GCC 16 add `--gcc`.
 
 ```sh
 cmk new demo --buck2
@@ -64,14 +64,14 @@ check fails, see [workspace setup](workspace.md#check-a-configured-toolchain).
 ## How the targets fit together
 
 In `math/BUCK`, the [project testing macro](../../internal/cmk/buckproject/template/buck/testing/defs.bzl) combines
-`cpp_module` with a Prelude `cxx_test`. The project selects files with `glob()`.
+`cxx_module` with a Prelude `cxx_test`. The project selects files with `glob()`.
 The module rule uses the target name as the module name. For a library with no inline
-tests, load `cpp_module` directly from `@rules_cppm//:defs.bzl`.
+tests, load `cxx_module` directly from `@rules_cppm//:defs.bzl`.
 
 ```python
-load("//buck/testing:defs.bzl", "tested_cpp_module")
+load("//buck/testing:defs.bzl", "tested_cxx_module")
 
-tested_cpp_module(
+tested_cxx_module(
     name = "math",
     srcs = glob(["**/*.cppm", "**/*.cc"]),
     headers = glob(["**/*.h", "**/*.hpp"]),
@@ -83,9 +83,9 @@ In `app/BUCK` the dependency lets `main.cc` write `import math;` and
 brings the compiled implementation into the link.
 
 ```python
-load("@rules_cppm//:defs.bzl", "cpp_module_binary")
+load("@rules_cppm//:defs.bzl", "cxx_module_binary")
 
-cpp_module_binary(
+cxx_module_binary(
     name = "app",
     srcs = glob(["**/*.cc"]),
     headers = glob(["**/*.h", "**/*.hpp"]),
@@ -137,7 +137,7 @@ For libraries that need a local build definition, keep a BUCK file and any
 patches in `vendor/<library>/`. Use Prelude's [`http_archive`](dependencies.md#build-fmt-from-source)
 or [`git_fetch`](dependencies.md#adapt-a-library-in-a-local-cell) to
 pin the source and [`genrule`](dependencies.md#apply-a-patch) to apply
-patches. Feed the selected files to Prelude’s `cxx_library` for ordinary sources or `cpp_module` for a named module.
+patches. Feed the selected files to Prelude’s `cxx_library` for ordinary sources or `cxx_module` for a named module.
 
 ## Try the repository example
 

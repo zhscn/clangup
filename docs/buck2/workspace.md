@@ -168,7 +168,7 @@ To use the [inline testing convention](modules.md#inline-tests), copy
 [buck/testing/](../../internal/cmk/buckproject/template/buck/testing/) into the project and set `_ENABLED` in
 `defs.bzl` to a project constraint value. Buck2 uses that condition for
 both test discovery and the compile flags that register cases. Projects
-with their own test framework can pass `tests` directly to `cpp_module`.
+with their own test framework can pass `tests` directly to `cxx_module`.
 
 ### Use the starter's build policy
 

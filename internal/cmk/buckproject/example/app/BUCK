@@ -1,6 +1,6 @@
-load("@rules_cppm//:defs.bzl", "cpp_module_binary")
+load("@rules_cppm//:defs.bzl", "cxx_module_binary")
 
-cpp_module_binary(
+cxx_module_binary(
     name = "app",
     srcs = glob(["**/*.cppm", "**/*.cc"]),
     headers = glob(["**/*.h", "**/*.hpp"]),

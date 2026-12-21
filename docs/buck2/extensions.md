@@ -21,7 +21,7 @@ final link driver. For example, the Rust link in the fixture receives
 
 ## Starlark module producers and consumers
 
-Use a macro over `cpp_module` to adapt an upstream source layout. Select
+Use a macro over `cxx_module` to adapt an upstream source layout. Select
 sources with Buck2 output groups and pass dependencies through as labels.
 A provider carrying only an archive cannot describe legal import names
 or the private BMIs Clang needs to read a public interface.
@@ -58,7 +58,7 @@ load("@root//buck/gcc_modules:defs.bzl", "gcc_toolchains")
 gcc_toolchains(prefix = "/usr", standard = "23")
 ```
 
-Use the same `cpp_module`, `cpp_module_binary` and Prelude `cxx_library`
+Use the same `cxx_module`, `cxx_module_binary` and Prelude `cxx_library`
 targets as in a Clang project. For example, a module can include a
 generated header from a native dependency in its global module fragment.
 Declare the header in the library's `exported_headers` and list the library

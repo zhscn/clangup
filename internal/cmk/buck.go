@@ -17,13 +17,14 @@ import (
 const rulesRepo = "https://github.com/zhscn/rules_cppm.git"
 
 var rulesTag = regexp.MustCompile(`^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$`)
+var preCxxModuleTag = regexp.MustCompile(`^v0\.[0-4]\.`)
 
 func resolveRulesTag(version string) (string, string, error) {
 	pattern := "refs/tags/v*"
 	if version != "latest" {
 		version = "v" + strings.TrimPrefix(version, "v")
 		if !rulesTag.MatchString(version) {
-			return "", "", fmt.Errorf("expected a rules_cppm version like v0.4.0")
+			return "", "", fmt.Errorf("expected a rules_cppm version like v0.5.0")
 		}
 		pattern = "refs/tags/" + version
 	}
@@ -48,6 +49,9 @@ func resolveRulesTag(version string) (string, string, error) {
 			return "", "", fmt.Errorf("rules_cppm tag %s not found", version)
 		}
 		return "", "", fmt.Errorf("no stable rules_cppm tags found")
+	}
+	if preCxxModuleTag.MatchString(tag) {
+		return "", "", fmt.Errorf("rules_cppm %s lacks cxx_module: the Buck2 template requires v0.5.0 or newer", tag)
 	}
 	return tag, commit, nil
 }

@@ -27,7 +27,7 @@ inline tests. For example, `-m opt` alone keeps the default inline tests.
 
 Named module libraries use PIC in every mode. Prelude selects the
 object variants for ordinary libraries. For explicit PIE on a
-`cpp_module_binary`, use `compiler_flags = ["-fPIE"]` and
+`cxx_module_binary`, use `compiler_flags = ["-fPIE"]` and
 `linker_flags = ["-pie"]`. See [link strategies](linking.md#link-strategies-and-modules).
 
 ### Combine presets and modifiers

@@ -33,10 +33,10 @@ class Modules:
         self.write(
             "app/BUCK",
             """
-            load("@rules_cppm//:defs.bzl", "cpp_module_binary")
+            load("@rules_cppm//:defs.bzl", "cxx_module_binary")
             genrule(name="source", srcs=["main.cc"], out="generated.cc", cmd='cp "$SRCS" "$OUT"')
             cxx_library(name="legacy", srcs=["legacy.cc"])
-            cpp_module_binary(name="app", srcs=[":source"], deps=["//math:math", ":legacy"])
+            cxx_module_binary(name="app", srcs=[":source"], deps=["//math:math", ":legacy"])
         """,
         )
         self.write("app/legacy.cc", "int legacy() { return 42; }")
@@ -64,13 +64,13 @@ class Modules:
         self.write(
             "client/BUCK",
             """
-            load("@rules_cppm//:defs.bzl", "cpp_module_binary","cpp_module")
+            load("@rules_cppm//:defs.bzl", "cxx_module_binary","cxx_module")
             genrule(name="generate",srcs=["part.in"],
                 outs={"part":["api/part.cppm"],"main":["run/main.cc"]},
                 cmd='mkdir -p "$OUT/api" "$OUT/run" && grep -q "export module" "$SRCS" && cp "$SRCS" "$OUT/api/part.cppm" && echo "import core;" > "$OUT/run/main.cc" && echo "int main(){return value;}" >> "$OUT/run/main.cc"')
-            cpp_module(name="extra",srcs=["extra.cc"])
-            cpp_module(name="core",srcs=["core.cc",":generate[part]"],deps=[":extra"])
-            cpp_module_binary(name="app",srcs=[":generate[main]"],deps=[":core"])
+            cxx_module(name="extra",srcs=["extra.cc"])
+            cxx_module(name="core",srcs=["core.cc",":generate[part]"],deps=[":extra"])
+            cxx_module_binary(name="app",srcs=[":generate[main]"],deps=[":core"])
         """,
         )
         self.write("client/core.cc", "export module core;\nexport import :part;")
@@ -145,9 +145,9 @@ class Modules:
         self.write(
             "importer/BUCK",
             """
-            load("@rules_cppm//:defs.bzl", "cpp_module", "cpp_module_binary")
-            cpp_module(name="demo", srcs=["api.cppm", "detail.cc"])
-            cpp_module_binary(name="app", srcs=["main.cc"], deps=[":demo"])
+            load("@rules_cppm//:defs.bzl", "cxx_module", "cxx_module_binary")
+            cxx_module(name="demo", srcs=["api.cppm", "detail.cc"])
+            cxx_module_binary(name="app", srcs=["main.cc"], deps=[":demo"])
             """,
         )
         self.write(
@@ -172,8 +172,8 @@ class Modules:
         self.write(
             "core/BUCK",
             """
-            load("//buck/testing:defs.bzl", "tested_cpp_module")
-            tested_cpp_module(name = "core", srcs = glob(["*.cc", "*.cppm"]), headers = ["local.h"], deps = ["rules_cppm//:std.compat"])
+            load("//buck/testing:defs.bzl", "tested_cxx_module")
+            tested_cxx_module(name = "core", srcs = glob(["*.cc", "*.cppm"]), headers = ["local.h"], deps = ["rules_cppm//:std.compat"])
         """,
         )
         self.write("core/api.cc", "export module core;\nexport int value();")
@@ -236,8 +236,8 @@ class Modules:
         self.write(
             "math/BUCK",
             """
-            load("@rules_cppm//:defs.bzl", "cpp_module")
-            cpp_module(name="math", srcs=["math.cppm"], tests=[":check"])
+            load("@rules_cppm//:defs.bzl", "cxx_module")
+            cxx_module(name="math", srcs=["math.cppm"], tests=[":check"])
             cxx_test(name="check", srcs=["check.cc"], deps=[":math"])
             """,
         )
@@ -315,10 +315,10 @@ class Modules:
         self.write(
             "solo/BUCK",
             """
-            load("@rules_cppm//:defs.bzl", "cpp_module_binary")
+            load("@rules_cppm//:defs.bzl", "cxx_module_binary")
             genrule(name="config", out="include", cmd='mkdir -p "$OUT" && echo "#define VALUE 42" > "$OUT/opt.h"')
             prebuilt_cxx_library(name="headers", header_only=True, header_dirs=[":config"])
-            cpp_module_binary(name="solo", srcs=["main.cc"], deps=select({
+            cxx_module_binary(name="solo", srcs=["main.cc"], deps=select({
                 "root//buck/config:compilation_mode[opt]": [":headers"],
                 "DEFAULT": [],
             }))

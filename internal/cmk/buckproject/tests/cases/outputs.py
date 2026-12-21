@@ -8,11 +8,11 @@ class Outputs:
         self.write(
             "client/BUCK",
             """
-            load("@rules_cppm//:defs.bzl", "cpp_module_binary", "cpp_module")
-            cpp_module(name="core",srcs=["core.cppm"])
+            load("@rules_cppm//:defs.bzl", "cxx_module_binary", "cxx_module")
+            cxx_module(name="core",srcs=["core.cppm"])
             genrule(name="generated",out="generated.cc",cmd='echo "import core;" > "$OUT" && echo "int main(){return value;}" >> "$OUT"')
-            cpp_module_binary(name="app",srcs=[":generated","unused.cc"], deps=[":core"])
-            cpp_module_binary(name="other",srcs=[":generated"],deps=[":core"],preprocessor_flags=["-DOTHER"])
+            cxx_module_binary(name="app",srcs=[":generated","unused.cc"], deps=[":core"])
+            cxx_module_binary(name="other",srcs=[":generated"],deps=[":core"],preprocessor_flags=["-DOTHER"])
         """,
         )
         self.write(
@@ -38,7 +38,7 @@ class Outputs:
     def test_unit_outputs(self):
         self.write(
             "client/BUCK",
-            'load("@rules_cppm//:defs.bzl", "cpp_module")\ncpp_module(name="app",module="core",srcs=glob(["**/*.cppm","*.cc"]))',
+            'load("@rules_cppm//:defs.bzl", "cxx_module")\ncxx_module(name="app",module="core",srcs=glob(["**/*.cppm","*.cc"]))',
         )
         self.write("client/src/core.cppm", "export module core;\nexport import :part;")
         self.write(

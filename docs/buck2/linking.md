@@ -36,16 +36,16 @@ An explicit `False` overrides an enabled default. For example, to allow
 the following library and program to upload their local results, set
 
 ```python
-load("@rules_cppm//:defs.bzl", "cpp_module", "cpp_module_binary")
+load("@rules_cppm//:defs.bzl", "cxx_module", "cxx_module_binary")
 
-cpp_module(
+cxx_module(
     name = "math",
     srcs = ["math.cppm"],
     allow_cache_upload = True,
     archive_allow_cache_upload = True,
 )
 
-cpp_module_binary(
+cxx_module_binary(
     name = "app",
     srcs = ["main.cc"],
     deps = [":math"],
@@ -66,9 +66,9 @@ to require a particular form, or leave it at the Prelude default to let
 the consumer choose. For example, in `app/BUCK` of the starter use
 
 ```python
-load("@rules_cppm//:defs.bzl", "cpp_module_binary")
+load("@rules_cppm//:defs.bzl", "cxx_module_binary")
 
-cpp_module_binary(
+cxx_module_binary(
     name = "app",
     srcs = ["main.cc"],
     deps = ["//math:math"],
@@ -88,7 +88,7 @@ the appropriate toolchain utility. Both rules pass
 toolchain and link mode determine which debug outputs are available.
 
 PIC can affect preprocessing, so a second scan with different PIC
-flags can discover a different interface. Each `cpp_module` compiles
+flags can discover a different interface. Each `cxx_module` compiles
 its units with `-fPIC` once per configuration. Static and shared links
 reuse those objects and the same BMI. Prelude decides which variants
 of ordinary C and C++ dependencies each link needs. Switching the link
@@ -128,11 +128,11 @@ with `exported_deps` on the target that re-exports the module. Use the
 same declaration for static and shared links.
 
 ```python
-load("@rules_cppm//:defs.bzl", "cpp_module", "cpp_module_binary")
+load("@rules_cppm//:defs.bzl", "cxx_module", "cxx_module_binary")
 
-cpp_module(name = "types", srcs = ["types.cppm", "lookup.cc"])
-cpp_module(name = "net", srcs = ["net.cppm"], exported_deps = [":types"])
-cpp_module_binary(
+cxx_module(name = "types", srcs = ["types.cppm", "lookup.cc"])
+cxx_module(name = "net", srcs = ["net.cppm"], exported_deps = [":types"])
+cxx_module_binary(
     name = "app",
     srcs = ["main.cc"],
     deps = [":net"],
@@ -151,7 +151,7 @@ any library symbol.
 Build `//math:math[shared]` to inspect the library. Use `./buck2 run //app:app`
 to launch with the runtime files selected by Prelude. The Clang and GCC templates
 set `runtime_dependency_handling = "symlink"` on the Prelude C++ toolchain.
-This gives `cxx_binary`, `cpp_module_binary` and `cxx_test` the same default.
+This gives `cxx_binary`, `cxx_module_binary` and `cxx_test` the same default.
 Pass `None` to `default_toolchains` or `gcc_toolchains` to keep the base
 toolchain policy. A target can override the setting with its own
 `runtime_dependency_handling` attribute. For inline tests, set it in
@@ -177,10 +177,10 @@ example, a package in `sdk/` can expose a C ABI from `api.cppm` with
 same directory so the shared library can find its private dependency.
 
 ```python
-load("@rules_cppm//:defs.bzl", "cpp_module")
+load("@rules_cppm//:defs.bzl", "cxx_module")
 
 cxx_library(name = "core", srcs = ["core.cc"], archive_contents = "normal")
-cpp_module(
+cxx_module(
     name = "api",
     srcs = ["api.cppm"],
     deps = [":core"],

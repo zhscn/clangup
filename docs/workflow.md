@@ -40,11 +40,11 @@ Run `cmk new` outside existing Buck2 workspaces. cmk embeds the
 [project template](buck2/README.md) and uses Git to fetch only the
 selected [rules_cppm](https://github.com/zhscn/rules_cppm/tags) release.
 The default is the highest stable `vMAJOR.MINOR.PATCH` tag. The template
-requires the rule cell layout from v0.4.0 or newer.
+uses `cxx_module` and `cxx_module_binary`, which require rules_cppm v0.5.0 or newer.
 
 ```sh
 cmk new demo --buck2
-cmk new pinned --buck2=v0.4.0
+cmk new pinned --buck2=v0.5.0
 cmk new gnu --buck2 --gcc
 cd demo
 ```

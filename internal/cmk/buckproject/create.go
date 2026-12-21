@@ -16,7 +16,7 @@ var files embed.FS
 func Create(dest, checkout string, gcc bool) error {
 	rules := filepath.Join(checkout, "rules")
 	if info, err := os.Lstat(rules); err != nil || !info.IsDir() {
-		return fmt.Errorf("expected a rules_cppm rules/ directory (v0.4.0 or newer)")
+		return fmt.Errorf("expected a rules_cppm rules/ directory (v0.5.0 or newer)")
 	}
 	parent := filepath.Dir(dest)
 	if err := os.MkdirAll(parent, 0755); err != nil {

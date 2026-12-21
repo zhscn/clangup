@@ -77,7 +77,7 @@ in clang-format and clang-tidy respectively. Set `Checks`, `WarningsAsErrors`,
 
 Use `cmk new demo --buck2` in a new directory outside other Buck2 workspaces.
 cmk embeds the Buck2 project files and uses Git to copy the latest stable
-rules_cppm cell into `buck/rules_cppm/`. Use `--buck2=v0.4.0` for a fixed
+rules_cppm cell into `buck/rules_cppm/`. Use `--buck2=v0.5.0` for a fixed
 tag. Add `--gcc` for GCC 16. The Clang and GCC templates use Python 3.11+
 for build actions. Use the project's
 `./buck2` for builds and tests. Check DotSlash on PATH and the local LLVM

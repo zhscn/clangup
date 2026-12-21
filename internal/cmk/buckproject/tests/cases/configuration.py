@@ -77,9 +77,9 @@ genrule(
         self.write(
             "check/BUCK",
             """
-            load("@rules_cppm//:defs.bzl", "cpp_module", "cpp_module_binary")
-            cpp_module(name="value", srcs=["value.cppm"], deps=["rules_cppm//:std"])
-            cpp_module_binary(name="app", srcs=["main.cc"], deps=[":value"])
+            load("@rules_cppm//:defs.bzl", "cxx_module", "cxx_module_binary")
+            cxx_module(name="value", srcs=["value.cppm"], deps=["rules_cppm//:std"])
+            cxx_module_binary(name="app", srcs=["main.cc"], deps=[":value"])
             """,
         )
         self.write(
@@ -116,10 +116,10 @@ genrule(
         self.write(
             "ctx/BUCK",
             """
-            load("@rules_cppm//:defs.bzl", "cpp_module", "cpp_module_binary")
+            load("@rules_cppm//:defs.bzl", "cxx_module", "cxx_module_binary")
             cxx_library(name="headers", exported_preprocessor_flags=["-D_GLIBCXX_USE_CXX11_ABI=0"])
-            cpp_module(name="lib", srcs=["lib.cppm"])
-            cpp_module_binary(name="app", srcs=["main.cc"], deps=[":lib"])
+            cxx_module(name="lib", srcs=["lib.cppm"])
+            cxx_module_binary(name="app", srcs=["main.cc"], deps=[":lib"])
         """,
         )
         self.write(
@@ -158,11 +158,11 @@ genrule(
         self.write(
             "variants/BUCK",
             """
-            load("@rules_cppm//:defs.bzl", "cpp_module", "cpp_module_binary")
-            cpp_module(name="leaf", srcs=["leaf.cppm"], deps=["rules_cppm//:std.compat"])
-            cpp_module(name="mid", srcs=["mid.cppm"], deps=[":leaf"])
-            cpp_module_binary(name="a", srcs=["a.cc"], deps=[":mid"])
-            cpp_module_binary(name="b", srcs=["b.cc"], deps=[":mid"])
+            load("@rules_cppm//:defs.bzl", "cxx_module", "cxx_module_binary")
+            cxx_module(name="leaf", srcs=["leaf.cppm"], deps=["rules_cppm//:std.compat"])
+            cxx_module(name="mid", srcs=["mid.cppm"], deps=[":leaf"])
+            cxx_module_binary(name="a", srcs=["a.cc"], deps=[":mid"])
+            cxx_module_binary(name="b", srcs=["b.cc"], deps=[":mid"])
         """,
         )
         self.write(
@@ -217,10 +217,10 @@ genrule(
         self.write(
             "edge/BUCK",
             """
-            load("@rules_cppm//:defs.bzl", "cpp_module", "cpp_module_binary")
-            cpp_module(name="a", srcs=["a.cppm"], compiler_flags=["-fno-rtti"])
-            cpp_module(name="b", srcs=["b.cppm"])
-            cpp_module_binary(name="app", srcs=["main.cc"], deps=[":a", ":b"])
+            load("@rules_cppm//:defs.bzl", "cxx_module", "cxx_module_binary")
+            cxx_module(name="a", srcs=["a.cppm"], compiler_flags=["-fno-rtti"])
+            cxx_module(name="b", srcs=["b.cppm"])
+            cxx_module_binary(name="app", srcs=["main.cc"], deps=[":a", ":b"])
         """,
         )
         self.write("edge/a.cppm", "export module a;")
@@ -277,7 +277,7 @@ genrule(
         )
         self.write(
             "demo/BUCK",
-            'load("@rules_cppm//:defs.bzl", "cpp_module_binary")\ncpp_module_binary(name="app", srcs=["main.cc"])',
+            'load("@rules_cppm//:defs.bzl", "cxx_module_binary")\ncxx_module_binary(name="app", srcs=["main.cc"])',
         )
         self.write("demo/main.cc", "int main(){}")
         self.replace(
@@ -350,8 +350,8 @@ genrule(
         self.write(
             "runtime/BUCK",
             """
-            load("@rules_cppm//:defs.bzl", "cpp_module_binary")
-            cpp_module_binary(name = "app", srcs=["main.cc", "raise.cc"], compiler_flags = ["-Werror"])
+            load("@rules_cppm//:defs.bzl", "cxx_module_binary")
+            cxx_module_binary(name = "app", srcs=["main.cc", "raise.cc"], compiler_flags = ["-Werror"])
             """,
         )
         self.write(
@@ -417,8 +417,8 @@ genrule(
         self.write(
             "client/BUCK",
             """
-            load("@rules_cppm//:defs.bzl", "cpp_module_binary")
-            cpp_module_binary(name = "app", srcs=["main.cc"], deps=["rules_cppm//:std.compat"])
+            load("@rules_cppm//:defs.bzl", "cxx_module_binary")
+            cxx_module_binary(name = "app", srcs=["main.cc"], deps=["rules_cppm//:std.compat"])
             """,
         )
         self.write(
@@ -571,8 +571,8 @@ genrule(
         self.write(
             "client/BUCK",
             """
-            load("@rules_cppm//:defs.bzl", "cpp_module_binary")
-            cpp_module_binary(name="app", srcs=["main.cc"], deps=["rules_cppm//:std"])
+            load("@rules_cppm//:defs.bzl", "cxx_module_binary")
+            cxx_module_binary(name="app", srcs=["main.cc"], deps=["rules_cppm//:std"])
         """,
         )
         self.write(
@@ -592,9 +592,9 @@ genrule(
         self.write(
             "local/BUCK",
             """
-            load("@rules_cppm//:defs.bzl", "cpp_module_binary")
+            load("@rules_cppm//:defs.bzl", "cxx_module_binary")
             cxx_library(name="base", srcs=["base.cc"])
-            cpp_module_binary(name="app", srcs=["main.cc"], deps=[":base"])
+            cxx_module_binary(name="app", srcs=["main.cc"], deps=[":base"])
         """,
         )
         self.write("local/base.cc", "int value(){return 42;}")

@@ -18,7 +18,7 @@ jobs:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           repository: zhscn/rules_cppm
-          ref: v0.4.0
+          ref: v0.5.0
           path: rules_cppm
       - run: echo "CMK_RULES_CPPM=$GITHUB_WORKSPACE/rules_cppm" >> "$GITHUB_ENV"
       - name: Install verified Linux build tools
@@ -61,7 +61,7 @@ jobs:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           repository: zhscn/rules_cppm
-          ref: v0.4.0
+          ref: v0.5.0
           path: rules_cppm
       - run: echo "CMK_RULES_CPPM=$GITHUB_WORKSPACE/rules_cppm" >> "$GITHUB_ENV"
       - name: Install DotSlash

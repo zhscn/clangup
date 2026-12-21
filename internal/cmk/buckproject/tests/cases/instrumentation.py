@@ -12,12 +12,12 @@ class Instrumentation:
         self.write(
             "mix/BUCK",
             """
-            load("@rules_cppm//:defs.bzl", "cpp_module_binary")
-            load("//buck/testing:defs.bzl", "tested_cpp_module")
+            load("@rules_cppm//:defs.bzl", "cxx_module_binary")
+            load("//buck/testing:defs.bzl", "tested_cxx_module")
             cxx_library(name="native", srcs=["native.cc"], exported_headers=["native.h"])
-            tested_cpp_module(name="math", srcs=["math.cppm"], deps=[":native"],
+            tested_cxx_module(name="math", srcs=["math.cppm"], deps=[":native"],
                        archive_contents="normal")
-            cpp_module_binary(name="prog", srcs=["main.cc"], deps=[":math"])
+            cxx_module_binary(name="prog", srcs=["main.cc"], deps=[":math"])
             """,
         )
         self.write("mix/native.cc", "int twice(int x){return 2*x;}")

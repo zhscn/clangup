@@ -35,8 +35,8 @@ class Dependencies:
         self.write(
             "app/BUCK",
             """
-            load("@rules_cppm//:defs.bzl", "cpp_module_binary")
-            cpp_module_binary(name="app", srcs=["main.cc"], deps=["//vendor/lib:lib"])
+            load("@rules_cppm//:defs.bzl", "cxx_module_binary")
+            cxx_module_binary(name="app", srcs=["main.cc"], deps=["//vendor/lib:lib"])
             """,
         )
         self.write("app/main.cc", "#include <value.h>\nint main(){return value();}")
@@ -65,7 +65,7 @@ class Dependencies:
         self.write(
             "vendor/api/BUCK",
             f"""
-            load("@rules_cppm//:defs.bzl", "cpp_module")
+            load("@rules_cppm//:defs.bzl", "cxx_module")
             http_archive(name="upstream", urls=["{base}/api.tar.gz"],
                          sha256="{hashlib.sha256(payload).hexdigest()}")
             genrule(
@@ -73,7 +73,7 @@ class Dependencies:
                 cmd='cp -R "$(location :upstream)/." "$OUT/" && patch --batch --forward -s -d "$OUT" -p1 < "$SRCDIR/fix.patch"',
                 outs={{"srcs": ["src/api.cppm", "src/impl.cc"]}},
             )
-            cpp_module(name="api", srcs=[":source[srcs]"], visibility=["PUBLIC"])
+            cxx_module(name="api", srcs=[":source[srcs]"], visibility=["PUBLIC"])
             """,
         )
         self.write(
@@ -104,10 +104,10 @@ class Dependencies:
         self.write(
             "vendor/BUCK",
             """
-            load("@rules_cppm//:defs.bzl", "cpp_module")
+            load("@rules_cppm//:defs.bzl", "cxx_module")
             extract_archive(name="source", src="project.tar.gz", strip_prefix="example",
                             sub_targets={"srcs": ["api.cppm"]})
-            cpp_module(name="api", srcs=[":source[srcs]"], visibility=["PUBLIC"])
+            cxx_module(name="api", srcs=[":source[srcs]"], visibility=["PUBLIC"])
             """,
         )
         self.replace("app/BUCK", "//math:math", "//vendor:api")
@@ -135,15 +135,15 @@ class Dependencies:
         self.write(
             "vendor/api/BUCK",
             f"""
-            load("@rules_cppm//:defs.bzl", "cpp_module")
+            load("@rules_cppm//:defs.bzl", "cxx_module")
             git_fetch(name="source", repo="{upstream.as_uri()}", rev="{rev}", sub_targets=["src/api.cppm"])
             prebuilt_cxx_library(name="headers", header_only=True, header_dirs=[":source"])
-            cpp_module(name="api", srcs=[":source[src/api.cppm]"], deps=[":headers"], visibility=["PUBLIC"])
+            cxx_module(name="api", srcs=[":source[src/api.cppm]"], deps=[":headers"], visibility=["PUBLIC"])
             """,
         )
         self.write(
             "app/BUCK",
-            'load("@rules_cppm//:defs.bzl","cpp_module_binary")\ncpp_module_binary(name="app", srcs=["main.cc"],deps=["api//:api"])',
+            'load("@rules_cppm//:defs.bzl","cxx_module_binary")\ncxx_module_binary(name="app", srcs=["main.cc"],deps=["api//:api"])',
         )
         self.write("app/main.cc", "import api;\nint main(){return value();}")
         self.assert_program("//app:app", 42)
@@ -170,8 +170,8 @@ class Dependencies:
         self.write(
             "fmt/BUCK",
             """
-            load("@rules_cppm//:defs.bzl", "cpp_module")
-            cpp_module(name="fmt", srcs=glob(["*.cppm","*.cc"]), preferred_linkage="static", visibility=["PUBLIC"])
+            load("@rules_cppm//:defs.bzl", "cxx_module")
+            cxx_module(name="fmt", srcs=glob(["*.cppm","*.cc"]), preferred_linkage="static", visibility=["PUBLIC"])
             """,
         )
         self.write(
@@ -195,8 +195,8 @@ class Dependencies:
             self.write(
                 "lib/BUCK",
                 f"""
-                load("@rules_cppm//:defs.bzl", "cpp_module")
-                cpp_module(name="{name}", srcs=["{name}.cppm"], deps=["{dep}//fmt:fmt"], visibility=["PUBLIC"])
+                load("@rules_cppm//:defs.bzl", "cxx_module")
+                cxx_module(name="{name}", srcs=["{name}.cppm"], deps=["{dep}//fmt:fmt"], visibility=["PUBLIC"])
                 """,
             )
             self.write(
@@ -267,11 +267,11 @@ class Dependencies:
         self.write(
             "sdk/BUCK",
             """
-            load("@rules_cppm//:defs.bzl", "cpp_module")
+            load("@rules_cppm//:defs.bzl", "cxx_module")
             genrule(name="headers",out="include",cmd="mkdir -p $OUT && echo '#define FACTOR 3' > $OUT/factor.h")
             prebuilt_cxx_library(name="api_headers",header_only=True,header_dirs=[":headers"])
-            cpp_module(name="base",srcs=["base.cppm"],exported_deps=[":api_headers"],visibility=["PUBLIC"])
-            cpp_module(name="api",srcs=["api.cppm"],exported_deps=[":base"],visibility=["PUBLIC"])
+            cxx_module(name="base",srcs=["base.cppm"],exported_deps=[":api_headers"],visibility=["PUBLIC"])
+            cxx_module(name="api",srcs=["api.cppm"],exported_deps=[":base"],visibility=["PUBLIC"])
         """,
         )
         self.write(

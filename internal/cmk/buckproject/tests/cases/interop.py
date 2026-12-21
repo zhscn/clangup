@@ -12,15 +12,15 @@ class Interop:
         self.write(
             "mix/BUCK",
             """
-            load("@rules_cppm//:defs.bzl", "cpp_module_binary", "cpp_module")
+            load("@rules_cppm//:defs.bzl", "cxx_module_binary", "cxx_module")
             genrule(name="version", out="version.h", cmd="echo '#define VERSION 10' > $OUT")
             cxx_library(name="legacy", srcs=["legacy.cc"],
                 exported_headers={"api.h":"api.h","version.h":":version"},
                 exported_preprocessor_flags=["-DLEGACY=3"])
             cxx_library(name="left", srcs=[], exported_deps=[":legacy"])
             cxx_library(name="right", srcs=[], exported_deps=[":legacy"])
-            cpp_module(name="modern", srcs=["modern.cppm"], deps=[":left",":right"])
-            cpp_module_binary(name="app", srcs=["main.cc"], deps=[":modern"])
+            cxx_module(name="modern", srcs=["modern.cppm"], deps=[":left",":right"])
+            cxx_module_binary(name="app", srcs=["main.cc"], deps=[":modern"])
         """,
         )
         self.write("mix/api.h", "#include <mix/version.h>\nint value();")
@@ -83,17 +83,17 @@ class Interop:
         self.write(
             "gnu/BUCK",
             """
-            load("@rules_cppm//:defs.bzl","cpp_module","cpp_module_binary")
+            load("@rules_cppm//:defs.bzl","cxx_module","cxx_module_binary")
             genrule(name="config",out="cfg.h",cmd="echo '#define OFFSET 2' > $OUT")
             cxx_library(name="native", srcs=["c.c","legacy.cc"],
                 exported_headers={"cfg.h":":config","api.h":"api.h"},
                 exported_preprocessor_flags=["-DNATIVE=1"])
-            cpp_module(name="base",srcs=["base.cppm","part.cppm","impl.cc","unused.cc"],
+            cxx_module(name="base",srcs=["base.cppm","part.cppm","impl.cc","unused.cc"],
                 deps=[":native"], headers=["detail.h","ignored.h"])
-            cpp_module(name="left",srcs=["left.cppm"],deps=[":base"])
-            cpp_module(name="right",srcs=["right.cppm"],deps=[":base"])
-            cpp_module_binary(name="app",srcs=["main.cc"],deps=[":left",":right"])
-            cpp_module_binary(name="stdtest",srcs=["std.cc"],deps=[":native","rules_cppm//:std.compat"])
+            cxx_module(name="left",srcs=["left.cppm"],deps=[":base"])
+            cxx_module(name="right",srcs=["right.cppm"],deps=[":base"])
+            cxx_module_binary(name="app",srcs=["main.cc"],deps=[":left",":right"])
+            cxx_module_binary(name="stdtest",srcs=["std.cc"],deps=[":native","rules_cppm//:std.compat"])
         """,
         )
         self.write("gnu/detail.h", "#define FACTOR 1")
@@ -202,7 +202,7 @@ class Interop:
         """,
         )
         rules = [
-            'load("@rules_cppm//:defs.bzl","cpp_module_binary","cpp_module")',
+            'load("@rules_cppm//:defs.bzl","cxx_module_binary","cxx_module")',
             'load(":inspect.bzl","inspect")',
             'cxx_library(name="legacy",exported_headers={"value.h":"value.h"},exported_preprocessor_flags=["-DUTIL=42"])',
             'cxx_library(name="m0",srcs=[],exported_deps=[":legacy"])',
@@ -218,8 +218,8 @@ class Interop:
         rules.extend(
             [
                 'inspect(name="count",dep=":m12")',
-                'cpp_module(name="api",srcs=["api.cppm"],headers=[],deps=[":m12"])',
-                'cpp_module_binary(name="app",srcs=["main.cc"],headers=[],deps=[":api"])',
+                'cxx_module(name="api",srcs=["api.cppm"],headers=[],deps=[":m12"])',
+                'cxx_module_binary(name="app",srcs=["main.cc"],headers=[],deps=[":api"])',
             ]
         )
         self.write("mix/BUCK", "\n".join(rules))
@@ -249,12 +249,12 @@ class Interop:
         self.write(
             "BUCK",
             """
-            load("@rules_cppm//:defs.bzl","cpp_module","cpp_module_binary")
+            load("@rules_cppm//:defs.bzl","cxx_module","cxx_module_binary")
             genrule(name="cfg",out="feature.h",cmd="echo '#define FEATURE 0' > $OUT")
             cxx_library(name="settings",exported_headers={"feature.h":":cfg"})
-            cpp_module(name="net", headers=["config.h"],deps=[":settings"],
+            cxx_module(name="net", headers=["config.h"],deps=[":settings"],
                 srcs=["net.cppm","api.cppm","types.cppm","impl.cc","detail.cc"])
-            cpp_module_binary(name="app",srcs=["main.cc"],deps=[":net"])
+            cxx_module_binary(name="app",srcs=["main.cc"],deps=[":net"])
         """,
         )
         self.write("config.h", "#define ENABLE 1")
@@ -323,11 +323,11 @@ class Interop:
         self.write(
             "shared/BUCK",
             """
-            load("@rules_cppm//:defs.bzl","cpp_module","cpp_module_binary")
+            load("@rules_cppm//:defs.bzl","cxx_module","cxx_module_binary")
             cxx_library(name="native",srcs=["native.cc"])
-            cpp_module(name="base",srcs=["base.cppm"],exported_deps=[":native"])
-            cpp_module(name="net",srcs=["net.cppm"],exported_deps=[":base"])
-            cpp_module_binary(name="app",srcs=["main.cc"],deps=[":net"], link_style="shared")
+            cxx_module(name="base",srcs=["base.cppm"],exported_deps=[":native"])
+            cxx_module(name="net",srcs=["net.cppm"],exported_deps=[":base"])
+            cxx_module_binary(name="app",srcs=["main.cc"],deps=[":net"], link_style="shared")
         """,
         )
         self.write("shared/native.cc", 'extern "C" int native(){return 21;}')

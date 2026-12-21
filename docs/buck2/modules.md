@@ -8,27 +8,27 @@ and the order of compilation can then change without changing any labels.
 
 | Source layout | Rule |
 | --- | --- |
-| Primary interface, partitions and implementation units for one name | `cpp_module` |
-| Executable with translation units that import named modules | `cpp_module_binary` |
+| Primary interface, partitions and implementation units for one name | `cxx_module` |
+| Executable with translation units that import named modules | `cxx_module_binary` |
 | Ordinary sources or a public header tree | Prelude `cxx_library` |
 | Executable that uses only textual interfaces | Prelude `cxx_binary` |
 | Installed headers, archives or shared libraries | Prelude `prebuilt_cxx_library` |
 
-`cpp_module` expects a primary interface matching `name`. Set `module`
+`cxx_module` expects a primary interface matching `name`. Set `module`
 when the names differ. Put a module local to an application in a separate
-`cpp_module` with package visibility and list it in the executable's `deps`.
+`cxx_module` with package visibility and list it in the executable's `deps`.
 
 ```python
-load("@rules_cppm//:defs.bzl", "cpp_module", "cpp_module_binary")
+load("@rules_cppm//:defs.bzl", "cxx_module", "cxx_module_binary")
 
-cpp_module(
+cxx_module(
     name = "net",
     module = "example.net",
     srcs = ["net.cppm", "checksum.cppm", "checksum.cc"],
     deps = ["rules_cppm//:std"],
 )
 
-cpp_module_binary(
+cxx_module_binary(
     name = "app",
     srcs = ["main.cc"],
     deps = [":net", "rules_cppm//:std"],
@@ -121,7 +121,7 @@ can also follow `export import` through interface partitions.
 
 ## Inline tests
 
-Use `cpp_module(tests = [":check"], ...)` to associate an existing test
+Use `cxx_module(tests = [":check"], ...)` to associate an existing test
 with a module. Buck2 follows this attribute when you run `buck2 test`.
 Prelude compiles the sources of a `cxx_test` as ordinary C++. A test TU
 that imports a named module needs a module-aware compile step.
@@ -131,9 +131,9 @@ keeps the test in the same translation unit. The [checksum implementation](../..
 can call `update` directly without exposing it or importing the partition.
 
 ```python
-load("//buck/testing:defs.bzl", "tested_cpp_module")
+load("//buck/testing:defs.bzl", "tested_cxx_module")
 
-tested_cpp_module(
+tested_cxx_module(
     name = "math",
     srcs = ["math.cppm"],
     labels = ["fast"],
@@ -204,7 +204,7 @@ cxx_library(
     exported_preprocessor_flags = ["-DAPI_LEVEL=2"],
 )
 
-cpp_module(name = "codec", srcs = ["codec.cppm"], deps = [":config"])
+cxx_module(name = "codec", srcs = ["codec.cppm"], deps = [":config"])
 ```
 
 The scanner and compiler read the same Prelude preprocessor arguments.

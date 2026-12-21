@@ -51,14 +51,20 @@ func TestNewBuckProjectVersions(t *testing.T) {
 	if _, _, err := resolveRulesTag("latest"); err == nil {
 		t.Fatal("selected a non-stable tag")
 	}
-	gitRun(t, repo, "tag", "v0.9.0")
+	gitRun(t, repo, "tag", "v0.4.0")
+	for _, version := range []string{"latest", "0.4.0"} {
+		if err := newBuckProject("unsupported", version, false, &bytes.Buffer{}); err == nil || !strings.Contains(err.Error(), "v0.5.0") {
+			t.Fatalf("expected cxx_module version diagnostic for %s, got %v", version, err)
+		}
+	}
+	gitRun(t, repo, "tag", "v0.5.0")
 	commit("new")
 	gitRun(t, repo, "tag", "-a", "v0.10.0", "-m", "release")
 	if _, _, err := resolveRulesTag("v9.0.0"); err == nil {
 		t.Fatal("selected a branch")
 	}
 	for _, tc := range []struct{ dir, flag, want string }{
-		{"latest", "--buck2", "new"}, {"explicit", "--buck2=v0.9.0", "old"},
+		{"latest", "--buck2", "new"}, {"explicit", "--buck2=v0.5.0", "old"},
 		{"numeric", "--buck2=0.10.0", "new"}, {"stable", "--buck2=latest", "new"},
 	} {
 		args := []string{"new", tc.flag, tc.dir, "-y"}

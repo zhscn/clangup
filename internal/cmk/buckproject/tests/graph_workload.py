@@ -26,7 +26,7 @@ def workload(p, shape, size):
         labels = [f"//m{j}:m{j}" for j in deps]
         p.write(
             f"m{i}/BUCK",
-            f'load("@rules_cppm//:defs.bzl","cpp_module")\ncpp_module(name="m{i}",srcs=glob(["*.cppm","*.cc"]),deps={labels},visibility=["PUBLIC"])',
+            f'load("@rules_cppm//:defs.bzl","cxx_module")\ncxx_module(name="m{i}",srcs=glob(["*.cppm","*.cc"]),deps={labels},visibility=["PUBLIC"])',
         )
         imports = "".join(f"import m{j};\n" for j in deps)
         expr = "+".join(f"v{j}()" for j in deps) or "1"
@@ -38,7 +38,7 @@ def workload(p, shape, size):
     labels = [f"//m{i}:m{i}" for i in roots]
     p.write(
         "app/BUCK",
-        f'load("@rules_cppm//:defs.bzl","cpp_module_binary")\ncpp_module_binary(name="app",srcs=["main.cc"],deps={labels})',
+        f'load("@rules_cppm//:defs.bzl","cxx_module_binary")\ncxx_module_binary(name="app",srcs=["main.cc"],deps={labels})',
     )
     p.write("app/main.cc", "".join(f"import m{i};\n" for i in roots) + "int main(){}")
 

@@ -1,6 +1,6 @@
-load("//buck/testing:defs.bzl", "tested_cpp_module")
+load("//buck/testing:defs.bzl", "tested_cxx_module")
 
-tested_cpp_module(
+tested_cxx_module(
     name = "net",
     srcs = glob(["**/*.cppm", "**/*.cc"]),
     headers = glob(["**/*.h", "**/*.hpp"]),

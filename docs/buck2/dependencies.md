@@ -12,7 +12,7 @@ projects, keep the build definition and patches in a package such as
 | Local patches | [`genrule`](#apply-a-patch) | Patched files or a directory |
 | System headers and libraries | Use the toolchain search paths | [`cxx_library`](#system-libraries) with `exported_linker_flags` |
 | Existing SDK | Use the directory directly | [`prebuilt_cxx_library`](#prebuilt-sdks) |
-| Module interface sources | [`cpp_module`](#external-module-sources) | Depend on the module target |
+| Module interface sources | [`cxx_module`](#external-module-sources) | Depend on the module target |
 
 ## Use a rules_cppm library from another repository
 
@@ -52,16 +52,16 @@ Use the cell name to qualify the library's original target. In the
 consumer's `app/BUCK`, change the dependency to `calc//math:math`.
 
 ```python
-load("@rules_cppm//:defs.bzl", "cpp_module_binary")
+load("@rules_cppm//:defs.bzl", "cxx_module_binary")
 
-cpp_module_binary(name = "app", srcs = ["main.cc"], deps = ["calc//math:math"])
+cxx_module_binary(name = "app", srcs = ["main.cc"], deps = ["calc//math:math"])
 ```
 
 Keep `import math;` in `main.cc`. Run the program and the library's own
 inline tests from the consuming project. This example uses the starter
 in both cells. Its testing macro reads the root project's test constraint
 and runner files in `buck/testing/`. For a reusable library with no shared
-testing convention, expose a plain `cpp_module` and register tests separately.
+testing convention, expose a plain `cxx_module` and register tests separately.
 
 ```sh
 ./buck2 run //app:app -m release
@@ -80,12 +80,12 @@ Each library lists the same target in its own BUCK file.
 
 ```python
 # In repository a, lib/BUCK
-load("@rules_cppm//:defs.bzl", "cpp_module")
+load("@rules_cppm//:defs.bzl", "cxx_module")
 
-cpp_module(name = "a", srcs = ["a.cppm"], deps = ["fmt//:fmt"], visibility = ["PUBLIC"])
+cxx_module(name = "a", srcs = ["a.cppm"], deps = ["fmt//:fmt"], visibility = ["PUBLIC"])
 ```
 
-In repository b, use the same dependency for `cpp_module(name = "b", ...)`.
+In repository b, use the same dependency for `cxx_module(name = "b", ...)`.
 The application can now use `deps = ["a//lib:a", "b//lib:b"]`. If it also
 writes `import fmt;`, add `"fmt//:fmt"` to its direct dependencies unless a
 library deliberately [forwards the target](modules.md#module-visibility-and-dependency-forwarding).
@@ -137,7 +137,7 @@ module in `git_fetch.sub_targets`. Replace the URL and revision below
 with the actual values.
 
 ```python
-load("@rules_cppm//:defs.bzl", "cpp_module")
+load("@rules_cppm//:defs.bzl", "cxx_module")
 
 git_fetch(
     name = "source",
@@ -148,7 +148,7 @@ git_fetch(
 
 prebuilt_cxx_library(name = "headers", header_only = True, header_dirs = [":source"])
 
-cpp_module(
+cxx_module(
     name = "api",
     srcs = [":source[src/api.cppm]"],
     deps = [":headers"],
@@ -312,7 +312,7 @@ before adding a prebuilt dependency.
 
 ## External module sources
 
-Compile interface sources with `cpp_module` under the consumer's
+Compile interface sources with `cxx_module` under the consumer's
 configuration. Select interface files from an archive with `sub_targets`
 or list them directly from a local source tree. Provide their
 generated headers as a native header dependency. A prebuilt library

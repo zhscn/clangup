@@ -16,9 +16,9 @@ class Incremental:
         self.write(
             "local/BUCK",
             """
-            load("@rules_cppm//:defs.bzl", "cpp_module", "cpp_module_binary")
-            cpp_module(name = "m", headers=glob(["*.h","*.hh"]), srcs=["m.cppm","api.ccm","a.cc","extra.cc"])
-            cpp_module_binary(name = "app", srcs=["main.cc"],deps=[":m"])
+            load("@rules_cppm//:defs.bzl", "cxx_module", "cxx_module_binary")
+            cxx_module(name = "m", headers=glob(["*.h","*.hh"]), srcs=["m.cppm","api.ccm","a.cc","extra.cc"])
+            cxx_module_binary(name = "app", srcs=["main.cc"],deps=[":m"])
             """,
         )
         self.write("local/main.cc", "import m;\nint main() { return value(); }")
@@ -78,8 +78,8 @@ class Incremental:
         self.write(
             "optional/BUCK",
             """
-            load("@rules_cppm//:defs.bzl", "cpp_module_binary")
-            cpp_module_binary(name = "app", srcs=["main.cc"], headers=glob(["*.hh"]))
+            load("@rules_cppm//:defs.bzl", "cxx_module_binary")
+            cxx_module_binary(name = "app", srcs=["main.cc"], headers=glob(["*.hh"]))
             """,
         )
         self.write(
@@ -121,10 +121,10 @@ class Incremental:
         self.write(
             "client/BUCK",
             """
-            load("@rules_cppm//:defs.bzl", "cpp_module", "cpp_module_binary")
-            cpp_module(name="extra", srcs=["extra.cppm"])
-            cpp_module(name="core", srcs=["core.cppm"], deps=["//cfg:headers", ":extra"])
-            cpp_module_binary(name="app", srcs=["main.cc"], deps=[":core"])
+            load("@rules_cppm//:defs.bzl", "cxx_module", "cxx_module_binary")
+            cxx_module(name="extra", srcs=["extra.cppm"])
+            cxx_module(name="core", srcs=["core.cppm"], deps=["//cfg:headers", ":extra"])
+            cxx_module_binary(name="app", srcs=["main.cc"], deps=[":core"])
         """,
         )
         self.write(
@@ -193,9 +193,9 @@ class Incremental:
             self.write(
                 folder + "/BUCK",
                 """
-                load("@rules_cppm//:defs.bzl", "cpp_module", "cpp_module_binary")
-                cpp_module(name="api",headers=["config.h"],srcs=["api.cppm","part.cppm","extra.cc"])
-                cpp_module_binary(name="app",srcs=["main.cc"],deps=[":api"])
+                load("@rules_cppm//:defs.bzl", "cxx_module", "cxx_module_binary")
+                cxx_module(name="api",headers=["config.h"],srcs=["api.cppm","part.cppm","extra.cc"])
+                cxx_module_binary(name="app",srcs=["main.cc"],deps=[":api"])
             """,
             )
             self.write(folder + "/config.h", f"#define VALUE {value}")
@@ -247,15 +247,15 @@ class Incremental:
             self.write(
                 f"{name}/BUCK",
                 f"""
-                load("@rules_cppm//:defs.bzl", "cpp_module")
-                cpp_module(name = "{name}", srcs = ["{name}.cppm"], deps = {deps}, visibility = ["PUBLIC"])
+                load("@rules_cppm//:defs.bzl", "cxx_module")
+                cxx_module(name = "{name}", srcs = ["{name}.cppm"], deps = {deps}, visibility = ["PUBLIC"])
                 """,
             )
         self.write(
             "client/BUCK",
             """
-            load("@rules_cppm//:defs.bzl", "cpp_module_binary")
-            cpp_module_binary(name = "app", srcs = ["main.cc", "both.cc"], deps = ["//mid:mid", "//leaf:leaf"])
+            load("@rules_cppm//:defs.bzl", "cxx_module_binary")
+            cxx_module_binary(name = "app", srcs = ["main.cc", "both.cc"], deps = ["//mid:mid", "//leaf:leaf"])
             """,
         )
         self.write("leaf/leaf.cppm", "export module leaf;\nexport constexpr int k = 1;")

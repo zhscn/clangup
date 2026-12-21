@@ -21,9 +21,9 @@ class Linking:
                 self.write(
                     "cache/BUCK",
                     f"""
-                    load("@rules_cppm//:defs.bzl", "cpp_module", "cpp_module_binary")
-                    cpp_module(name="value", srcs=["value.cppm"], **{lib})
-                    cpp_module_binary(name="app", srcs=["main.cc"], deps=[":value"],
+                    load("@rules_cppm//:defs.bzl", "cxx_module", "cxx_module_binary")
+                    cxx_module(name="value", srcs=["value.cppm"], **{lib})
+                    cxx_module_binary(name="app", srcs=["main.cc"], deps=[":value"],
                                       **{exe})
                     """,
                 )
@@ -67,10 +67,10 @@ class Linking:
         self.write("math/data.txt", "42")
         self.replace(
             "math/BUCK",
-            "tested_cpp_module(",
+            "tested_cxx_module(",
             """
 cxx_flags(name="common", compiler_flags=["-DSHARED=1"])
-tested_cpp_module(
+tested_cxx_module(
     flags=[":common"],
     lang_compiler_flags={"cxx": ["-DLANG=1"]},
     lang_preprocessor_flags={"cxx": ["-DPP=1"]},
@@ -96,8 +96,8 @@ extern "C" char *getenv(const char*);""",
         self.replace("math/math.cppm", "== 9", '== 9 && getenv("CHECK") != nullptr')
         self.replace(
             "app/BUCK",
-            "cpp_module_binary(",
-            'cpp_module_binary(binary_linker_flags=["-lm"], post_linker_flags=["-Wl,--defsym=after_deps=42"],',
+            "cxx_module_binary(",
+            'cxx_module_binary(binary_linker_flags=["-lm"], post_linker_flags=["-Wl,--defsym=after_deps=42"],',
         )
         self.buck2("test", "//math:math")
         self.buck2("run", "//app:app")
@@ -119,7 +119,7 @@ extern "C" char *getenv(const char*);""",
         ):
             self.write(
                 "bad/BUCK",
-                f'load("@rules_cppm//:defs.bzl", "cpp_module_binary")\ncpp_module_binary(name="bad", srcs=["main.cc"], {attr}=True)',
+                f'load("@rules_cppm//:defs.bzl", "cxx_module_binary")\ncxx_module_binary(name="bad", srcs=["main.cc"], {attr}=True)',
             )
             self.buck2(
                 "targets", "//bad:bad", error=f"Unsupported module attribute '{attr}'"
@@ -150,11 +150,11 @@ extern "C" char *getenv(const char*);""",
         self.write(
             "native/BUCK",
             """
-            load("@rules_cppm//:defs.bzl", "cpp_module", "cpp_module_binary")
-            cpp_module(name="base", srcs=["base.cppm"], supports_stripping=False,
+            load("@rules_cppm//:defs.bzl", "cxx_module", "cxx_module_binary")
+            cxx_module(name="base", srcs=["base.cppm"], supports_stripping=False,
                        link_execution_preference="local", separate_debug_info=False,
                        extra_dwp_flags=[])
-            cpp_module_binary(name="app", srcs=["main.cc"], deps=[":base"],
+            cxx_module_binary(name="app", srcs=["main.cc"], deps=[":base"],
                               executable_name="consumer", link_preference="full",
                               link_execution_preference="remote", prefer_stripped_objects=True,
                               separate_debug_info=False, extra_dwp_flags=[])
@@ -171,11 +171,11 @@ extern "C" char *getenv(const char*);""",
         self.write(
             "mix/BUCK",
             """
-            load("@rules_cppm//:defs.bzl", "cpp_module", "cpp_module_binary")
-            cpp_module(name="base", srcs=["base.cppm","impl.cc","unused.cppm"],
+            load("@rules_cppm//:defs.bzl", "cxx_module", "cxx_module_binary")
+            cxx_module(name="base", srcs=["base.cppm","impl.cc","unused.cppm"],
                        exported_linker_flags=["-lm"])
             cxx_library(name="mid", srcs=["mid.cc"], deps=[":base"])
-            [cpp_module_binary(name=s, srcs=["main.cc"], deps=[":mid",":base"], link_style=s)
+            [cxx_module_binary(name=s, srcs=["main.cc"], deps=[":mid",":base"], link_style=s)
                 for s in ["static","static_pic","shared"]]
             cxx_binary(name="peer",srcs=["peer.cc"],deps=[":base"])
             """,
@@ -247,12 +247,12 @@ extern "C" char *getenv(const char*);""",
         self.write(
             "top/BUCK",
             """
-            load("@rules_cppm//:defs.bzl","cpp_module","cpp_module_binary")
+            load("@rules_cppm//:defs.bzl","cxx_module","cxx_module_binary")
             cxx_library(name="other",srcs=["other.cc"],preferred_linkage="shared",
                         exported_preprocessor_flags=["-DOTHER=1"])
-            cpp_module(name="lib",srcs=["lib.cppm"])
-            cpp_module_binary(name="app",srcs=["main.cc"],deps=[":lib"])
-            cpp_module_binary(name="sibling",srcs=["sibling.cc"],deps=[":other",":lib"])
+            cxx_module(name="lib",srcs=["lib.cppm"])
+            cxx_module_binary(name="app",srcs=["main.cc"],deps=[":lib"])
+            cxx_module_binary(name="sibling",srcs=["sibling.cc"],deps=[":other",":lib"])
         """,
         )
         self.write(
@@ -285,17 +285,17 @@ extern "C" char *getenv(const char*);""",
         self.write(
             "visibility/BUCK",
             """
-            load("@rules_cppm//:defs.bzl","cpp_module","cpp_module_binary")
+            load("@rules_cppm//:defs.bzl","cxx_module","cxx_module_binary")
             genrule(name="config",out="config.h",cmd="echo '#define GENERATED 10' > $OUT")
             cxx_library(name="headers",raw_headers=["inc/raw.h","sys/system.h","inc/unused.h"],
                         public_include_directories=["inc"],public_system_include_directories=["sys"],
                         header_namespace="",exported_headers={"config.h":":config"},
                         exported_preprocessor_flags=["-DWHICH=3","-UWHICH","-DWHICH=9"])
-            cpp_module(name="low",srcs=["low.cppm"])
-            cpp_module(name="private",module="internal_api",srcs=["private.cppm"],deps=[":low",":headers"])
-            cpp_module(name="public",module="external_api",srcs=["public.cppm"],exported_deps=[":low",":headers"])
-            cpp_module_binary(name="priv",srcs=["priv.cc"],deps=[":private"])
-            cpp_module_binary(name="pub",srcs=["pub.cc"],deps=[":public"])
+            cxx_module(name="low",srcs=["low.cppm"])
+            cxx_module(name="private",module="internal_api",srcs=["private.cppm"],deps=[":low",":headers"])
+            cxx_module(name="public",module="external_api",srcs=["public.cppm"],exported_deps=[":low",":headers"])
+            cxx_module_binary(name="priv",srcs=["priv.cc"],deps=[":private"])
+            cxx_module_binary(name="pub",srcs=["pub.cc"],deps=[":public"])
         """,
         )
         self.write("visibility/inc/raw.h", "#define RAW 20")
@@ -356,10 +356,10 @@ extern "C" char *getenv(const char*);""",
         self.write(
             "api/BUCK",
             """
-            load("@rules_cppm//:defs.bzl", "cpp_module", "cpp_module_binary")
-            cpp_module(name="types", srcs=["types.cppm", "lookup.cc"])
-            cpp_module(name="net", srcs=["net.cppm"], exported_deps=[":types"])
-            [cpp_module_binary(name=s, srcs=["main.cc"], deps=[":net"], link_style=s)
+            load("@rules_cppm//:defs.bzl", "cxx_module", "cxx_module_binary")
+            cxx_module(name="types", srcs=["types.cppm", "lookup.cc"])
+            cxx_module(name="net", srcs=["net.cppm"], exported_deps=[":types"])
+            [cxx_module_binary(name=s, srcs=["main.cc"], deps=[":net"], link_style=s)
                 for s in ["static", "shared"]]
             """,
         )
@@ -427,8 +427,8 @@ extern "C" char *getenv(const char*);""",
         self.write(
             "subject/BUCK",
             """
-            load("//buck/testing:defs.bzl", "tested_cpp_module")
-            tested_cpp_module(
+            load("//buck/testing:defs.bzl", "tested_cxx_module")
+            tested_cxx_module(
                 name="subject", srcs=["subject.cppm"], preferred_linkage="shared",
                 target_compatible_with=["root//buck/config:compilation_mode[dbg]"],
                 local_linker_flags=["-Wl,--defsym=library_only=1"],
@@ -496,9 +496,9 @@ extern "C" char *getenv(const char*);""",
         self.write(
             "abi/BUCK",
             """
-            load("@rules_cppm//:defs.bzl","cpp_module","cpp_module_binary")
-            cpp_module(name="leaf",srcs=["leaf.cppm"],compiler_flags=["-fshort-enums"])
-            cpp_module_binary(name="app",srcs=["main.cc"],deps=[":leaf"])
+            load("@rules_cppm//:defs.bzl","cxx_module","cxx_module_binary")
+            cxx_module(name="leaf",srcs=["leaf.cppm"],compiler_flags=["-fshort-enums"])
+            cxx_module_binary(name="app",srcs=["main.cc"],deps=[":leaf"])
         """,
         )
         self.write("abi/leaf.cppm", "export module leaf;\nexport enum E{e};")

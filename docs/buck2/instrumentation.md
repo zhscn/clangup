@@ -60,7 +60,7 @@ and `-fcoverage-mapping` to compilation.
 
 The GCC template enables `--coverage` on compilation and linking.
 Buck2 tracks the compiler's `.gcno` notes alongside module objects.
-A module library's `[gcno]` lists its own notes. A `cpp_module_binary`
+A module library's `[gcno]` lists its own notes. A `cxx_module_binary`
 lists notes from the linked graph, including native dependencies. For
 inline tests, collect notes from the module under test. The Prelude
 `cxx_test` does not supply the module rules' manifest.

@@ -1,16 +1,16 @@
 """Project policy for inline tests in ELF modules."""
 
-load("@rules_cppm//:defs.bzl", "cpp_module")
+load("@rules_cppm//:defs.bzl", "cxx_module")
 
 _ENABLED = get_root_cell_name() + "//buck/config:tests[on]"
 
-def tested_cpp_module(name, srcs, module = None, deps = [], exported_deps = [], tests = [], preprocessor_flags = [], test_kwargs = {}, **kwargs):
+def tested_cxx_module(name, srcs, module = None, deps = [], exported_deps = [], tests = [], preprocessor_flags = [], test_kwargs = {}, **kwargs):
     """Register a Prelude test that exercises the same objects as the library."""
     section = (module or name).replace("_", "_u").replace(".", "_d")
     flag = '-DRULES_CPPM_SECTION="rules_cppm_' + section + '"'
     runner = name + "-test"
     header = get_root_cell_name() + "//buck/testing:test.h"
-    cpp_module(
+    cxx_module(
         name = name,
         module = module,
         srcs = srcs,
