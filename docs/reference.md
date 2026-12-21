@@ -94,7 +94,7 @@ rust:
     package: rust_cli
     cmake-name: rust_cli
     cxxbridge: true
-    headers: [rust_cli/api.h]
+    headers: [bridge.h, service.h, rust/cxx.h]
     features: ["derive"]
     lto: linker-plugin
     env:
@@ -190,7 +190,7 @@ Dependency names match `^[A-Za-z0-9_.-]+$`.
 
 #### `rust.<name>`
 
-In-tree Rust `staticlib` crates managed directly by `cmk` (requires CMake 3.20+ and `cargo` on `PATH`). Crate keys match `^[A-Za-z0-9_.-]+$`.
+In-tree Rust `staticlib` crates managed directly by `cmk` (requires CMake 3.20+ and `cargo` on `PATH`). Crate keys match `^[A-Za-z0-9_.-]+$`. For several crates in one executable, [aggregate their dependencies into one staticlib](cmake/rust.md#aggregate-rust-dependencies-for-each-final-link). See [bidirectional CXX calls](cmake/rust.md#bidirectional-cxx-calls) for callbacks into C++ archives.
 
 | Field | Type | Description |
 | --- | --- | --- |
@@ -203,7 +203,7 @@ In-tree Rust `staticlib` crates managed directly by `cmk` (requires CMake 3.20+ 
 | `target` | `string` | Explicit Rust target passed to `--target`. When omitted, Cargo uses its normal target configuration. |
 | `headers` | `string[]` | Unique relative `/`-separated paths exported relative to `CMK_RUST_INCLUDE_DIR` (no globs or `..`). Defaults to `[]`. |
 | `cxxbridge` | `bool` | Set `CXXBRIDGE_OUT_DIR` and compile generated `bridge.cc` with the project's C++ toolchain (default `false`). |
-| `cxxbridge-includes` | `string[]` | Private include directories (project-relative or absolute) for compiling `bridge.cc` (needed when `#[cxx::bridge]` has `extern "C++"` includes). |
+| `cxxbridge-includes` | `string[]` | Additional private include directories (project-relative or absolute) for compiling `bridge.cc`. Stage headers needed by consumers through `headers`. |
 | `lto` | `string` | LTO mode for release-profile builds (`Release`, `RelWithDebInfo`, `MinSizeRel`): `off` (default), `thin`, `fat`, or `linker-plugin` (`-Clinker-plugin-lto` + `CFLAGS`/`CXXFLAGS` `-flto=thin`). Ignored in dev-profile configs. |
 | `env` | `map<string, string>` | Extra environment variables passed to Cargo and folded into the configure stamp. |
 

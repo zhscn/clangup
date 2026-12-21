@@ -1,6 +1,6 @@
 ---
 name: cmk
-description: Configure, build, test, format, and lint CMake projects with cmk. Use for Buck2 scaffolding and rules_cppm module checks, cmk.yaml projects, CmkModules.cmake targets and module checks, explicit cmk requests, or changes to cmk itself.
+description: Configure, build, test, format, and lint CMake projects with cmk. Use for Buck2 scaffolding and rules_cppm module checks, cmk.yaml projects, CmkModules.cmake targets and module checks, Rust/C++ interop with Cargo, CXX or Buck2 advanced linking, explicit cmk requests, or changes to cmk itself.
 ---
 
 # cmk Workflow
@@ -217,28 +217,45 @@ For local dependency work, use `cmk dev <name> <path>` and ignore
 `cmk.dev.yaml` in Git. `cmk dev --drop <name>` restores the pin. Local overlays
 leave `cmk.yaml` and `cmk.lock` unchanged and are rejected by `--locked`.
 
-## In-tree Rust crates
+## Rust and C++ interop
 
-Declare Cargo `staticlib` crates under `rust.<name>` with a `manifest` path
-and keep Cargo available on `PATH`. With CMake 3.20 or newer, `cmk config`
-generates a package whose target runs Cargo for the selected configuration
-when it is built. Both `cmk build` and direct `cmake --build` use the same
-Cargo dependency. Cargo checks for changes and keeps outputs separate for
-each crate and configuration. Consume the generated package with
-`find_package(<cmake-name> REQUIRED)` and link `<cmake-name>::<cmake-name>`.
-See the [Rust workflow](https://github.com/zhscn/clangup/blob/main/docs/cmake/rust.md)
+Use the [CMake Rust guide](https://github.com/zhscn/clangup/blob/main/docs/cmake/rust.md)
 and [field reference](https://github.com/zhscn/clangup/blob/main/docs/reference.md#rustname).
+Start by identifying the final executable, the linker and the Rust crates
+that share dependencies.
 
-With `cxxbridge: true`, arrange for the crate's build script to write
-`bridge.cc` and headers under `CXXBRIDGE_OUT_DIR` and its `include/`
-subdirectory, respectively. The generated CMake target compiles the bridge and
-exports its header directory. Use `cxxbridge-includes` for C++ headers the
-bridge itself includes. Use ordinary target linking for acyclic dependencies.
-For static cycles, check whether the target platform supports CMake's
-`LINK_GROUP:RESCAN` before using it to group the Rust and C++ targets.
-`rust.<name>.lto` applies to Cargo release-profile builds. When selecting
-`linker-plugin`, verify that the final CMake link uses a compatible LLVM linker
-and that any C++ code intended for cross-language LTO uses compatible flags.
+- **CMake and Cargo.** Prefer one aggregate `staticlib` per final link.
+  Keep components as ordinary Rust crates and depend on them from the
+  aggregate package. Workspace membership alone does not link crates.
+  Register that package under `rust.<name>` with `manifest` and, when
+  needed, `package`. With Cargo on `PATH` and CMake 3.20+, run `cmk config`,
+  use `find_package(<cmake-name> CONFIG REQUIRED)` and link
+  `<cmake-name>::<cmake-name>`. Building a consumer invokes Cargo for the
+  selected configuration. For release-profile `lto: linker-plugin`, verify
+  LLVM bitcode compatibility and enable matching C++ LTO flags.
+- **CXX.** Keep the build graph acyclic even when calls go both ways.
+  Generate one `$CXXBRIDGE_OUT_DIR/bridge.cc` from all bridge declarations
+  with `cxxbridge: true`. cmk compiles it. Write headers under
+  `$CXXBRIDGE_OUT_DIR/include` and list transitive public includes in
+  `headers`. Use `cxxbridge-includes` for private bridge search paths.
+  In module units include the header in the global module fragment and
+  define callbacks with `extern "C++"` to match ordinary C++ symbols.
+- **Static callbacks.** If symbols match but a one-pass linker skips callback
+  objects, apply `"$<LINK_LIBRARY:WHOLE_ARCHIVE,cpp_core>"` to the C++
+  callback archive at the final link (CMake 3.24+ on Linux). For `RESCAN`,
+  check that the group actually contains the required archives. Duplicate
+  Rust runtime definitions call for checking aggregation first.
+- **Buck2.** Follow the [Prelude Rust guide](https://github.com/zhscn/clangup/blob/main/docs/buck2/extensions.md#advanced-rust-linking)
+  for separate `rust_library` targets and native links with
+  `advanced_unstable_linking = True`. Leave nightly features enabled.
+  The pinned Prelude sets `RUSTC_BOOTSTRAP=1` for unstable interfaces even
+  with stable rustc. Check compiler and Prelude versions together. Use
+  `rust_binary` for Rust main or `cxx_module_binary` for a C++ main that
+  imports modules. Check archive order separately from Rust dependency sharing.
+- **Verify.** Inspect the final link inputs. Expect one aggregate Rust archive
+  with cmk or individual rlibs with advanced linking. Run the same CLI and
+  RPC tests for each supported entry point and configuration. Cover errors,
+  cancellation, bounded streaming and shutdown with work in flight.
 
 ## Developing cmk
 

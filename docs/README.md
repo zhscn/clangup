@@ -19,7 +19,7 @@ Use this index to find the right guide for your workflow.
 | [Daily CMake workflow](cmake/workflow.md) | Scaffolding with `cmk new`/`init`, adopting existing or foreign CMake trees, presets vs. multi-config sanitizers, automatic reconfiguration, `build`/`run`/`test`/`install`/`tu`, `fmt`/`lint`, `ccache`, `env`/`shell`, `cmk.user.yaml`, and IDE setup. |
 | [C++20 and C++23 modules](cmake/cxx-modules.md) | `import std;` with CMake 4.5+, skipping unused partition BMIs with `4.5.1-clangup.1`, directory-based targets via `CmkModules.cmake`, static layout & dependency graph checks (`cmk modules check`), `cmk prepare`, and exporting modular libraries. |
 | [External dependency store & recipes](cmake/dependencies.md) | Choosing between `FetchContent` and `cmk` recipes, content-addressed caching, patches, `.cmk-exports`, `pkg-config`, prerequisite ordering (`needs`), `cmk dev` local checkout overlays, and `cmk clean`. |
-| [In-tree Rust crates](cmake/rust.md) | Building Cargo `staticlib` crates through CMake `find_package()`, generated headers (`cxxbridge` / `cbindgen`), cross-language ThinLTO, static archive cycles, and calling Rust from C++ modules. |
+| [In-tree Rust crates](cmake/rust.md) | Cargo workspace aggregation, bidirectional CXX calls from modules, generated headers, cross-language ThinLTO and static archive extraction. |
 | [CLion integration](../integrations/clion-cmk/README.md) | Installing and configuring the JetBrains CLion plugin that delegates `cmk-*` presets to `cmk config --if-stale`. |
 
 ## 3. Buck2 C++ module projects (`rules_cppm`)
@@ -36,7 +36,7 @@ Use this index to find the right guide for your workflow.
 | [Linking and deployment](buck2/linking.md) | Static/PIC/shared link styles, local cache upload policies, linking re-exported modules, Linux `RUNPATH` and `runtime_dependency_handling`, staging SDK deliveries, ABI compatibility, and GNU BFD nuances. |
 | [Debug information and coverage](buck2/instrumentation.md) | Clang Split DWARF (`[dwp]`), Clang source-based coverage (`llvm-profdata` / `llvm-cov`), and GCC `gcov` (`[gcno]`). |
 | [Developer tools & `cmk` BXL checks](buck2/tools.md) | Single-TU builds, compilation databases, `cmk fmt`/`lint`/`check`/`prepare`/`impact`/`modules check` via embedded BXL, mixed CMake+Buck2 workspace selection, and explaining rebuilds. |
-| [Interoperability and extensions](buck2/extensions.md) | Prelude interoperability, bidirectional Rust FFI, Starlark module wrappers, and the GCC 16 backend (`--gcc`). |
+| [Interoperability and extensions](buck2/extensions.md) | Prelude interoperability, [advanced Rust linking](buck2/extensions.md#advanced-rust-linking), Rust and C++ entry points, Starlark module wrappers and the GCC 16 backend (`--gcc`). |
 | [Developing the Buck2 template](buck2/development.md) | Architecture boundaries, repository entry points, running the integration suite (`buck2/tests/ci.py`), compiler compatibility probes, and planning benchmarks. |
 
 ## 4. Reference & release policy

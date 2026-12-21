@@ -19,6 +19,98 @@ C++ executable to a Rust library. Match the runtime libraries to the
 final link driver. For example, the Rust link in the fixture receives
 `-lc++` from the module's `exported_linker_flags`.
 
+### Advanced Rust linking
+
+When several C++ libraries consume Rust crates that share dependencies,
+each Rust `staticlib` can bundle another copy of those dependencies.
+For a single Rust delivery unit, [Cargo aggregation](../cmake/rust.md#aggregate-rust-dependencies-for-each-final-link)
+works well. If executables and tests need different subsets of the graph,
+Prelude can supply individual Rust libraries to the native linker. This
+keeps each component's dependencies on its own target.
+
+In `buck/toolchains/BUCK`, register the Rust toolchain alongside the
+starter's existing toolchains. If a Rust toolchain is already registered,
+edit that declaration and remove any `nightly_features = False` setting.
+
+```python
+load("@prelude//toolchains:rust.bzl", "system_rust_toolchain")
+load(":defs.bzl", "default_toolchains")
+
+default_toolchains()
+
+system_rust_toolchain(
+    name = "rust",
+    default_edition = "2021",
+    advanced_unstable_linking = True,
+    visibility = ["PUBLIC"],
+)
+```
+
+The [pinned launcher](../../buck2/template/buck2) bundles a Prelude that
+can use a stable rustc with its matching target standard library. Prelude
+sets [`RUSTC_BOOTSTRAP=1`](https://doc.rust-lang.org/unstable-book/compiler-environment-variables/RUSTC_BOOTSTRAP.html)
+on compiler actions to enable unstable options and internal attributes.
+It copies the system sysroot, supplies standard library crates explicitly
+and links an allocator shim. These interfaces can change across Rust
+releases. Test Rust and Buck2 upgrades together and run `./buck2 clean`
+when replacing the system toolchain in place so the copied sysroot is
+refreshed.
+
+### Share a CXX bridge between entry points
+
+In the `rust-cpp-demo` layout, the application uses the same
+[bidirectional CXX declarations](../cmake/rust.md#bidirectional-cxx-calls)
+for both backends. The Buck2 project declares these dependencies.
+
+| Target | Rule and inputs |
+| --- | --- |
+| `:rust_rpc` | `rust_library` consuming generated protobuf bindings, tonic, Tokio and CXX |
+| `:rust_cli` | `rust_library` depending on `:rust_rpc`, clap and CXX |
+| `:generate` | `genrule` running a host `rust_binary` built with `cxx-gen` over both bridge declarations |
+| `:bridge` | `cxx_library` compiling the generated `bridge.cc`, exporting the header directory and depending on `:rust_cli` |
+| `:cpp_core` | `cxx_module` depending on `:bridge` and implementing the callbacks |
+
+[Reindeer](https://github.com/facebookincubator/reindeer) can generate
+third-party crate targets from the Cargo workspace ahead of time. Keep
+first-party targets in the project. Compile the CXX runtime (`cxx.cc`)
+with the same C++ toolchain as the bridge. Declare the generated header
+directory as a build input so module scans can read it before compilation.
+
+With these libraries in place, the entry point is a top-level target choice.
+The example uses `static_pic` for a Linux PIE and LLD to resolve backward
+archive references from the bridge into the module.
+
+```python
+load("@rules_cppm//:defs.bzl", "cxx_module_binary")
+
+cxx_module_binary(
+    name = "demo",
+    srcs = ["main.cpp"],
+    link_style = "static_pic",
+    deps = [":cpp_core"],
+)
+
+rust_binary(
+    name = "demo_rust",
+    srcs = ["main.rs"],
+    crate_root = "main.rs",
+    link_style = "static_pic",
+    deps = [":rust_cli", ":cpp_core"],
+)
+```
+
+The C++ main imports the module and calls its entry point. The Rust main
+calls `rust_cli::rust_main()` directly and needs `:cpp_core` to resolve
+the handlers called through CXX. Keep target dependencies acyclic. Advanced
+linking controls how Rust dependencies reach the link. Archive extraction
+still depends on the [native linker](../cmake/rust.md#resolve-callbacks-in-static-archives).
+
+Run the same integration test against both binaries using `sh_test` with
+`$(location :demo)` or `$(location :demo_rust)`. Exercise error propagation,
+disconnects and shutdown during streaming in both debug and release builds.
+Inspect the final link arguments for separate CLI and RPC rlibs and a
+single copy of each shared crate for the selected configuration.
+
 ## Starlark module producers and consumers
 
 Use a macro over `cxx_module` to adapt an upstream source layout. Select
