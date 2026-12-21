@@ -1,31 +1,27 @@
 # clangup & cmk
 
-**Versioned C/C++ toolchains (`clangup`) and a pragmatic CMake project runner (`cmk`) for Linux and macOS.**
+**Versioned C/C++ toolchains (`clangup`) and a pragmatic C++ project runner (`cmk`) for Linux and macOS.**
 
-Keep targets and usage requirements in `CMakeLists.txt`. Keep toolchain selection, multi-config build modes, and external dependencies in `cmk.yaml`, with exact pins recorded in `cmk.lock`.
+- **`clangup`** installs prebuilt, PGO/BOLT-optimized Clang and GCC toolchains (`default`, `libcxx`, `gcc` channels) with consistent C++ runtime ABIs, and manages versioned host installations of `cmake`, `ninja`, and `cmk`.
+- **`cmk`** drives **CMake** projects (Ninja Multi-Config presets, sanitizers, C++20/23 modules, content-addressed external dependencies, in-tree Rust crates, `clang-format`/`clang-tidy`, and IDE presets) — and also scaffolds and checks **Buck2** (`rules_cppm`) C++ module workspaces.
 
-- **`clangup`** installs prebuilt, PGO/BOLT-optimized Clang and GCC toolchains (`default`, `libcxx`, `gcc` channels) so compiler drivers and C++ runtime ABIs stay consistent across CMake, `FetchContent`, and external build scripts. It also manages [versioned installations of CMake, Ninja, and cmk](docs/toolchains.md#installing-build-tools).
-- **`cmk`** drives Ninja Multi-Config builds, sanitizers, single-TU builds, `clang-format`/`clang-tidy`, and IDE presets—and also works on any existing CMake build tree without a `cmk.yaml`.
-
-With cmk 0.10.0 or later, start [Buck2 projects](docs/workflow.md#start-a-buck2-project) with `cmk new demo --buck2`. In the generated rules_cppm workspace, use `cmk modules check //app:app` to inspect its module graph and [`cmk check //app:app --deps`](docs/workflow.md#check-buck2-targets) for formatting and lint.
+Supported platforms: Linux (`x86_64`, `aarch64`) and macOS (Apple Silicon / `aarch64`). The embedded Buck2 starter currently targets Linux `x86_64`.
 
 ## Installation
 
-Install prebuilt `clangup` and `cmk` binaries on Linux (x86-64 or ARM64) or macOS (Apple Silicon):
+Install prebuilt `clangup` and `cmk` binaries:
 
 ```sh
 curl -fsSL https://dl.clangup.dev/install.sh | sh
 ```
 
-Run the installer again to update both commands to the latest stable release. Replace `| sh` with `| sh -s -- --completion bash` to install shell completions for both commands. Fish and Zsh users can select `fish` or `zsh`. For Zsh, add the printed directory to `fpath` before running `compinit`.
+Run the installer again to update both commands to the latest stable release. To also install shell completions, replace `| sh` with `| sh -s -- --completion zsh` (supports `bash`, `fish`, or `zsh`; for Zsh, add the printed directory to `fpath` before `compinit`).
 
-The installer writes to `~/.local/bin` by default (override with `CLANGUP_BIN_DIR` or `--bin-dir`). You can also install from source with Go or download binaries from [GitHub Releases](https://github.com/zhscn/clangup/releases):
+By default, binaries install to `~/.local/bin` (override with `CLANGUP_BIN_DIR` or `--bin-dir`). Add it to `PATH` if needed (`export PATH="$HOME/.local/bin:$PATH"`). You can also download verified binaries and the CLion plugin from [GitHub Releases](https://github.com/zhscn/clangup/releases), or build from source with Go:
 
 ```sh
 go install ./cmd/clangup ./cmd/cmk
 ```
-
-Add the installation directory to `PATH` if needed. With the default directory, run `export PATH="$HOME/.local/bin:$PATH"` in your shell.
 
 ## Quickstart
 
@@ -36,9 +32,9 @@ clangup install libcxx    # bundled static libc++ + LLD on Linux (x86-64-v3); Ap
 clangup default libcxx
 ```
 
-On older x86-64 Linux CPUs, select `default` in place of `libcxx` throughout the quickstart. See [Managing toolchains](docs/toolchains.md) for the `default`, `libcxx`, and `gcc` channel matrix.
+On older x86-64 Linux CPUs without x86-64-v3, use `default` instead of `libcxx`. See [Managing toolchains](docs/toolchains.md) for the `default`, `libcxx`, and `gcc` channel matrix and host requirements.
 
-### 2. Create and run a project
+### 2. Start a CMake project
 
 ```sh
 cmk new hello --toolchain libcxx --asan
@@ -48,23 +44,43 @@ cmk run -c Asan
 cmk test
 ```
 
-New projects pin CMake 4.5.1 and Ninja 1.13.2 in `cmk.yaml`. The first build downloads both tools, checks their SHA256 digests and records the selected packages in `cmk.lock`. Commit both project files.
+New CMake projects pin CMake `4.5.1` and Ninja `1.13.2` in `cmk.yaml`. The first configure downloads and verifies both tools and records their SHA-256 digests in `cmk.lock` (commit both files). Pass `--modules` to scaffold a C++23 named module library, application, and CTest suite.
 
-For an existing CMake project, generate `cmk.yaml` with `cmk init`, or run `cmk build`, `run`, `test`, `tu`, `fmt`, and `lint` directly against an already-configured build directory without `cmk.yaml`.
+For an existing CMake repository, generate `cmk.yaml` with `cmk init`, or run `cmk build`, `run`, `test`, `tu`, `fmt`, and `lint` directly against an already-configured build tree without `cmk.yaml`.
 
-### 3. Everyday commands
+### 3. Or start a Buck2 module project
 
 ```sh
-cmk build app -j8               # build targets in the default configuration (Debug)
-cmk build -c Release            # switch configuration without reconfiguring CMake
-cmk run app -- --port 8080      # build and run with arguments
-cmk tu src/parser.cc            # compile a single translation unit without linking
-cmk fmt --staged                # format staged C/C++ files with clang-format
-cmk lint --branch               # run clang-tidy on branch changes
-cmk doctor                      # inspect toolchain, build trees, modules, and store
+cmk new demo --buck2              # Clang starter (or add --gcc for GCC 16)
+cd demo
+./buck2 run toolchains//:doctor
+./buck2 test //math:math
+./buck2 run //app:app -m release
+cmk check //app:app --deps        # Clang only: run clang-format and clang-tidy via Buck2 BXL
 ```
 
-Enable shell completion for Bash, Zsh, Fish, or PowerShell:
+See the [Buck2 guide](docs/buck2/README.md) for prerequisites (DotSlash, Python 3.11+, LLVM/GCC) and workspace setup.
+
+### 4. Everyday commands
+
+```sh
+# CMake workflow
+cmk build app -j8                 # build targets in the default configuration (Debug)
+cmk build -c Release              # switch configuration without reconfiguring CMake
+cmk run app -- --port 8080        # build and run with arguments
+cmk tu src/parser.cc              # compile a single translation unit without linking
+cmk fmt --staged                  # format staged C/C++ files with clang-format
+cmk lint --branch                 # run clang-tidy on branch changes
+cmk doctor                        # inspect toolchain, build tools, trees, modules, and store
+
+# Buck2 developer checks (cmk BXL)
+cmk modules check //app:app       # validate module visibility, imports, and re-exports
+cmk fmt --diff //app:app          # read-only format check on Buck2 targets
+cmk lint //app:app -m release     # clang-tidy using configured Buck2 commands & BMIs
+cmk prepare --buck2 app/main.cc   # materialize a single-file compile_commands.json
+```
+
+Enable interactive shell completions for Bash, Zsh, Fish, or PowerShell:
 
 ```sh
 source <(clangup completion zsh) && source <(cmk completion zsh)
@@ -72,27 +88,31 @@ source <(clangup completion zsh) && source <(cmk completion zsh)
 
 ## Documentation
 
-Documentation is split into **core tools** (for every C/C++ project), **specialized features** (opt-in when needed), and **reference / internals**.
+Browse the full [Documentation Index](docs/README.md), or jump directly to a topic:
 
-### Core tools
+### Toolchains & build tools
 
-- **[Managing toolchains (`clangup`)](docs/toolchains.md)** — Channels (`default`, `libcxx`, `gcc`), installing and pinning releases, offline archive imports, handling deleted upstream releases, and `clangup doctor`.
-- **[Daily CMake workflow (`cmk`)](docs/workflow.md)** — `cmk new`/`init`, foreign CMake trees, presets vs. multi-config sanitizers, auto-reconfigure, `build`/`run`/`test`/`install`/`tu`, `fmt`/`lint`, `ccache`, `env`/`shell`, IDE & CLion setup, and shell completion.
+- **[Managing toolchains (`clangup`)](docs/toolchains.md)** — Channels (`default`, `libcxx`, `gcc`), host requirements, package revisions, installing host build tools (`cmake`, `ninja`, `cmk`), offline archive imports, and handling removed upstream releases.
 
-### Specialized features
+### CMake projects (`cmk`)
 
-- **[C++20 and C++23 modules](docs/cxx-modules.md)** — `import std;` with CMake 4.5+, per-target source discovery with `CmkModules.cmake` (`cmk new --modules`), static layout checks (`cmk modules check`), `cmk prepare` for `clangd`/`clice`, and exporting modular libraries.
-- **[External dependency store & recipes](docs/dependencies.md)** — When to use `FetchContent` vs. `cmk` recipes, content-addressed caching, patches, `cmk dev` local overlays, `.cmk-exports`, `pkg-config`, and prerequisite ordering (`needs`).
-- **[In-tree Rust crates](docs/rust.md)** — Exposing Cargo `staticlib` crates as CMake `find_package()` targets, `cxxbridge`/`cbindgen` generated headers, LTO, and calling Rust from C++ modules.
-
-### Reference & internals
-
-- **[Release policy](docs/releases.md)** — Stable interfaces, distribution checks and release verification.
-- **[Reference manual](docs/reference.md)** — Complete `cmk.yaml` specification, CMake injection & staleness rules, recipe environment contract, CLI flags, `clangup` consumer JSON protocol, and environment variables.
+- **[Daily CMake workflow](docs/cmake/workflow.md)** — `cmk new`/`init`, foreign CMake trees, presets vs. multi-config sanitizers, auto-reconfigure, `build`/`run`/`test`/`install`/`tu`, `fmt`/`lint`, `ccache`, `env`/`shell`, IDE setup, and `cmk doctor`.
+- **[C++20 and C++23 modules](docs/cmake/cxx-modules.md)** — `import std;` with CMake 4.5+, patched CMake (`4.5.1-clangup.1`), `CmkModules.cmake`, static layout & graph checks (`cmk modules check`), `cmk prepare`, and exporting modular libraries.
+- **[External dependency store & recipes](docs/cmake/dependencies.md)** — `FetchContent` vs. `cmk` recipes, content-addressed caching, patches, `cmk dev` local overlays, `.cmk-exports`, `pkg-config`, and prerequisite ordering (`needs`).
+- **[In-tree Rust crates](docs/cmake/rust.md)** — Exposing Cargo `staticlib` crates as CMake `find_package()` targets, `cxxbridge`/`cbindgen` headers, LTO, and calling Rust from C++ modules.
 - **[CLion integration](integrations/clion-cmk/README.md)** — JetBrains CLion plugin delegating `cmk-*` presets to `cmk config --if-stale`.
-- **[Building toolchains](channels/README.md)** — Upstream versions, patches, and the channel release pipeline.
-- **[Linux libc++ module manifest](docs/linux-libcxx-module-manifest.md)** — How `clangup` pairs its static libc++ with its module manifest on Linux.
-- **[Build configurations across C++ dependencies](docs/cxx-build-configurations.md)** — Design notes comparing multi-configuration dependency graphs across Bazel, Cargo, CMake 4.5, and `cmk`.
+
+### Buck2 projects (`rules_cppm`)
+
+- **[Buck2 overview & quickstart](docs/buck2/README.md)** — Creating workspaces with `cmk new --buck2`, `cxx_module`/`cxx_module_binary`, and the complete 10-part Buck2 guide ([workspace](docs/buck2/workspace.md), [modules](docs/buck2/modules.md), [configuration](docs/buck2/configuration.md), [dependencies](docs/buck2/dependencies.md), [linking](docs/buck2/linking.md), [instrumentation](docs/buck2/instrumentation.md), [developer tools & `cmk` checks](docs/buck2/tools.md), [extensions & GCC](docs/buck2/extensions.md), [template development](docs/buck2/development.md)).
+
+### Reference, releases & internals
+
+- **[Reference manual](docs/reference.md)** — Complete `cmk.yaml`, `cmk.user.yaml`, `cmk.lock`, and `cmk.dev.yaml` specifications, CMake injection & staleness rules, recipe environment contract, full `cmk` & `clangup` CLI flags, JSON schemas, and environment variables.
+- **[Release policy](docs/releases.md)** — 1.x public interface guarantees, trying prereleases, checksum/attestation verification, and release publishing.
+- **[Linux libc++ module manifest](docs/internals/linux-libcxx-module-manifest.md)** — How `clangup` pairs static libc++ with its `libc++.modules.json` manifest on Linux.
+- **[Build configurations across C++ dependencies](docs/internals/cxx-build-configurations.md)** — Design notes comparing multi-configuration dependency graphs across Bazel, Cargo, CMake 4.5, `cmk`, and Buck2.
+- **Maintainer guides**: [Building toolchain channels](channels/README.md) · [Patched CMake & Ninja tools](tools/README.md) · [Docker builder & seed images](docker/clangup-seed/README.md) · [Embedded Buck2 template](buck2/README.md).
 
 ## License
 

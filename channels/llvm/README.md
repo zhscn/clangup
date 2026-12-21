@@ -10,7 +10,7 @@ the installed compiler builds user programs.
 | `libcxx` | Static libc++, LLD, compiler-rt and libgcc unwinding | x86-64-v3 |
 
 Both Linux packages include libc++ module sources. Projects using `default`
-can select them with `-stdlib=libc++`. The [driver patch](../../docs/linux-libcxx-module-manifest.md)
+can select them with `-stdlib=libc++`. The [driver patch](../../docs/internals/linux-libcxx-module-manifest.md)
 keeps the module manifest paired with the selected library. Both AArch64
 Linux builds target Armv8-A. On Apple Silicon both channels use the SDK's
 libc++ and linker.

@@ -10,7 +10,7 @@ and `cmk <command> --help` for the installed CLI. Use `cmk doctor` to inspect
 project and build state without configuring or building. For host toolchains,
 use `clangup doctor`.
 
-Consult the [workflow guide](https://github.com/zhscn/clangup/blob/main/docs/workflow.md) for
+Consult the [workflow guide](https://github.com/zhscn/clangup/blob/main/docs/cmake/workflow.md) for
 everyday commands and the [reference](https://github.com/zhscn/clangup/blob/main/docs/reference.md)
 for configuration, flags, and environment variables. In the clangup checkout,
 use the docs from the revision being edited.
@@ -135,7 +135,7 @@ it with the output of `cmk modules cmake` before replacing it.
   units so consumers can reach the interface declarations. Libraries use
   a private file set for `.cc`, `.cpp`, `.cxx`, and providers under `detail/`
   at any depth. Only import them from private files.
-  See the [module guide](https://github.com/zhscn/clangup/blob/main/docs/cxx-modules.md)
+  See the [module guide](https://github.com/zhscn/clangup/blob/main/docs/cmake/cxx-modules.md)
   for file sets, platform filtering, `import std;`, and installation.
 - On Linux, the `default` Clang channel can use bundled libc++ for
   `import std;`. Include `-stdlib=libc++` in `cmake.variables.CMAKE_CXX_FLAGS`
@@ -226,7 +226,7 @@ when it is built. Both `cmk build` and direct `cmake --build` use the same
 Cargo dependency. Cargo checks for changes and keeps outputs separate for
 each crate and configuration. Consume the generated package with
 `find_package(<cmake-name> REQUIRED)` and link `<cmake-name>::<cmake-name>`.
-See the [Rust workflow](https://github.com/zhscn/clangup/blob/main/docs/rust.md)
+See the [Rust workflow](https://github.com/zhscn/clangup/blob/main/docs/cmake/rust.md)
 and [field reference](https://github.com/zhscn/clangup/blob/main/docs/reference.md#rustname).
 
 With `cxxbridge: true`, arrange for the crate's build script to write

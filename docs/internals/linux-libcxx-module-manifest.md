@@ -29,7 +29,7 @@ The manifest lookup depends on which query the build uses.
 
 ## How the local patch selects a manifest
 
-For Linux targets using libc++, [the clangup patch](../channels/patches/0001-clang-linux-libcxx-manifest.patch) checks the `-B` directories in command-line order. It selects the first directory that contains both a manifest and an eligible library. Either `libc++.a` or `libc++.so` qualifies by default. With `-static`, `-static-pie`, or `-static-libstdc++`, this check requires `libc++.a`.
+For Linux targets using libc++, [the clangup patch](../../channels/patches/0001-clang-linux-libcxx-manifest.patch) checks the `-B` directories in command-line order. It selects the first directory that contains both a manifest and an eligible library. Either `libc++.a` or `libc++.so` qualifies by default. With `-static`, `-static-pie`, or `-static-libstdc++`, this check requires `libc++.a`.
 
 If no directory qualifies, Clang falls back to the upstream lookup. The `-nostdlib` option still yields `<NOT PRESENT>`. The patch leaves the link command unchanged and does not inspect extra search paths passed directly to the linker. If you use `-L` to select another libc++ installation, make sure the headers and manifest come from that installation too.
 
@@ -56,7 +56,7 @@ Run the following Bash example on Linux. Set `CXX` to the compiler executable yo
 
 With unpatched LLVM 23, the first query returns the manifest under `static` and the second returns the one under `shared`. With the patch, both should select `static`. Reverse the two `-B` arguments and both should select `shared` by default. With that reversed order, adding `-static-libstdc++` to the dedicated manifest query should make it select `static` again.
 
-To verify an installed toolchain, set `prefix` to its installation directory and run the [release check](../channels/build/verify-linux-libcxx.sh) from the repository root. The example uses x86-64. On AArch64, replace the target triple with `aarch64-pc-linux-gnu`. For the `default` channel, append `-stdlib=libc++`.
+To verify an installed toolchain, set `prefix` to its installation directory and run the [release check](../../channels/build/verify-linux-libcxx.sh) from the repository root. The example uses x86-64. On AArch64, replace the target triple with `aarch64-pc-linux-gnu`. For the `default` channel, append `-stdlib=libc++`.
 
 ```bash
 bash channels/build/verify-linux-libcxx.sh "$prefix" x86_64-pc-linux
@@ -76,7 +76,7 @@ bash channels/build/verify-cmake-modules.sh "$prefix"
 ## Maintain the patch across LLVM upgrades
 
 Both Clang channels use the Linux patch list in
-[releases.json](../channels/releases.json). The build hashes the shared
+[releases.json](../../channels/releases.json). The build hashes the shared
 patch file and records its digest in the CI build record for each Linux
 target. macOS builds use unpatched LLVM sources.
 

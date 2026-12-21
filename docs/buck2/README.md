@@ -15,8 +15,9 @@ For individual tasks, jump to the [guides](#guides).
 ## Start a project
 
 Run cmk outside any existing Buck2 workspace and choose a new directory.
-The cmk binary contains the launcher, configuration, toolchains and example
-sources. Git fetches the latest stable rules_cppm release. To pin the rules,
+The cmk binary embeds the launcher, configuration, toolchains, and example
+sources, fetches the latest stable `rules_cppm` release (`v0.5.0+`) via Git
+into `buck/rules_cppm/`, and initializes a Git repository. To pin the rules,
 use `--buck2=v0.5.0`. For GCC 16 add `--gcc`.
 
 ```sh

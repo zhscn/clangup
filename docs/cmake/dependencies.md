@@ -5,19 +5,19 @@
 ## When to use `FetchContent` vs. `cmk` dependencies
 
 - **Use CMake `FetchContent` / CPM** for lightweight, CMake-native libraries. Because `cmk` injects `CMAKE_TOOLCHAIN_FILE` (and `CC`/`CXX`), subbuilds automatically inherit your `clangup` compiler and C++ runtime ABI.
-- **Use `cmk.yaml` `dependencies:`** for dependencies using Autotools/Make/Meson/custom scripts, requiring source patches, or taking long enough to compile that sharing one content-addressed build across worktrees pays off.
+- **Use `cmk.yaml` `dependencies:`** for dependencies using Autotools/Make/Meson/custom build scripts, requiring source patches, or taking long enough to compile that sharing one content-addressed build across checkouts pays off.
 
 | Owner | Responsibility |
 | --- | --- |
 | `cmk.yaml` + `cmk.lock` | Source revision, patches, toolchain identity, prerequisites (`needs`), and cache stamp. |
 | Project-owned Bash recipe (`cmk/deps/*.sh`) | How to build the dependency and which CMake variables expose its outputs. |
-| Consuming `CMakeLists.txt` | Standard `find_package(...)` or imported targets—no `cmk`-specific CMake commands. |
+| Consuming `CMakeLists.txt` | Standard `find_package(...)` or imported targets — no `cmk`-specific CMake commands. |
 
 ---
 
 ## 1. Adding, syncing, updating, and patching dependencies
 
-`cmk add` adds an entry to `cmk.yaml` and creates an executable Bash recipe stub under `cmk/deps/<name>.sh`:
+`cmk add` appends an entry to `cmk.yaml` and creates an executable Bash recipe stub under `cmk/deps/<name>.sh`:
 
 ```sh
 # Archive source (sha256 is optional in cmk.yaml and pinned in cmk.lock)
@@ -50,7 +50,7 @@ Commit `cmk.yaml`, `cmk.lock`, and `cmk/deps/*.sh`. Refresh floating Git refs la
 
 ### Source patches
 
-List project-relative unified diffs under `patches` (applied with `patch -p1` before the recipe runs; patch contents are hashed into the store key):
+List project-relative unified diff globs under `patches` (applied with `patch -p1` to `$CMK_SRC` before the recipe runs; patch paths and contents are hashed into the store key):
 
 ```yaml
 dependencies:
@@ -68,17 +68,24 @@ dependencies:
 When co-developing a dependency in a local directory, register a machine-local override in gitignored `cmk.dev.yaml` without modifying `cmk.yaml` or `cmk.lock`:
 
 ```sh
-cmk dev fmt ../fmt          # build incrementally against ../fmt
-cmk build                   # rebuilds ../fmt and relinks dependents if outputs changed
+cmk dev fmt ../fmt          # redirect fmt to a local checkout
+cmk build                   # rebuilds ../fmt incrementally and relinks dependents if outputs changed
 cmk dev                     # list active overrides
-cmk dev --drop fmt          # return to the pinned store entry
+cmk dev --drop fmt          # remove one override (or --drop with no args to drop all)
 ```
+
+How `cmk dev` works:
+- Each override builds into a mutable store entry (`<store>/dev/<name>-<hash12>/`) that preserves `work/` across source edits for incremental rebuilds while recreating `prefix/` cleanly on every run.
+- Source changes are detected via Git `HEAD` plus dirty/untracked files (or a full directory hash outside Git). Stamps for overridden dependencies and their transitive dependents are quarantined in `cmk.dev.yaml` so they never leak into `cmk.lock`.
+- Patches listed in `cmk.yaml` are **not** applied to `cmk dev` checkouts (apply or edit changes directly in the local tree).
+- Run `cmk sync --force <dep>` if a big change requires wiping the mutable `work/` tree.
+- `--locked` rejects active `cmk.dev.yaml` overrides.
 
 ### Store maintenance (`cmk clean`)
 
 ```sh
-cmk clean                   # list store entries (* = referenced by this project's cmk.lock)
-cmk clean --prune           # delete unreferenced store entries
+cmk clean                   # list store entries (* = referenced by cmk.lock, d = dev overlay)
+cmk clean --prune           # delete unreferenced non-dev store entries (skips locked entries)
 cmk clean --all             # wipe the entire store and archive download cache
 ```
 
@@ -88,28 +95,30 @@ cmk clean --all             # wipe the entire store and archive download cache
 
 ### Default: CMake package root (`<cmake-name>_ROOT`)
 
-When a recipe installs a CMake package into `$CMK_PREFIX`, `cmk` passes `-D<cmake-name>_ROOT=<prefix>` to the project's configure step automatically (`cmake-name` defaults to the dependency key):
+When a recipe installs a CMake package into `$CMK_PREFIX`, `cmk` automatically passes `-D<cmake-name>_ROOT=<prefix>` to the project's configure step (`cmake-name` defaults to the dependency key):
 
 ```cmake
 find_package(BitCount REQUIRED)
 target_link_libraries(app PRIVATE BitCount::BitCount)
 ```
 
+Once a dependency is synced, `cmk.yaml` strings (such as `cmake.variables` or `env`) can also reference its installed prefix via `${DEP_<NAME>}` (`<NAME>` uppercased with non-alphanumerics mapped to `_`).
+
 ### Custom variables: `$CMK_PREFIX/.cmk-exports`
 
-To pass different variables (for example, pointing directly at a config directory, archive, or build tree), write **one configure argument per line** to `$CMK_PREFIX/.cmk-exports`:
+To pass different configure arguments (for example, pointing directly at a config directory, archive, or build tree), write **one complete argument per line** to `$CMK_PREFIX/.cmk-exports`:
 
 ```bash
 printf '%s\n' "-DBitCount_DIR=$CMK_WORK/cmake" > "$CMK_PREFIX/.cmk-exports"
 ```
 
-- Presence of `.cmk-exports` replaces the default `-D<cmake-name>_ROOT=...` argument (an empty file suppresses it completely—useful for build-only tools or `pkg-config`-only recipes).
-- `cmk` trims whitespace, skips blank lines and `#` comments, and passes each remaining line as a single argument without shell quote parsing.
+- Presence of `.cmk-exports` replaces the default `-D<cmake-name>_ROOT=...` argument (an empty file suppresses it completely — useful for build-only tools or `pkg-config`-only recipes).
+- `cmk` trims whitespace, skips blank lines and `#` comments, and passes each remaining line verbatim without shell quote parsing.
 - `-DName=value` lines are also mirrored into `CMakeUserPresets.json`.
 
 ### Consuming a `pkg-config` module
 
-If a recipe installs `.pc` files under `lib/pkgconfig`, `lib64/pkgconfig`, or `share/pkgconfig` inside `$CMK_PREFIX`, `cmk` prepends those directories to `PKG_CONFIG_PATH` automatically:
+If a recipe installs `.pc` files under `lib/pkgconfig`, `lib64/pkgconfig`, or `share/pkgconfig` inside `$CMK_PREFIX`, `cmk` automatically prepends those directories to `PKG_CONFIG_PATH`:
 
 ```cmake
 find_package(PkgConfig REQUIRED)
@@ -117,7 +126,7 @@ pkg_check_modules(BitCount REQUIRED IMPORTED_TARGET bitcount)
 target_link_libraries(app PRIVATE PkgConfig::BitCount)
 ```
 
-For static archives that require `Libs.private` / `Requires.private`, scope `--static` to that lookup:
+For static archives requiring `Libs.private` / `Requires.private`, scope `--static` to that lookup:
 
 ```cmake
 block()
@@ -126,11 +135,11 @@ block()
 endblock()
 ```
 
-Check which copy `pkg-config` picked with `cmk shell -- pkg-config --variable=prefix bitcount`.
+Verify which copy `pkg-config` resolves with `cmk shell -- pkg-config --variable=prefix bitcount`.
 
 ### No-install build-tree exports
 
-`cmk` retains both `$CMK_SRC` and `$CMK_WORK` alongside `$CMK_PREFIX` in the store, so recipes for libraries that lack an install step can export them directly:
+`cmk` retains `$CMK_SRC` and `$CMK_WORK` alongside `$CMK_PREFIX` in the store, so recipes for libraries without an install target can export them directly:
 
 ```bash
 cat > "$CMK_PREFIX/.cmk-exports" <<EOF
@@ -141,13 +150,13 @@ EOF
 
 ### Libraries that export C++ named modules
 
-Prefer installing the library's CMake package with `FILE_SET CXX_MODULES` and `install(EXPORT ... CXX_MODULES_DIRECTORY ...)` so CMake compiles BMIs for each consumer configuration. See [Installing and exporting libraries with C++ modules](cxx-modules.md#5-installing-and-exporting-libraries-with-c-modules).
+Install the library's CMake package with `FILE_SET CXX_MODULES` and `install(EXPORT ... CXX_MODULES_DIRECTORY ...)` so CMake compiles BMIs for each consumer configuration. See [Installing and exporting libraries with C++ modules](cxx-modules.md#5-installing-and-exporting-libraries-with-c-modules).
 
 ---
 
 ## 3. Complete offline example: a library without a package file
 
-This self-contained example builds a small library with `$CXX` and `$AR`, exports its paths via `.cmk-exports`, and wraps them in an imported target.
+This self-contained example compiles a vendored library with `$CXX` and `$AR`, exports its paths via `.cmk-exports`, and wraps them in an imported CMake target.
 
 1. Create the vendored library and caller:
    ```bash
@@ -218,7 +227,7 @@ This self-contained example builds a small library with `$CXX` and `$AR`, export
 
 ---
 
-## 4. Prerequisite recipes (`needs`) and rebuild triggers
+## 4. Prerequisite recipes (`needs`) and early cutoff
 
 When recipe `packetstats` lists `needs: [bitcount]`, `cmk` builds `bitcount` first and supplies `CMK_DEP_BITCOUNT_PREFIX` (along with transitive `CMAKE_PREFIX_PATH` and `PKG_CONFIG_PATH`) to `packetstats`.
 
@@ -227,8 +236,8 @@ When recipe `packetstats` lists `needs: [bitcount]`, `cmk` builds `bitcount` fir
 | Top-level CMake project | `.cmk-exports` (or default `_ROOT`) of every declared dependency. |
 | Dependent recipe (`needs`) | `CMK_DEP_<NAME>_PREFIX` for direct prerequisites, plus transitive `CMAKE_PREFIX_PATH` and `PKG_CONFIG_PATH` (not another recipe's `.cmk-exports`). |
 
-After a recipe finishes, `cmk` hashes the installed **`$CMK_PREFIX` tree** (including `.cmk-exports`) to decide whether downstream recipes need to rebuild. If a downstream recipe depends on files left only in `$CMK_WORK`, install them into `$CMK_PREFIX` or write a digest marker into `$CMK_PREFIX`.
+After a recipe succeeds, `cmk` hashes the installed **`$CMK_PREFIX` tree** (including `.cmk-exports`) and records it in `.cmk-complete.json`. Downstream recipes include that output hash — rather than the upstream source hash — in their cache keys, providing early cutoff whenever an upstream rebuild produces a byte-identical install tree. If a downstream recipe consumes files left only in `$CMK_WORK`, install them into `$CMK_PREFIX` or write a digest marker into `$CMK_PREFIX`.
 
-> Remember that switching from `Debug` to `Asan` reuses cached dependencies by default. To instrument an external dependency with sanitizers, set its compile/link flags inside the recipe or `dependencies.<name>.env` (both participate in the cache key).
+> Switching between `Debug` and `Asan` reuses cached dependencies by default. To instrument an external dependency with sanitizers, pass those compile/link flags inside the recipe or `dependencies.<name>.env` (both participate in the cache key).
 
-See the [Reference Manual](reference.md#3-dependency-store-and-recipe-contract) for the complete recipe environment contract and cache identity inputs.
+See the [Reference manual](../reference.md#3-dependency-store-and-recipe-contract) for the complete recipe environment contract and cache identity inputs.

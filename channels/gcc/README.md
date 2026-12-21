@@ -1,7 +1,9 @@
 # Building GCC
 
 The `gcc` channel uses GCC's [profiled bootstrap](https://gcc.gnu.org/install/build.html)
-to build C and C++ compilers, libgcc and libstdc++. The host GCC builds
+to build C and C++ compilers, libgcc and libstdc++ for `x86_64-unknown-linux-gnu`
+(glibc ≥ 2.17), `aarch64-unknown-linux-gnu` (glibc ≥ 2.28), and
+`arm64-apple-darwin` (macOS ≥ 14.0). The host GCC builds
 stage 1, which builds the instrumented compiler. Training compiles GCC
 itself. The final stage uses the recorded counts to build the distribution.
 

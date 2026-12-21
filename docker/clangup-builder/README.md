@@ -30,4 +30,6 @@ docker build \
   -t clangup-builder:1 .
 ```
 
-Published tags are `1` and `latest`.
+Published tags are immutable version numbers (`1`, …) and `latest` via
+[`.github/workflows/clangup-builder.yml`](../../.github/workflows/clangup-builder.yml),
+which refuses to overwrite an existing version tag.

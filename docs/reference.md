@@ -1,10 +1,11 @@
 # Reference Manual
 
-This document specifies `cmk.yaml`, CMake configure injection and staleness rules, the external dependency store and recipe contract, lock/overlay files, CLI flags for `cmk` and `clangup`, and environment variables.
+This document specifies `cmk.yaml`, `cmk.user.yaml`, `cmk.lock`, and `cmk.dev.yaml`; CMake injection and staleness rules; the external dependency store and recipe contract; complete `cmk` and `clangup` CLI flags and JSON interfaces; and environment variables and filesystem paths.
 
-For task-oriented guides, see:
-- **Core tools**: [Toolchains (`clangup`)](toolchains.md) · [Daily CMake workflow (`cmk`)](workflow.md)
-- **Specialized features**: [C++20/23 modules](cxx-modules.md) · [External dependencies & recipes](dependencies.md) · [In-tree Rust crates](rust.md)
+For task-oriented guides, see the [Documentation Index](README.md):
+- **Toolchains**: [Managing toolchains (`clangup`)](toolchains.md)
+- **CMake projects**: [Daily CMake workflow](cmake/workflow.md) · [C++20/23 modules](cmake/cxx-modules.md) · [Dependencies & recipes](cmake/dependencies.md) · [In-tree Rust crates](cmake/rust.md)
+- **Buck2 projects**: [Buck2 guide](buck2/README.md) · [Buck2 developer tools & `cmk` checks](buck2/tools.md)
 
 **Sections:** [1. `cmk.yaml`](#1-cmkyaml-specification) · [2. Injection & staleness](#2-toolchain-injection-and-staleness-model) · [3. Dependency store & recipes](#3-dependency-store-and-recipe-contract) · [4. Project state files](#4-project-state-files) · [5. CLI reference](#5-cli-reference) · [6. Environment & paths](#6-environment-variables-and-filesystem-layout)
 
@@ -14,7 +15,7 @@ For task-oriented guides, see:
 
 `cmk.yaml` resides at the project root, declares `version: 1`, and rejects unknown fields (`KnownFields` strict decoding).
 
-For CMake projects, `cmk new` pins CMake 4.5.1 and Ninja 1.13.2. `cmk init` leaves both versions unset. The defaults in the tables below apply when a field is omitted.
+For CMake projects, `cmk new` pins CMake `4.5.1` and Ninja `1.13.2`. `cmk init` leaves both versions commented out. The defaults in the tables below apply when a field is omitted.
 
 ### Editor JSON Schema
 
@@ -95,6 +96,7 @@ rust:
     cxxbridge: true
     headers: [rust_cli/api.h]
     features: ["derive"]
+    lto: linker-plugin
     env:
       CARGO_NET_OFFLINE: "false"
 
@@ -123,29 +125,29 @@ lint:
 Maps host platforms to `clangup` selectors (`<channel>` or `<channel>@<version>-<release>`).
 
 - **Allowed keys**: `linux-x86_64`, `linux-aarch64`, `macos-x86_64`, `macos-aarch64`, `linux`, `macos`, `default`.
-- **Resolution order**: exact `<os>-<arch>` -> `<os>` -> `default`.
-- **Fallback**: when `toolchain` is omitted or no key matches the host, `cmk` uses `CC`/`CXX` from the environment or discovers `clang`/`clang++`, `gcc`/`g++`, or `cc`/`c++` on `PATH`.
+- **Resolution order**: exact `<os>-<arch>` → `<os>` → `default`.
+- **Fallback**: when `toolchain` is omitted or no key matches the host, `cmk` uses `CC`/`CXX` from the environment (pairing a missing companion compiler automatically) or discovers `clang`/`clang++`, `gcc`/`g++`, or `cc`/`c++` on `PATH`.
 
 #### `cmake`
 
 | Field | Type | Default | Description |
 | --- | --- | --- | --- |
-| `version` | `string` | `""` | A numeric version such as `"4.5.1"` selects Kitware’s release. Use `"4.5.1-clangup.1"` to select the [patched CMake package](cxx-modules.md#pair-interfaces-with-implementation-partitions) from `tools/cmake/`. Both report CMake 4.5.1. The full package version is pinned per platform in `cmk.lock`. When omitted, `cmk` uses `cmake`/`ctest` from `PATH`. |
-| `ninja` | `string` | `""` | Managed Ninja version (dotted numbers, e.g. `"1.13.2"`) downloaded from `clangup` R2 tool releases (`tools/ninja/`) and pinned per platform in `cmk.lock`. Automatically injected as `CMAKE_MAKE_PROGRAM` for Ninja generators unless overridden. When omitted, `cmk` uses `ninja` from `PATH`. |
-| `generator` | `string` | `"Ninja Multi-Config"` | CMake generator shared by every preset. |
+| `version` | `string` | `""` | Numeric versions (e.g. `"4.5.1"`) select Kitware releases. A `-clangup.N` suffix (e.g. `"4.5.1-clangup.1"`) selects the [patched CMake package](cmake/cxx-modules.md#pair-interfaces-with-implementation-partitions) from `tools/cmake/`. Both report `4.5.1`. Pinned per platform in `cmk.lock`. When omitted, uses `cmake`/`ctest` from `PATH`. |
+| `ninja` | `string` | `""` | Managed Ninja version (dotted numbers, e.g. `"1.13.2"`) downloaded from `clangup` R2 (`tools/ninja/`) and pinned per platform in `cmk.lock`. Automatically injected as `CMAKE_MAKE_PROGRAM` for Ninja generators unless overridden. When omitted, uses `ninja` from `PATH`. |
+| `generator` | `string` | `"Ninja Multi-Config"` | CMake generator shared by every preset. Multi-config detection matches generators containing `Multi-Config`, starting with `Visual Studio`, or equal to `Xcode`. |
 | `default-preset` | `string` | `"default"` (or sole preset) | Preset selected when `-p/--preset` and `-b/--build` are omitted. Required when multiple presets exist without one named `default`. |
 | `default-configuration` | `string` | First entry in `configurations` (`"Debug"`) | Active configuration for multi-config presets when `-c/--config` is omitted. Disallowed with a single-config generator. |
-| `compile-commands` | `string` | `""` (`"default"` in `cmk init`) | Controls `./compile_commands.json` mirroring at the project root: `"default"` (uses `default-configuration`), `"none"`/`""` (disabled), or any configured configuration name (e.g. `"Asan"`). |
-| `user-presets` | `bool` | `true` | Emit `CMakeUserPresets.json` (`cmk-<preset>`) in the project root during configure. |
+| `compile-commands` | `string` | `""` (`"default"` in `cmk init`/`new`) | Controls `./compile_commands.json` mirroring at the project root: `"default"`, `"none"`/`""` (disabled), or any configured configuration name (multi-config only). |
+| `user-presets` | `bool` | `true` | Emit or merge `CMakeUserPresets.json` (`cmk-<preset>`) in the project root during configure. |
 | `launcher` | `string` | `""` | Compiler launcher (`ccache` or `sccache`) injected as `CMAKE_<LANG>_COMPILER_LAUNCHER` if found on `PATH`. |
 | `variables` | `map<string, scalar>` | `{}` | Cache variables passed as `-D<NAME>=<VALUE>` (`bool` maps to `ON`/`OFF`). Supports `${VAR}` expansion. |
 | `presets` | `map<string, Preset>` | `{default: {build-dir: build}}` | Named configure/build trees (`^[A-Za-z][A-Za-z0-9_.-]*$`). |
-| `configurations` | `Configuration[]` | `[{name: Debug}, {name: Release}]` | Configurations exposed by multi-config presets (`^[A-Za-z][A-Za-z0-9_]*$`, case-insensitively unique). |
+| `configurations` | `Configuration[]` | `[{name: Debug}, {name: Release}]` | Configurations exposed by multi-config presets (`^[A-Za-z][A-Za-z0-9_]*$`, case-insensitively unique). Disallowed with a single-config generator. |
 
-Use `variables` for persistent cache entries. Pass other configure options after `--`, for example `cmk config -- -Wno-dev`. cmk reserves the following settings to keep the build tree consistent.
+Use `variables` for persistent cache entries. Pass other configure options after `--`, for example `cmk config -- -Wno-dev`. `cmk` reserves the following settings:
 
-- Cache variables: `CMAKE_CONFIGURATION_TYPES`, `CMAKE_DEFAULT_BUILD_TYPE`, `CMAKE_EXPORT_COMPILE_COMMANDS`, `CMAKE_PROJECT_INCLUDE`, `CMAKE_SUPPRESS_REGENERATION`, `CMAKE_C_COMPILER_LAUNCHER`, `CMAKE_CXX_COMPILER_LAUNCHER`.
-- CLI flags: `-S`, `-B`, `-G`, `--preset`, `--fresh`.
+- **Reserved cache variables**: `CMAKE_CONFIGURATION_TYPES`, `CMAKE_DEFAULT_BUILD_TYPE`, `CMAKE_EXPORT_COMPILE_COMMANDS`, `CMAKE_PROJECT_INCLUDE`, `CMAKE_SUPPRESS_REGENERATION`, `CMAKE_C_COMPILER_LAUNCHER`, `CMAKE_CXX_COMPILER_LAUNCHER` (plus `CMAKE_BUILD_TYPE` when using a multi-config generator).
+- **Reserved CLI flags** (in `cmk config -- ...`): `-S`, `-B`, `-G`, `--preset`, `--preset=...`, `--fresh`.
 
 #### `cmake.presets.<name>`
 
@@ -155,19 +157,17 @@ Use `variables` for persistent cache entries. Pass other configure options after
 | `inherits` | `string` | `""` | Inherit cache variables from a parent preset. Child values take precedence. Cycles are rejected. |
 | `variables` | `map<string, scalar>` | `{}` | Per-preset cache variable overrides. |
 
-For single-config builds, select `generator: Ninja` in `cmake` and set
-`CMAKE_BUILD_TYPE` in the shared or per-preset `variables` map. Multi-config
-generators select a configuration at build time with `-c`.
+For single-config builds, set `generator: Ninja` in `cmake` and specify `CMAKE_BUILD_TYPE` in `cmake.variables` or per-preset `variables`.
 
 #### `cmake.configurations[]`
 
 | Field | Type | Description |
 | --- | --- | --- |
 | `name` | `string` (required) | Configuration identifier (`Debug`, `Release`, `RelWithDebInfo`, `MinSizeRel`, `Asan`, …). |
-| `compile` | `string[]` | Common flags prepended to both `CMAKE_C_FLAGS_<NAME>` and `CMAKE_CXX_FLAGS_<NAME>`. |
-| `c` | `string[]` | C-only flags appended to `CMAKE_C_FLAGS_<NAME>`. |
-| `cxx` | `string[]` | C++-only flags appended to `CMAKE_CXX_FLAGS_<NAME>`. |
-| `link` | `string[]` | Linker flags injected as `CMAKE_{EXE,SHARED,MODULE}_LINKER_FLAGS_<NAME>`. |
+| `compile` | `string[]` | Common flags prepended to both `CMAKE_C_FLAGS_<UPPER>` and `CMAKE_CXX_FLAGS_<UPPER>`. |
+| `c` | `string[]` | C-only flags appended to `CMAKE_C_FLAGS_<UPPER>`. |
+| `cxx` | `string[]` | C++-only flags appended to `CMAKE_CXX_FLAGS_<UPPER>`. |
+| `link` | `string[]` | Linker flags injected as `CMAKE_{EXE,SHARED,MODULE}_LINKER_FLAGS_<UPPER>`. |
 
 For custom configurations (such as `Asan`), supply the complete optimization/debug/sanitizer flag set. Setting flags on standard configurations (`Debug`, `Release`, …) replaces CMake's default flag string for that configuration.
 
@@ -181,96 +181,56 @@ Dependency names match `^[A-Za-z0-9_.-]+$`.
 | `cmake-name` | `string` | Package prefix name exported to CMake as `-D<cmake-name>_ROOT=<store-prefix>` (defaults to `<name>`). |
 | `needs` | `string[]` | Direct `cmk` dependencies consumed by this recipe (cycles rejected; built in topological order). |
 | `source.url` | `string` | Archive URL (`.tar.gz`, `.tgz`, `.tar.bz2`, `.tar.xz`, `.tar.zst`, `.zip`). Mutually exclusive with `source.git`. |
-| `source.sha256` | `string` | Optional 64-hex lowercase SHA-256 digest for `source.url`. Verified on download; whether set or omitted, `cmk.lock` pins the resolved archive digest. |
+| `source.sha256` | `string` | Optional 64-hex lowercase SHA-256 digest for `source.url`. Verified on download; whether set or omitted, `cmk.lock` pins the resolved digest. |
 | `source.git` | `string` | Git repository URL. Requires `source.ref`; mutually exclusive with `source.url`. |
 | `source.ref` | `string` | Git tag, branch, or commit SHA. Resolved to an exact commit hash in `cmk.lock`. |
-| `patches` | `string[]` | Project-relative globs of unified diffs applied with `patch -p1` to `source` before running `script`. Requires `source`. |
-| `extra-inputs` | `string[]` | Project-relative file globs hashed into the dependency's store identity. |
-| `env` | `map<string, string>` | cmk hashes declared values before expansion and passes expanded values to the recipe. |
+| `patches` | `string[]` | Project-relative globs of unified diffs applied with `patch -p1` to `source` before running `script`. Requires `source`. Error if a glob matches nothing. |
+| `extra-inputs` | `string[]` | Project-relative file globs hashed into the dependency's store identity. Error if a glob matches nothing. |
+| `env` | `map<string, string>` | Raw values are hashed into the store identity; expanded values are exported to the recipe. |
 
 #### `rust.<name>`
 
-In-tree Rust `staticlib` crates managed directly by `cmk`. Crate keys match `^[A-Za-z0-9_.-]+$`.
+In-tree Rust `staticlib` crates managed directly by `cmk` (requires CMake 3.20+ and `cargo` on `PATH`). Crate keys match `^[A-Za-z0-9_.-]+$`.
 
 | Field | Type | Description |
 | --- | --- | --- |
 | `manifest` | `string` (required) | Path to `Cargo.toml` (project-relative or absolute). |
 | `package` | `string` | Cargo package name passed to `--package` (defaults to `<name>`). |
-| `lib-name` | `string` | Optional expected Rust library target name. cmk uses the staticlib reported by Cargo and checks it against this name when supplied. |
-| `cmake-name` | `string` | CMake package and target name exported as `<cmake-name>::<cmake-name>` (defaults to `<name>`). |
+| `lib-name` | `string` | Optional expected Rust library target name; checked against the `staticlib` reported by Cargo when supplied. |
+| `cmake-name` | `string` | CMake package and target name (`^[A-Za-z_][A-Za-z0-9_]*$`) exported as `<cmake-name>::<cmake-name>` (defaults to `<name>`). |
 | `features` | `string[]` | Cargo features passed to `--features`. |
 | `no-default-features` | `bool` | Pass `--no-default-features` to Cargo (default `false`). |
-| `target` | `string` | Explicit Rust target passed to `--target`. When omitted, Cargo chooses the target using its normal configuration. |
-| `headers` | `string[]` | Files to export relative to `CMK_RUST_INCLUDE_DIR`. Use distinct paths with `/` separators and no globs or `..` components. Defaults to `[]` (no headers). |
-| `cxxbridge` | `bool` | Compile the `bridge.cc` that the crate build script writes to `CXXBRIDGE_OUT_DIR` (default `false`). |
-| `cxxbridge-includes` | `string[]` | Optional include directories (project-relative or absolute) passed privately when compiling `bridge.cc` (only needed if `#[cxx::bridge]` contains `extern "C++"` includes). |
-| `lto` | `string` | LTO mode for release-profile builds (`Release`, `RelWithDebInfo`, `MinSizeRel`): `off` (default), `thin`, `fat`, or `linker-plugin` (cross-language ThinLTO via `-Clinker-plugin-lto` + `CFLAGS`/`CXXFLAGS` `-flto=thin` for `lld`). Ignored in `Debug`/custom configs. |
+| `target` | `string` | Explicit Rust target passed to `--target`. When omitted, Cargo uses its normal target configuration. |
+| `headers` | `string[]` | Unique relative `/`-separated paths exported relative to `CMK_RUST_INCLUDE_DIR` (no globs or `..`). Defaults to `[]`. |
+| `cxxbridge` | `bool` | Set `CXXBRIDGE_OUT_DIR` and compile generated `bridge.cc` with the project's C++ toolchain (default `false`). |
+| `cxxbridge-includes` | `string[]` | Private include directories (project-relative or absolute) for compiling `bridge.cc` (needed when `#[cxx::bridge]` has `extern "C++"` includes). |
+| `lto` | `string` | LTO mode for release-profile builds (`Release`, `RelWithDebInfo`, `MinSizeRel`): `off` (default), `thin`, `fat`, or `linker-plugin` (`-Clinker-plugin-lto` + `CFLAGS`/`CXXFLAGS` `-flto=thin`). Ignored in dev-profile configs. |
 | `env` | `map<string, string>` | Extra environment variables passed to Cargo and folded into the configure stamp. |
 
-The generated package requires CMake 3.20+. During `cmk config`, `cmk` writes
-`<build-dir>/rust/cmake/<cmake-name>/<cmake-name>Config.cmake`, injects
-`-D<cmake-name>_DIR=...`, and mirrors it into `CMakeUserPresets.json`.
+During `cmk config`, `cmk` writes `<build-dir>/rust/cmake/<cmake-name>/{<cmake-name>Config.cmake,build-rust.cmake}`, injects `-D<cmake-name>_DIR=...`, and mirrors it into `CMakeUserPresets.json`. Building a consumer runs `cargo rustc` from the manifest's directory inside `cmk`'s toolchain environment (including `CC_<triple>`/`CXX_<triple>`), isolating outputs under `<build-dir>/rust/crate-<name>/config-<configuration>/cargo-target`, staging `headers` as `BYPRODUCTS` (updating only on content change), and forwarding native linker flags via response file (stripping `-lstdc++`/`-lc++`).
 
-`find_package(<cmake-name> REQUIRED)` exports `<cmake-name>::<cmake-name>`.
-Building a consumer invokes `cargo rustc` from the manifest's directory (so
-`.cargo/config.toml` applies) inside `cmk`'s C/C++ toolchain environment, with
-outputs isolated under `<build-dir>/rust/crate-<name>/config-<configuration>/cargo-target`.
-The generated rule stages Cargo's reported staticlib and forwards its native
-linker arguments and build-script search paths (stripping `-lstdc++`/`-lc++` so
-CMake's C++ standard library remains authoritative). For non-system shared
-libraries, configure runtime search paths in CMake.
-
-`Release`, `RelWithDebInfo` (with Rust debug info), and `MinSizeRel` use the
-release profile; other configurations use the dev profile.
-
-The crate's `build.rs` writes generated headers under `CMK_RUST_INCLUDE_DIR`
-and registers `cargo:rerun-if-env-changed=CMK_RUST_INCLUDE_DIR` alongside its
-input dependencies. List every generated header consumers need in `headers`,
-including transitive includes. A missing file fails the build.
-
-The Cargo target declares the exported copies as CMake `BYPRODUCTS` under
-`<build-dir>/rust/crate-<name>/config-<configuration>/include`. Linking
-`<cmake-name>::<cmake-name>` supplies this directory and orders header
-generation before compilation. Use the same relative paths in `#include`
-directives as in `headers`. For named modules, see
-[Using a Rust crate from a C++ module](rust.md#3-using-a-rust-crate-from-a-c-module).
-
-cmk updates a copy only when its contents change. Ninja can then rebuild
-the sources that include a changed header in the same build. Cleaning the
-CMake outputs leaves the Cargo originals available for restaging.
-
-With `cxxbridge: true`, `CMK_RUST_INCLUDE_DIR` points to the `include/`
-subdirectory of `CXXBRIDGE_OUT_DIR`. CMake also compiles the generated
-`bridge.cc` with the project's C++ toolchain. The package exposes
-`<cmake-name>_CXXBRIDGE_INCLUDE_DIR` (the staged include directory) and `<cmake-name>_CXXBRIDGE_SOURCE` with
-`$<CONFIG>` generator expressions for use in target properties.
+With `cxxbridge: true`, `CMK_RUST_INCLUDE_DIR` points to `$CXXBRIDGE_OUT_DIR/include`, and the generated package exposes `<cmake-name>_CXXBRIDGE_INCLUDE_DIR` and `<cmake-name>_CXXBRIDGE_SOURCE` using `$<CONFIG>` generator expressions. See [In-tree Rust crates](cmake/rust.md).
 
 #### `install`, `env`, `target-env`, `lint`
 
-- **`install`**: `prefix` (`string`, root-relative if not absolute), `component` (`string`), `strip` (`bool`). Overridden by CLI flags on `cmk install`.
-- **`env`**: `map<string, string>` exported to `config`, `build`, `run`, `test`, `install`, `env`, and `shell`, and included in the configure injection stamp.
-- **`target-env`**: `map<target, map<string, string>>` overlaid on top of `env` when running `cmk run <target>`.
-- **`lint.ignore`** excludes translation units from directory and Git selections. Use project-relative globs. Patterns without `/` match basenames at any depth and `**` spans directories. Buck2 uses target labels for selection.
+- **`install`**: `prefix` (`string`, root-relative if not absolute), `component` (`string`), `strip` (`bool`, default `false`). Overridden by CLI flags on `cmk install`.
+- **`env`**: `map<string, string>` exported to `config`, `build`, `run`, `test`, `install`, `env`, and `shell`, and folded into the configure injection stamp.
+- **`target-env`**: `map<target, map<string, string>>` overlaid on top of `env` during `cmk run <target>`.
+- **`lint.ignore`**: Project-relative globs excluded from directory and Git selections in `cmk lint`. Patterns without `/` match basenames at any depth; `**` spans directories.
 
-Clang reads [style and diagnostic settings](workflow.md#clang-configuration) from the source tree. Path-based commands use the selected clangup toolchain or, when no selector is set, the executables on `PATH`.
+#### Local environment (`cmk.user.yaml`)
 
-#### Local environment
-
-An optional `cmk.user.yaml` beside `cmk.yaml` accepts an `env` map.
-Local values override matching project entries. An explicit `target-env`
-entry takes precedence when running that target. The effective project
-environment participates in configure invalidation and may appear in
-`CMakeUserPresets.json`. Keep secrets out of both YAML files.
-See [machine-specific settings](workflow.md#machine-specific-settings).
+An optional gitignored `cmk.user.yaml` beside `cmk.yaml` accepts only top-level `env` (`map<string, string>`, strict `KnownFields` decoding). Local values override matching `cmk.yaml` `env` entries (with `target-env` still winning on `cmk run <target>`), participate in configure invalidation, and may appear in `CMakeUserPresets.json`. Keep secrets out of both files.
 
 #### Variable expansion (`${NAME}`)
 
-Strings in `variables`, `build-dir`, `configurations` flags, `install.prefix`, `env`, `target-env`, `dependencies.<name>.env`, and `rust.<name>.env` expand **`${NAME}`** up to 10 passes:
-1. Built-in `${PROJECT_ROOT}` (absolute path to the project root).
+Strings in `cmake.variables`, `presets.<name>.variables`, `presets.<name>.build-dir`, `configurations[]` flags, `install.prefix`, `env`, `target-env`, `dependencies.<name>.env`, and `rust.<name>.env` expand **`${NAME}`** up to 10 passes in order:
+
+1. Built-in `${PROJECT_ROOT}` (absolute project root path) and `${DEP_<NAME>}` (installed prefix of each synced dependency, with `<NAME>` uppercased and non-alphanumerics mapped to `_`).
 2. Process environment variables (`os.LookupEnv`).
 3. Unknown `${NAME}` tokens remain literal.
 
-Bare `$NAME` and CMake generator expressions (`$<$<CONFIG:Debug>:...>`) are **never** expanded or mangled by `cmk`.
+Bare `$NAME` and CMake generator expressions (`$<$<CONFIG:Debug>:...>`) are **never** expanded.
 
 ---
 
@@ -278,108 +238,90 @@ Bare `$NAME` and CMake generator expressions (`$<$<CONFIG:Debug>:...>`) are **ne
 
 ### Compiler & C++ modules injection
 
-The compiler and scanner defaults depend on who supplies the toolchain.
-`cmk config` and generated CMake presets apply the same defaults.
+`cmk config` and generated `CMakeUserPresets.json` apply identical compiler and scanner defaults:
 
 | Toolchain | Compiler selection | Module scanner |
 | --- | --- | --- |
-| System | cmk supplies `CC` and `CXX` and sets the corresponding CMake compiler variables. With a project toolchain file, cmk leaves the compiler variables to that file. | CMake discovers the scanner. |
-| clangup | cmk passes the installed `toolchain.cmake`, falling back to explicit compiler paths if the file is absent. | cmk supplies the bundled `clang-scan-deps` when executable. |
-| clangup with vcpkg | cmk sets `VCPKG_CHAINLOAD_TOOLCHAIN_FILE` to the installed file if the project leaves it unset. | The same bundled scanner applies when cmk sets up chainloading. |
-| clangup with another project toolchain file or an explicit chainload file | cmk keeps the project file and supplies compiler paths as defaults. | The project file and CMake select the scanner. |
+| System | `cmk` supplies `CC`/`CXX` and sets `CMAKE_C/CXX_COMPILER`. If a project supplies `CMAKE_TOOLCHAIN_FILE`, `cmk` leaves compiler variables to that file. | CMake discovers the scanner. |
+| `clangup` | `cmk` passes the installed `toolchain.cmake` (falling back to explicit compiler paths if absent). | `cmk` injects bundled `clang-scan-deps` when executable. |
+| `clangup` with vcpkg | `cmk` sets `VCPKG_CHAINLOAD_TOOLCHAIN_FILE` to the installed `toolchain.cmake` if unset. | Bundled `clang-scan-deps` applies when `cmk` sets chainloading. |
+| `clangup` with another `CMAKE_TOOLCHAIN_FILE` or explicit chainload file | `cmk` keeps the project's toolchain file and supplies compiler paths as defaults. | Project file and CMake select the scanner. |
 
-The clangup file sets both compilers. If the project specifies
-`CMAKE_C_COMPILER` or `CMAKE_CXX_COMPILER` directly, cmk skips that file and
-supplies only the missing compiler path. An explicit C++ compiler disables
-automatic scanner injection. An explicit `CMAKE_CXX_COMPILER_CLANG_SCAN_DEPS`
-always takes precedence. The project controls `CMAKE_CXX_SCAN_FOR_MODULES`.
+If the project specifies `CMAKE_C_COMPILER` or `CMAKE_CXX_COMPILER` directly, `cmk` skips its `toolchain.cmake` and supplies only the missing compiler. An explicit `CMAKE_CXX_COMPILER` disables automatic scanner injection; an explicit `CMAKE_CXX_COMPILER_CLANG_SCAN_DEPS` always wins.
 
-CMake 4.5 detects the standard library when it enables C++. It asks the
-compiler for the matching module manifest. Select one standard library per
-build tree. A target-specific `-stdlib=` option arrives too late to change
-that selection. Use [`CMAKE_CXX_STDLIB_MODULES_JSON`](https://cmake.org/cmake/help/v4.5/variable/CMAKE_CXX_STDLIB_MODULES_JSON.html)
-for an explicit override if the compiler cannot locate the file. If an older
-toolchain file sets the variable conditionally, set it to an empty string in
-`cmake.variables` to enable automatic discovery. Run `cmk config --fresh`
-after changing a toolchain file in place.
+CMake 4.5+ detects the C++ standard library when enabling `CXX` and queries the compiler for its module manifest. Select one standard library per build tree (a per-target `-stdlib=` arrives too late). Override with `CMAKE_CXX_STDLIB_MODULES_JSON` if needed, or run `cmk config --fresh` after changing a toolchain file in place.
 
-### Toolchain environment
+### Toolchain & `pkg-config` environment
 
-Configuration, builds, Cargo, recipes, generated presets and developer shells
-share `CC`, `CXX`, and `CMK_TOOLCHAIN_FILE` when the toolchain provides one.
-On Linux, cmk also supplies the toolchain's `AR`, `NM` and `RANLIB` when
-available. macOS uses the system archive tools.
+Configuration, builds, Cargo, recipes, presets, and developer shells share `CC`, `CXX`, and `CMK_TOOLCHAIN_FILE` (when provided). On Linux, `clangup` toolchains also supply `AR`, `NM`, and `RANLIB` when available (macOS uses system archive tools).
 
-Managed CMake and Ninja directories precede the compiler's `bin` directory on
-`PATH`. Presets expand `$penv{PATH}` when CMake runs. Developer shells also
-add dependency executables after the toolchain. An explicit project `env.PATH`
-replaces the inherited part of the path. Recipes use their own filtered
-environment and can pass `-DCMAKE_TOOLCHAIN_FILE="$CMK_TOOLCHAIN_FILE"` to a
-nested configure.
+Managed CMake and Ninja `bin/` directories precede the toolchain's `bin/` directory on `PATH`. Developer shells (`cmk env`/`shell`) also add dependency `bin/` directories after the toolchain. Setting `env.PATH` in `cmk.yaml` replaces the inherited tail of `PATH` while keeping managed tools first.
 
-### pkg-config search path
-
-For project commands and generated CMake presets, cmk prepends existing `lib/pkgconfig`, `lib64/pkgconfig` and `share/pkgconfig` directories from each dependency prefix to `PKG_CONFIG_PATH`. Dependencies are searched in name order, followed by the caller's paths. Presets inherit those paths from the process running CMake. Setting `env.PKG_CONFIG_PATH` in `cmk.yaml` replaces the automatic value, including when set to an empty string.
-
-CMake can cache a library location after a successful lookup. When cmk supplies `PKG_CONFIG_PATH`, it includes the effective value in the configure stamp so changing the search order triggers a fresh configure. Recipes have a separate [search path based on their prerequisites](#recipe-execution-environment).
+For project commands and presets, `cmk` prepends existing `lib/pkgconfig`, `lib64/pkgconfig`, and `share/pkgconfig` directories from each dependency prefix (in name order) ahead of the caller's `PKG_CONFIG_PATH`. Setting `env.PKG_CONFIG_PATH` (including `""`) replaces the automatic value. Effective `PKG_CONFIG_PATH` participates in the configure stamp.
 
 ### Runtime sanitizer & `ccache` environment
 
-- **`LLVM_SYMBOLIZER_PATH`** — Automatically set to `<clangup-prefix>/bin/llvm-symbolizer` in command environments, `cmk env`/`cmk shell`, and `CMakeUserPresets.json` when unset in the ambient environment, `env`, and `target-env`.
-- **`CCACHE_BASEDIR` & `CCACHE_NOHASHDIR`** — When `cmake.launcher` resolves to `ccache`, `cmk` sets `CCACHE_BASEDIR=${PROJECT_ROOT}` and `CCACHE_NOHASHDIR=true` unless already present in the environment.
+- **`LLVM_SYMBOLIZER_PATH`**: Auto-set to `<clangup-prefix>/bin/llvm-symbolizer` when unset in the ambient environment, `env`, and `target-env`.
+- **`CCACHE_BASEDIR` & `CCACHE_NOHASHDIR`**: Auto-set to `${PROJECT_ROOT}` and `true` (when unset) whenever `cmake.launcher` resolves to `ccache`.
+
+### `CMakeUserPresets.json` generation & merging
+
+When `cmake.user-presets` is `true` (default), `cmk config` writes CMake Presets version `4` containing `cmk-<preset>` configure presets and `cmk-<preset>-<config>` (or `cmk-<preset>` for single-config) build and test presets:
+- Files created by `cmk` carry `vendor.cmk.generated: true` and are rewritten cleanly.
+- Existing user-authored `CMakeUserPresets.json` files (without `vendor.cmk`) are **merged**: user presets, top-level keys, and higher schema versions are preserved while `cmk-*` entries are updated in place.
 
 ### File API queries & automatic reconfiguration
 
-`cmk` plants stateless CMake File API v1 queries (`codemodel-v2`, `cache-v2`, `cmakeFiles-v1`, `toolchains-v1`) in `<build-dir>/.cmake/api/v1/query/` and configures managed trees with `-DCMAKE_SUPPRESS_REGENERATION=ON` so `ninja` never re-runs `cmake` with a stripped environment behind `cmk`'s back.
+`cmk` plants stateless CMake File API v1 queries (`codemodel-v2`, `cache-v2`, `cmakeFiles-v1`, `toolchains-v1`) in `<build-dir>/.cmake/api/v1/query/`, acquires `<build-dir>/.cmk/lock`, and configures managed trees with `-DCMAKE_SUPPRESS_REGENERATION=ON` (omitted from `CMakeUserPresets.json`) so Ninja never silently re-runs `cmake` with a stripped environment.
 
-Before building, testing, running, installing, compiling TUs, preparing dependencies, or linting, `cmk` checks whether the managed tree is stale:
-1. Missing `CMakeCache.txt`, missing File API replies, or missing/mismatched `<build-dir>/.cmk/injection.json` hash (covering generator, toolchain identity including the artifact digest, launcher, dependency exports, multi-config flags, `variables`, `args`, `env`, and ad-hoc `cmk config -- ...` flags).
-2. Any non-generated input recorded in `cmakeFiles-v1` is missing or newer than the File API index timestamp.
-3. Any `file(GLOB ... CONFIGURE_DEPENDS)` expression recorded in `cmakeFiles-v1` matches a different file list than at configure time.
+Before `build`, `run`, `test`, `install`, `build-tu`, `prepare`, or `lint`, `cmk` checks staleness in order:
+1. Missing `CMakeCache.txt` or missing/mismatched `<build-dir>/.cmk/injection.json` hash (covering generator, preset, toolchain identity + digest, managed `cmake`/`ninja` versions and paths, launcher, dependency exports, Rust specs, multi-config flags, `variables`, effective `env`, and ad-hoc `cmk config -- ...` args).
+2. `CMakeCache.txt` configured by a different `cmake`/`ninja` than pinned (`cacheToolMismatch`) or modified externally (`CMakeCache.txt` newer than `.cmk/injection.json`).
+3. `cmk.yaml`, dependency scripts, or dependency `patches`/`extra-inputs` newer than the configure stamp.
+4. Missing File API replies, or any non-generated input in `cmakeFiles-v1` missing or newer than the File API index.
+5. Any `file(GLOB ... CONFIGURE_DEPENDS)` recorded in `cmakeFiles-v1` matching a different file list than at configure time.
 
-If injection inputs changed, `cmk` reconfigures with `--fresh` (re-applying any recorded ad-hoc CLI args); if only `CMakeLists.txt` / `.cmake` files changed, `cmk` re-runs `cmake` incrementally.
+Injection changes or external cache drift trigger `--fresh` reconfiguration (re-applying recorded ad-hoc `cmk config -- ...` flags); CMake script/glob changes trigger an incremental reconfigure.
 
 ---
 
 ## 3. Dependency store and recipe contract
 
-### Store identity
+### Store identity & early cutoff
 
-Pinned builds use `<store-dir>/<name>-<stamp16>`. The directory name uses the first 16 hexadecimal digits of the SHA-256 stamp. cmk locks each entry with `flock` so concurrent builds can share the store. The stamp covers the following inputs.
+Pinned builds live at `<store-dir>/<name>-<stamp16>/` (first 16 hex chars of SHA-256) with `prefix/`, `work/`, `src/`, and `.cmk-complete.json` (protected by `<store-dir>/.locks/<name>-<stamp16>.lock`). The cache stamp (`cmk-stamp-v3`) hashes:
 
 - Dependency name and recipe script contents (`script`),
-- Resolved source identity (archive SHA-256 or Git commit),
+- Resolved source identity (archive SHA-256 or Git URL + commit),
 - Patch paths and contents (`patches`),
 - Extra input paths and contents (`extra-inputs`),
-- Toolchain identity (`tc.ID`, including artifact SHA-256),
-- Keys and unexpanded values from `dependencies.<name>.env`,
-- Names and prefix tree hashes of direct `needs`, including their `.cmk-exports` files.
+- Toolchain identity (`tc.ID`, including target and artifact SHA-256),
+- Keys and raw (unexpanded) values from `dependencies.<name>.env`,
+- Names and installed `$CMK_PREFIX` tree hashes of direct `needs` (including `.cmk-exports`), enabling early cutoff when an upstream rebuild produces identical installed files.
 
 ### Recipe execution environment
 
-cmk runs `bash <script>` in `$CMK_WORK` with a filtered environment. It preserves basic shell, locale, proxy, certificate, SSH agent, and cache settings. Declare build flags in `dependencies.<name>.env` so they participate in the cache key. Recipes do not inherit ambient `CFLAGS`, `CXXFLAGS`, `LDFLAGS`, or `CMAKE_*` variables.
+`cmk` runs `bash <script>` in `$CMK_WORK` with a filtered hermetic environment preserving only basic shell/locale/proxy/TLS/SSH/ccache host variables (`HOME`, `USER`, `LOGNAME`, `SHELL`, `TERM`, `TMPDIR`, `LANG`, `LC_ALL`, `http_proxy`, `https_proxy`, `no_proxy`, `HTTP_PROXY`, `HTTPS_PROXY`, `NO_PROXY`, `SSL_CERT_FILE`, `SSL_CERT_DIR`, `CURL_CA_BUNDLE`, `GIT_SSL_CAINFO`, `SSH_AUTH_SOCK`, `CCACHE_DIR`, and `PATH`). Ambient `CFLAGS`, `CXXFLAGS`, `LDFLAGS`, and `CMAKE_*` are intentionally stripped; declare build flags in `dependencies.<name>.env`.
 
 | Variable | Value |
 | --- | --- |
-| `CMK_SRC` | Extracted source or Git checkout. Unset when no source is supplied. A `cmk dev` override points it at the local checkout. |
-| `CMK_PREFIX` | Installation prefix. cmk reads `.cmk-exports` here and hashes the prefix tree after a successful build. |
-| `CMK_WORK` | Recipe working directory (`$PWD`). Retained with the store entry for build-tree consumers. |
+| `CMK_SRC` | Extracted archive or Git checkout (unset when no `source` is declared; points directly at the local checkout under `cmk dev`). |
+| `CMK_PREFIX` | Installation prefix. `cmk` reads `.cmk-exports` here and hashes the prefix tree after a successful build. |
+| `CMK_WORK` | Recipe working directory (`$PWD`). Retained alongside `prefix/` for build-tree exports (and preserved across `cmk dev` rebuilds). |
 | `CMK_JOBS` | Parallel job count. |
 | `CMK_PROJECT_ROOT` | Absolute path of the project root. |
-| `CMK_TOOLCHAIN_FILE` | Path to `clangup`'s `toolchain.cmake` (when using a `clangup` toolchain with one). |
-| `CMK_DEP_<NAME>_PREFIX` | Installed store prefix for each direct `needs` entry (`<NAME>` uppercased with non-alphanumerics mapped to `_`). |
+| `CMK_TOOLCHAIN_FILE` | Path to `clangup`'s `toolchain.cmake` (when available). |
+| `CMK_DEP_<NAME>_PREFIX` | Installed store prefix for each direct `needs` entry (`<NAME>` uppercased, non-alphanumerics mapped to `_`). |
 | `CMAKE_PREFIX_PATH` | Colon-separated prefixes of all transitive `needs`. |
 | `PKG_CONFIG_PATH` | Colon-separated `lib/pkgconfig`, `lib64/pkgconfig`, and `share/pkgconfig` directories of transitive `needs`. |
-| `CC`, `CXX` | Resolved C and C++ compiler paths (`clangup` `bin/` is also prepended to `PATH`). |
-| `AR`, `RANLIB`, `NM` | Set to the bundled archive tools on Linux `clangup` toolchains (macOS retains Apple system archive tools). |
+| `CC`, `CXX` | Resolved C and C++ compiler paths (managed tools and `clangup` `bin/` are prepended to `PATH`). |
+| `AR`, `RANLIB`, `NM` | Bundled archive tools on Linux `clangup` toolchains (omitted on macOS). |
 
 ### Custom CMake exports (`.cmk-exports`)
 
-By default, cmk passes `-D<cmake-name>_ROOT=<prefix>` to the top-level CMake configure step. A readable `$CMK_PREFIX/.cmk-exports` replaces that argument. An empty file suppresses the default.
+By default, `cmk` passes `-D<cmake-name>_ROOT=<prefix>` to the top-level CMake configure step. A readable `$CMK_PREFIX/.cmk-exports` replaces that argument (an empty file suppresses it). Write one complete argument per line; `cmk` trims whitespace, skips blank and `#` lines, and passes each remaining line verbatim without shell unquoting. `-DName=value` lines also appear in `CMakeUserPresets.json`.
 
-Write one complete argument per line. cmk trims surrounding whitespace and skips blank lines and lines beginning with `#`. Expand paths in the recipe when writing the file. cmk passes each remaining line as one argument without shell expansion or unquoting. Use `-DName=value` for settings that should also appear in generated CMake user presets.
-
-cmk collects exports in dependency name order before appending project, preset, and command-line arguments. For repeated `-D` definitions, the last value wins. A dependent recipe receives prerequisite prefixes through its environment. cmk does not forward these exports to the recipe's own configure step. See [External dependency store and recipes](dependencies.md) for examples of both interfaces.
+Exports are collected in dependency name order before project, preset, and CLI arguments (for repeated `-D` definitions, last wins). Dependent recipes receive prerequisite prefixes via environment variables, not `.cmk-exports`. See [External dependency store and recipes](cmake/dependencies.md).
 
 ---
 
@@ -387,19 +329,27 @@ cmk collects exports in dependency name order before appending project, preset, 
 
 | File | Git status | Purpose |
 | --- | --- | --- |
-| `cmk.yaml` | **Commit** | Project configuration, presets, configurations, and dependency declarations. |
-| `cmk.lock` | **Commit** | Per-platform resolved `clangup` toolchain releases/digests, managed `cmake`/`ninja` tool URLs and `sha256` digests, dependency archive `sha256` digests, Git commits, and per-platform dependency store stamps. |
-| `cmk/deps/*` | **Commit** | Project-owned dependency build scripts and patches. |
-| `cmk.user.yaml` | **Ignore** | Optional environment overrides for this checkout. |
-| `cmk.dev.yaml` | **Ignore** | Machine-local `cmk dev` dependency path overrides. Rejected by `--locked`. |
-| `CMakeUserPresets.json` | **Ignore** | Machine-local CMake presets generated by `cmk config` (contains host-absolute toolchain and store paths). |
-| `compile_commands.json` | **Ignore** | Root compilation database for the selected configuration, including module sources that only have precompile commands. |
+| `cmk.yaml` | **Commit** | Project configuration (`version: 1`): toolchain, CMake presets/configurations, dependencies, Rust crates, install/env/lint settings. |
+| `cmk.lock` | **Commit** | Lockfile (`version: 1`): per-platform `toolchains` (`selector`, `target`, `manifest-sha256`, `artifact-sha256`), `tools` (`cmake`/`ninja` `version`, `url`, `sha256`), and `dependencies` (`url`/`sha256` or `git`/`ref`/`commit` + per-platform `stamps`). |
+| `cmk/deps/*` | **Commit** | Project-owned dependency Bash recipes and patches. |
+| `cmk.user.yaml` | **Ignore** | Machine-local `env` overrides merged over `cmk.yaml` `env`. |
+| `cmk.dev.yaml` | **Ignore** | Machine-local `cmk dev` dependency path overrides and quarantined stamps. Rejected by `--locked`. |
+| `CMakeUserPresets.json` | **Ignore** | Machine-local CMake presets generated/merged by `cmk config`. |
+| `compile_commands.json` | **Ignore** | Mirrored root compilation database for the selected configuration (retains precompile entries for module-only sources such as `std`). |
 
 ---
 
 ## 5. CLI reference
 
-### Shared variant flags (`cmk build`, `run`, `test`, `install`, `build-tu`, `prepare`)
+### `cmk` exit codes
+
+- `0`: success (including `cmk modules check` with advisory-only findings)
+- `1`: check, lint, or format findings, or a general error such as an unknown flag or a missing `cmk.yaml` for `cmk config`
+- `2`: commands that distinguish findings from execution failures use this code when a check cannot run (for example, `cmk lint` in a Buck2 workspace without a target label)
+- `128 + signal`: child killed by forwarded `SIGINT`/`SIGTERM`/`SIGHUP`
+- Child's own exit code: passed through by `cmk run` and `cmk shell -- <cmd...>`
+
+### Shared variant flags (`build`, `run`, `test`, `install`, `build-tu`, `prepare`)
 
 | Flag | Description |
 | --- | --- |
@@ -413,93 +363,95 @@ cmk collects exports in dependency name order before appending project, preset, 
 
 ### `cmk` commands
 
-- **`cmk new <name> --buck2[=<version>] [--gcc]`** — Create a [standalone rules_cppm project](workflow.md#start-a-buck2-project) in a new directory. The default is the highest stable rules_cppm tag. Use `--buck2=v0.5.0` to select an exact rules tag. cmk embeds the template. Add `--gcc` to select GCC 16. The starter includes a module, inline tests and an application. CMake template options including `--modules` do not apply.
-- **`cmk new <name> [-y|--yes] [--toolchain <sel|system>] [--launcher <ccache|sccache|none>] [--asan[=false] | --configs <list>] [--modules]`** (`n`) — Create a new C++23 project directory with detected toolchain/launcher defaults and common build configuration templates (`Debug`, `Release`, `Asan`, plus commented/selectable `Ubsan`, `Tsan`, `Fuzz`, and stdlib hardening). `--configs` accepts a comma-separated combination of `asan`, `ubsan`, `tsan`, `fuzz`, `hardening`, or `none` (mutually exclusive with `--asan`). Pass `--modules` to scaffold a module library in `src/`, an application in `app/`, and a CTest target in `tests/` controlled by `BUILD_TESTING`.
-- **`cmk init [-f|--force] [-y|--yes] [--toolchain <sel|system>] [--launcher <ccache|sccache|none>] [--asan] [--gitignore]`** — Detect host/project defaults and generate `cmk.yaml`.
-- **`cmk config [-p <preset> | -b <dir>] [--fresh | --if-stale] [-- <cmake-args...>]`** (`c`) — Configure a managed build tree.
+#### Project creation, configuration & builds
+
+- **`cmk new <name> [-y|--yes] [--toolchain <sel|system>] [--launcher <ccache|sccache|none>] [--asan[=false] | --configs <list>] [--modules]`** (`n`) — Create a C++23 CMake project (pins CMake `4.5.1` and Ninja `1.13.2`; `--asan` defaults to `true`). `--configs` accepts comma-separated `asan`, `ubsan`, `tsan`, `fuzz`, `hardening`, or `none`. `--modules` scaffolds a `CmkModules.cmake` library, app, and test.
+- **`cmk new <name> --buck2[=<version>] [--gcc]`** (`n`) — Create a standalone [Buck2 `rules_cppm` project](buck2/README.md#start-a-project) using the highest stable `rules_cppm` tag (`v0.5.0+`) or an exact tag (e.g. `--buck2=v0.5.0`). Add `--gcc` for GCC 16. Mutually exclusive with CMake template flags.
+- **`cmk init [-f|--force] [-y|--yes] [--toolchain <sel|system>] [--launcher <ccache|sccache|none>] [--asan] [--gitignore]`** — Generate `cmk.yaml` in an existing CMake project (`--asan` defaults to `false`; leaves `cmake.version`/`cmake.ninja` commented out).
+- **`cmk config [-p <preset> | -b <dir>] [--fresh | --if-stale] [-- <cmake-args...>]`** (`c`) — Configure a managed CMake build tree (`--if-stale` rejects extra CMake arguments; hidden alias `cmk ensure-configured` exists for tooling).
 - **`cmk build [target...] [-t|--target <t>]... [--clean-first] [-i|--interactive] [-- <tool-args...>]`** (`b`) — Build targets.
-- **`cmk run [target] [-t|--target <t>] [--no-build] [-- <program-args...>]`** (`r`) — Build and run an executable target.
-- **`cmk test [regex...] [-t|--target <t>]... [-L|--label <lbl>]... [--no-build] [-- <ctest-args...>]`** (`t`) — Build tests and run `ctest`.
-- **`cmk install [--prefix <dir>] [--component <name>] [--strip] [--no-build]`** — Build and install via `cmake --install`.
-- **[`cmk prepare [source...]`](cxx-modules.md#4-preparing-module-dependencies-for-tools-cmk-prepare)** — Prepare generated Rust headers, Ninja module maps and required BMIs. Omit the source list to cover the selected configuration. Existing unmanaged trees must export `compile_commands.json`.
-- **`cmk modules cmake [-o|--output <file>]`** — Print or write the embedded standalone `CmkModules.cmake` helper (`cmk_module_library` and `cmk_module_executable`). All discovered files enter `CXX_MODULES`. See [declaring targets and ordinary sources](cxx-modules.md#declaring-targets-and-ordinary-sources).
-- **`cmk modules check [//pkg:target...] [-m|--modifier <name>]... [--strict-names] [--module <name>] [--advisory] [--json]`** — Check [Buck2 module graphs](cxx-modules.md#buck2-module-checks). Repeat modifiers in build order. Use `//pkg/...` for a subtree or omit labels for automatic discovery under `//...` in a Buck2 workspace.
-- **`cmk modules check [dir...] [-b <dir>|-p <preset>] [-c <config>] [--advisory] [--strict-names] [--module <name>] [--interface-ext <ext>]... [--source-ext <ext>]... [--private-dir <name>] [--platform-dir <name>] [--json]`** — Check C++ module file-set membership, `PUBLIC`/`PRIVATE` visibility, imports of implementation partitions by interfaces, missing interface partition re-exports, duplicates, and optional path-to-module naming consistency. `--module` sets the root name for `--strict-names`. Use `--interface-ext` and `--source-ext` to override the interface and implementation partition suffixes for directory discovery and naming checks. `--advisory` requests a review of module dependencies and visibility in the configured graph. Exits `0` when clean or when all findings are advisory, `1` on layout errors, and `2` on usage or operational errors.
-- **`cmk build-tu [source-or-target...]`** (`tu`) — Build Ninja object targets resolved from source paths, exact object target names, or unambiguous substrings.
-- **`cmk fmt|lint|check <label...> [-m <modifier>]... [--deps] [--json]`** — Run [Buck2 checks](workflow.md#check-buck2-targets). Use `//...` to select all targets in the root cell. `fmt` accepts `--diff`, `--check` and `--dry-run`. Only `fmt` and `lint` accept `--fix`. CI can use `check` for both. Exit status 0 means clean, 1 means findings including warnings, and 2 means a check could not run. JSON contains `targets` and `diagnostics`.
-- **`cmk prepare [--buck2] <path>`** or **`cmk prepare <label> <unit> [-m <modifier>]...`** — Prepare a Buck2 module translation unit and print its compilation database path. Both forms accept ordered modifiers. Use `--buck2` to resolve the file owner in a [mixed workspace](workflow.md#select-a-workspace-for-developer-tools).
-- **`cmk impact <label> [-m <modifier>]...`** — Print the configured Buck2 module graph as JSON with `units` and `importers`.
+- **`cmk run [target] [-t|--target <t>] [--no-build] [-- <program-args...>]`** (`r`) — Build and execute an executable target with `target-env`.
+- **`cmk test [pattern...] [-t|--target <t>]... [-L|--label <lbl>]... [--no-build] [-- <ctest-args...>]`** (`t`) — Build tests (`test_prep/all` when available on Ninja) and run `ctest --output-on-failure`.
+- **`cmk install [--prefix <dir>] [--component <name>] [--strip] [--no-build]`** — Build (`install_prep/<component|all>` when available) and install via `cmake --install`.
+- **`cmk build-tu [source-or-target...]`** (`tu`) — Build Ninja object targets resolved from source paths, exact object target names, or unambiguous substrings (interactive `fzf` picker when omitted/ambiguous).
 
-For path-based `fmt` and `lint`, `--all` uses `git ls-files` within the workspace
-or walks the workspace outside Git. Pass explicit paths to include untracked
-files, for example `cmk fmt --check src app tests` in a new module project.
+#### Dependencies & updates
 
-- **`cmk fmt [path...] [-a|--all | -s|--staged | -u|--unstaged | --commit <rev> | --branch[=<base>]] [-j|--jobs <n>] [-d|--dry-run | --check] [--diff] [--json] [-v|--verbose]`** (`f`) — Run `clang-format` on selected files or directories (directories are walked recursively, skipping hidden directories and CMake/Ninja build trees). Clang applies `.clang-format-ignore` to each file. Exits `0` when clean/formatted, `1` when check/diff finds unformatted files, and `2` on configuration or tool errors.
-- **`cmk lint [path...] [-b|-p|-c] [-i|--interactive | -a|--all | -s|--staged | -u|--unstaged | --commit <rev> | --branch[=<base>]] [-j|--jobs <n>] [--fix] [-W|--warnings-as-errors] [--json] [-v|--verbose]`** (`l`) — Run `clang-tidy`, deduplicating identical diagnostics across translation units (such as shared headers). With `--fix` and multiple files/jobs, exports fixes in parallel and applies them via `clang-apply-replacements` (falling back to serial `--fix` when unavailable). Exits `0` when clean or when only unpromoted warnings remain, `1` on lint errors/warnings-as-errors, and `2` on configuration or tool errors.
-- **`cmk add <name> [--url <url> [--sha256 <hex>] | --git <url> --ref <ref>] [--cmake-name <pkg>] [--needs <a,b>] [--script <path>]`** (`a`) — Add a dependency and recipe stub.
-- **`cmk sync [dep...] [-f|--force]`** (`s`) — Build dependencies into the shared store.
-- **`cmk update [dep|toolchain|cmake|ninja...]`** — With no arguments, refresh floating toolchain channels, managed `cmake`/`ninja` pins, and Git refs in `cmk.lock` while respecting exact versions in `cmk.yaml`. Explicitly naming `toolchain` installs the current release of the host's channel and updates its lock entry. If the matching selector pins an exact release, cmk also updates that entry in `cmk.yaml`. See [updating pinned toolchains and build tools](workflow.md#updating-pinned-toolchains-and-build-tools).
-- **`cmk dev [dep [path]] [--drop <dep>...]`** — List, set, or drop local dependency overlays in `cmk.dev.yaml`.
-- **`cmk clean [--prune | --all]`** — List, prune unreferenced entries, or wipe the dependency store.
-- **`cmk env`** — Print `export` statements for the project environment.
-- **`cmk shell [-- <cmd...>]`** — Run `$SHELL` or `<cmd...>` inside the project environment.
-- **`cmk schema [-o|--output <file>]`** — Print or write the JSON Schema for `cmk.yaml`.
-- **`cmk doctor`** — Inspect project, toolchain, build tools, launcher, dependencies and build directories. For each configured C++ tree, inspect the compiler, standard library, scanner, [module sources and layout](cxx-modules.md#3-static-module-layout-checks-cmk-modules-check--cmk-doctor) without running a build.
-- **`cmk completion <bash|zsh|fish|powershell>`** — Generate shell completion script.
+- **`cmk add <name> [--url <url> [--sha256 <hex>] | --git <url> --ref <ref>] [--cmake-name <pkg>] [--needs <a,b>] [--script <path>]`** (`a`) — Add a dependency declaration and Bash recipe stub.
+- **`cmk sync [dep...] [-f|--force]`** (`s`) — Build external dependencies into the shared store and update `cmk.lock` / `cmk.dev.yaml`.
+- **`cmk update [dep|toolchain|cmake|ninja...]`** — Without arguments, refresh floating toolchain channels, managed `cmake`/`ninja` pins, and Git refs in `cmk.lock` while preserving exact pins in `cmk.yaml`. Naming `toolchain` upgrades the host's channel and updates an exact selector in `cmk.yaml` if pinned.
+- **`cmk dev [dep [path]] [--drop [dep...]]`** — List, set, or drop local dependency overlays in `cmk.dev.yaml`.
+- **`cmk clean [--prune | --all]`** — List store entries, prune unreferenced non-dev entries, or wipe the store and downloads cache.
+
+#### Modules, formatting, linting & Buck2 BXL tools
+
+- **`cmk modules cmake [-o|--output <file>]`** — Print or write the embedded standalone `CmkModules.cmake` helper.
+- **`cmk modules check [dir... | //pkg:target... | //...] [-b <dir> | -p <preset>] [-c <config>] [-m|--modifier <name>]... [--advisory] [--strict-names] [--module <name>] [--interface-ext <ext>]... [--source-ext <ext>]... [--private-dir <name>] [--platform-dir <name>] [--json]`** — Validate C++ module file sets, visibility, partition imports/re-exports, cross-target providers, and optional naming across CMake trees, directories, or Buck2 `rules_cppm` workspaces. See [diagnostic codes](cmake/cxx-modules.md#diagnostic-codes).
+- **`cmk prepare [source...]`** (CMake/Ninja) or **`cmk prepare [--buck2] <path> | cmk prepare <label> <source> [-m <modifier>]...`** (Buck2) — Materialize generated Rust headers, Ninja `.modmap`/BMIs, or a Buck2 single-TU `compile_commands.json`.
+- **`cmk fmt [path...] [-a|--all | -s|--staged | -u|--unstaged | --commit <rev> | --branch[=<base>]] [-j|--jobs <n>] [-d|--dry-run | --check] [--diff] [--json] [-v|--verbose]`** (`f`) — Format C/C++ files in place with `clang-format` (honors `.clang-format-ignore`).
+- **`cmk fmt <label...> [-m <modifier>]... [--deps] [--diff | --check | --dry-run | --fix] [--json]`** (`f`) — Run read-only (default) or `--fix` formatting on Buck2 targets via BXL.
+- **`cmk lint [path...] [-b|-p|-c] [-i|--interactive | -a|--all | -s|--staged | -u|--unstaged | --commit <rev> | --branch[=<base>]] [-j|--jobs <n>] [--fix] [-W|--warnings-as-errors] [--json] [-v|--verbose]`** (`l`) — Run `clang-tidy` on CMake translation units (deduplicating header diagnostics; parallel `--export-fixes` + `clang-apply-replacements` when `--fix` & `jobs > 1`).
+- **`cmk lint <label...> [-m <modifier>]... [--deps] [--fix] [--json]`** (`l`) — Run `clang-tidy` on Buck2 targets using configured commands, generated headers, and BMIs.
+- **`cmk check <label...> [-m <modifier>]... [--deps] [--json]`** — Combined read-only Buck2 formatting and lint check (`targets` + `diagnostics` JSON).
+- **`cmk impact <label> [-m <modifier>]...`** — Print the configured Buck2 module import graph and reverse `importers` map as JSON.
+
+#### Environment, diagnostics & meta
+
+- **`cmk env`** — Print POSIX `export` statements for the project environment.
+- **`cmk shell [-- <cmd...>]`** — Enter `$SHELL` or execute `<cmd...>` inside the project environment (sets `CMK_SHELL=1` to reject nesting).
+- **`cmk doctor`** — Read-only diagnostic report for project, toolchain, build tools, configurations, launcher, dependencies, build trees, and C++ modules.
+- **`cmk schema [-o|--output <file>]`** — Print or write the embedded JSON Schema for `cmk.yaml`.
+- **`cmk completion <bash|zsh|fish|powershell>`** — Generate dynamic shell completions.
 - **`cmk version`** (`-V, --version`) — Print the `cmk` version.
+
+---
 
 ### `clangup` commands and consumer JSON interface
 
 - **`clangup update [--format text|json]`** — Refresh channel index (`clangup.update/v1`).
-- **`clangup install [channel[@ver-rel]] [--file <tar.zst> | --url <https-url>] [--prefix <dir>] [--target <triple>] [--force] [--format text|json]`** — Install a toolchain (`clangup.install/v1`).
-- **`clangup list [channel] [--remote [--all]] [--format text|json]`** — List installed toolchains (`clangup.toolchain-list/v1`) or remote channels/releases (`clangup.channel-list/v1`, `clangup.channel-show/v1`, `clangup.remote-list/v1`).
-- **`clangup default <installed-toolchain>`** — Set active default toolchain symlink (`<data-root>/bin`).
-- **`clangup env`** — Print `export PATH='<data-root>/bin':"$PATH"`.
-- **`clangup uninstall <installed-toolchain>`** (`remove`) — Delete an installed toolchain and unpin default if needed.
-- **`clangup gc`** — Remove `.partial` downloads, `.clangup-install-*` staging directories, and dangling install records.
-- **`clangup doctor [--full]`** — Check host requirements and installations, including cached release status. Use `--full` to compile and run smoke tests.
-- **Build-system consumer commands** (serve installed exact selectors offline):
-  - `clangup resolve <selector> [--target <triple>] [--format text|json]` (`clangup.resolve/v1`)
+- **`clangup install [channel[@ver-rel]] [--file <tar.zst> | --url <https-url>] [--prefix <dir>] [--target <triple>] [--force] [--format text|json]`** — Install a toolchain (`clangup.install/v1`). Omitting the selector installs the index `default_channel`.
+- **`clangup list [channel] [--remote [--all]] [--format text|json]`** — List local installations (`clangup.toolchain-list/v1`) or remote channels/releases (`clangup.channel-list/v1`, `clangup.channel-show/v1`, `clangup.remote-list/v1`).
+- **`clangup default <installed-toolchain>`** — Point `<CLANGUP_HOME>/bin` symlinks to an installed toolchain.
+- **`clangup env`** — Print `export PATH='<CLANGUP_HOME>/bin':"$PATH"`.
+- **`clangup uninstall <installed-toolchain>`** (`remove`) — Delete an installed toolchain and unpin default if active.
+- **`clangup gc`** — Remove `*.partial` downloads, `.clangup-install-*` staging directories, and dangling install records.
+- **`clangup doctor [--full]`** — Check host requirements, CPU ISA, installed toolchains, and cached upstream status. `--full` compiles and runs smoke tests (exits `5` on failure).
+- **`clangup completion <bash|zsh|fish|powershell>`** — Generate shell completions.
+- **`clangup version`** (`--version`) — Print the `clangup` version.
+- **Hidden build-system consumer commands** (serve installed exact selectors offline when `--prefix` is omitted):
+  - `clangup resolve <selector> [--prefix <dir>] [--target <triple>] [--format text|json]` (`clangup.resolve/v1`)
   - `clangup ensure <selector> [--prefix <dir>] [--target <triple>] [--format text|json]` (`clangup.resolve/v1` with `install` populated)
   - `clangup path <selector> [--target <triple>] [--format text|json]` (`clangup.path/v1`)
-- **`clangup` exit codes**: `0` success, `1` internal error, `2` invalid request/selector, `3` repository/index error, `5` install/resolution failure (JSON errors emit `clangup.error/v1`).
 
-### Host tool commands
+#### `clangup` exit codes and `clangup.error/v1`
 
-The [host tool installer](toolchains.md#installing-build-tools) accepts exact
-`name@version` selectors for `cmake`, `ninja`, and `cmk`. Each command
-supports `--format text` (the default) or `--format json`.
+| Exit code | JSON `error.code` | Meaning |
+| --- | --- | --- |
+| `0` | — | Success |
+| `1` | `internal_error` | Unclassified internal error |
+| `2` | `invalid_request`, `invalid_spec` | Invalid CLI arguments, flags, format, ambiguous selector, or invalid tool spec |
+| `3` | `invalid_repository` | Index/repository fetch or validation error |
+| `5` | `install_failure`, `release_deleted` | Installation, resolution, doctor, or tool failure (`release_deleted` only when explicitly listed under `deleted` in the index) |
+
+### Host tool commands (`clangup tool`)
+
+Accepts exact `<name>@<version>` selectors for `cmake`, `ninja`, and `cmk`. Supports `--format text` (default) or `--format json`:
 
 | Command | Behavior | JSON schema |
 | --- | --- | --- |
-| `clangup tool resolve <name>@<version>` | Query the publisher and print the SHA256 and download URL | `clangup.tool-resolve/v1` |
-| `clangup tool install <name>@<version>` | Install or reuse the package and print its executable path | `clangup.tool/v1` |
+| `clangup tool resolve <name>@<version>` | Query the publisher and print SHA-256 and download URL | `clangup.tool-resolve/v1` |
+| `clangup tool install <name>@<version>` | Install or reuse the verified package and print its executable path | `clangup.tool/v1` |
 | `clangup tool path <name>@<version>` | Print the local executable path without downloading | `clangup.tool/v1` |
 | `clangup tool list` | List installed host tools and their paths | `clangup.tool-list/v1` |
 | `clangup tool uninstall <name>@<version>` | Remove one managed host installation | `clangup.tool-uninstall/v1` |
 
 ### Index refresh and release selection
 
-`clangup update`, `list --remote`, and floating requests to `install`,
-`resolve` and `ensure` fetch the current index. A failed refresh leaves the
-previous cache intact and reports the error. Local `list`, `doctor` and
-`path` use the cache offline. A floating `path` needs a cached channel head.
+`clangup update`, `list --remote`, and floating requests to `install`, `resolve`, and `ensure` fetch the live index (a failed refresh leaves the previous cache intact). Local `list`, `doctor`, and `path` work offline from the cache (a floating `path` requires a cached channel head).
 
-An intact exact installation satisfies a request locally unless the caller
-specifies `--force` or an installation prefix. Otherwise clangup checks the
-cached release entry and refreshes the index if the selector is unknown.
-If a release descriptor, manifest or archive returns HTTP 404, clangup
-refreshes the index and retries selection once. A floating request can
-follow a new channel head. An exact request keeps the original version
-and packaging revision.
+An intact exact local installation satisfies a request offline unless `--force` or `--prefix` is set. Otherwise `clangup` consults the cached index, refreshing if the selector is unknown or if a release descriptor/manifest/archive returns HTTP 404 (retrying once; floating selectors follow a new head while exact selectors keep their version and revision).
 
-The index can list removed releases under `channels.<channel>.deleted`.
-Only an explicit entry produces `release_deleted` in `clangup.error/v1`
-(exit code 5). A missing object alone cannot establish deletion.
-`clangup.toolchain-list/v1` reports `remote_status` on each installation
-as `current`, `available`, `deleted` or `unknown`.
-`clangup.resolve/v1` includes this field when resolution consulted the
-index. See [when an upstream release is removed](toolchains.md#when-an-upstream-release-is-removed).
+Removed releases listed under `channels.<channel>.deleted` report `release_deleted` (exit `5`) on fresh downloads and `remote_status: "deleted"` (`[deleted upstream]` in text) in `clangup list` / `resolve`. See [When an upstream release is removed](toolchains.md#when-an-upstream-release-is-removed).
 
 ---
 
@@ -509,23 +461,25 @@ index. See [when an upstream release is removed](toolchains.md#when-an-upstream-
 
 | Variable | Default | Purpose |
 | --- | --- | --- |
-| `CLANGUP_HOME` | `$XDG_DATA_HOME/clangup` or `~/.local/share/clangup` | Installed toolchains (`toolchains/<channel>/<ver-rel>/<triple>`), records (`state/installs/`), and default `bin/` symlinks |
-| `CLANGUP_CONFIG_HOME` | `$XDG_CONFIG_HOME/clangup` (OS config dir + `/clangup`) | Official index (`index.json`) and separate caches for custom index URLs (`index-<sha256>.json`) |
-| `CLANGUP_CACHE_HOME` | `$XDG_CACHE_HOME/clangup` (OS cache dir + `/clangup`) | Content-addressed downloaded objects (`objects/sha256/`) |
+| `CLANGUP_HOME` | `$XDG_DATA_HOME/clangup` or `~/.local/share/clangup` | Installed toolchains (`toolchains/<channel>/<ver-rel>/<triple>`), records (`state/installs/`, `state/default.json`), and default `bin/` symlinks |
+| `CLANGUP_CONFIG_HOME` | `<UserConfigDir>/clangup` | Official index (`index.json`) and per-URL caches (`index-<sha256>.json`) |
+| `CLANGUP_CACHE_HOME` | `<UserCacheDir>/clangup` | Content-addressed downloaded objects (`objects/sha256/`, `.partial` resumable downloads) |
 | `CLANGUP_INDEX_URL` | `https://dl.clangup.dev/index.json` | Channel index endpoint |
-| `CLANGUP_TOOLS_DIR` | `$CLANGUP_HOME/tools` | Host tool installation root shared with cmk |
-| `CLANGUP_CMAKE_DOWNLOAD_BASE` | `https://github.com/Kitware/CMake/releases/download` | Kitware archives and checksum lists |
-| `CLANGUP_TOOLS_BASE_URL` | Base of `CLANGUP_INDEX_URL` | Ninja and patched CMake release manifests and archives |
-| `CLANGUP_CMK_DOWNLOAD_BASE` | `https://github.com/zhscn/clangup/releases/download` | cmk executables and `SHA256SUMS` |
+| `CLANGUP_TOOLS_DIR` | `$CLANGUP_HOME/tools` | Shared host tool store (`<name>/<ver>/<os>-<arch>/.clangup-tool.json`, `.locks/`) |
+| `CLANGUP_TOOLS_BASE_URL` | Base URL of `CLANGUP_INDEX_URL` | R2 base URL for `ninja` and patched `cmake` manifests/archives |
+| `CLANGUP_CMAKE_DOWNLOAD_BASE` | `https://github.com/Kitware/CMake/releases/download` | Kitware CMake archives and checksums |
+| `CLANGUP_CMK_DOWNLOAD_BASE` | `https://github.com/zhscn/clangup/releases/download` | `cmk` GitHub release binaries and `SHA256SUMS` |
 
 ### `cmk`
 
 | Variable | Default | Purpose |
 | --- | --- | --- |
-| `CMK_STORE_DIR` | `$XDG_DATA_HOME/cmk/store` or `~/.local/share/cmk/store` | Content-addressed dependency store (`<name>-<stamp16>`) and mutable `dev/` worktrees |
-| `CMK_CACHE_DIR` | `$XDG_CACHE_HOME/cmk` or `~/.cache/cmk` | Shared cache root; downloaded dependency source archives live under `downloads/` |
+| `CMK_STORE_DIR` | `$XDG_DATA_HOME/cmk/store` or `~/.local/share/cmk/store` | Content-addressed dependency store (`<name>-<stamp16>`), `.locks/`, and mutable `dev/` entries |
+| `CMK_CACHE_DIR` | `$XDG_CACHE_HOME/cmk` or `~/.cache/cmk` | Shared cache root (downloaded dependency archives live under `downloads/`; Buck2 BXL git bundles live under `<UserCacheDir>/cmk/bxl/`) |
 | `CMK_DEFAULT_JOBS` | `max(NumCPU - 1, 1)` | Default parallelism when `-j/--jobs` is omitted |
-| `CMK_MAX_DEPTH` | `2` | Directory scan depth when discovering unmanaged CMake build trees |
+| `CMK_MAX_DEPTH` | `2` | Directory scan depth when discovering CMake build trees |
+| `CMK_SHELL` | Unset (`1` inside `cmk shell`) | Prevents nested `cmk shell` invocations |
+| `BUCK2` | `<root>/buck2` or `buck2` on `PATH` | Explicit Buck2 executable override for `cmk` Buck2 commands |
 | `CC`, `CXX` | Discovered on `PATH` | Fallback compilers when no `clangup` selector applies |
-| `LLVM_SYMBOLIZER_PATH` | `<clangup-prefix>/bin/llvm-symbolizer` | Respected when already set; otherwise auto-injected from the selected `clangup` toolchain |
-| `CCACHE_BASEDIR`, `CCACHE_NOHASHDIR` | `${PROJECT_ROOT}`, `true` | Respected when already set; otherwise auto-injected when `cmake.launcher` is `ccache` |
+| `LLVM_SYMBOLIZER_PATH` | `<clangup-prefix>/bin/llvm-symbolizer` | Respected if already set; otherwise auto-injected from the selected `clangup` toolchain |
+| `CCACHE_BASEDIR`, `CCACHE_NOHASHDIR` | `${PROJECT_ROOT}`, `true` | Respected if already set; otherwise auto-injected when `cmake.launcher` is `ccache` |

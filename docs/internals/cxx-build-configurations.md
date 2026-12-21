@@ -2,7 +2,7 @@
 
 Two executables can depend on the same library and still need different builds of it. When the build system uses configuration as an input to dependency graph evaluation, it can build the library once per required configuration. Consumers with matching requirements can share the result.
 
-For cmk, **start with one policy per CMake configuration or build tree**. That covers most uses of libc++ hardening and AddressSanitizer (ASan). When policies must coexist in one configuration, a project can select compiler options per target. CMake 4.5.1 and Clang can build separate standard library modules for those targets. Ordinary libraries that need both policies at once still require separate targets.
+For CMake projects with `cmk`, **start with one policy per CMake configuration or build tree**. That covers most uses of libc++ hardening and AddressSanitizer (ASan). When policies must coexist in one configuration, a project can select compiler options per target — CMake 4.5.1 and Clang can build separate standard library modules for those targets, though ordinary libraries that need both policies at once still require separate targets. If your project needs true multi-configuration dependency graphs out of the box, see the [Buck2 `rules_cppm` configuration guide](../buck2/configuration.md).
 
 ## One dependency graph, two builds
 
@@ -112,7 +112,7 @@ Use the SHA-256 digest of the exact file contents as the filename and regenerate
 
 ### A. Select a configuration or preset (supported)
 
-Use this when the two columns of the graph can be built separately. With Ninja Multi-Config, [`cmake.configurations`](reference.md#cmakeconfigurations) gives each configuration its own outputs in the same tree. Select one with `cmk build -c Debug` or `cmk build -c Asan`. In this example Debug enables libc++ checks, Asan instruments C and C++ code, and Release keeps its usual defaults.
+Use this when the two columns of the graph can be built separately. With Ninja Multi-Config, [`cmake.configurations`](../reference.md#cmakeconfigurations) gives each configuration its own outputs in the same tree. Select one with `cmk build -c Debug` or `cmk build -c Asan`. In this example Debug enables libc++ checks, Asan instruments C and C++ code, and Release keeps its usual defaults.
 
 ```yaml
 version: 1
@@ -135,11 +135,11 @@ cmk combines `compile` with `cxx` in `CMAKE_CXX_FLAGS_<CONFIG>` and with `c` in 
 
 For single-config Ninja, set `cmake.generator` to `Ninja` and put `CMAKE_BUILD_TYPE: Debug` and `CMAKE_CXX_FLAGS_DEBUG` in the preset’s `variables` map. A second preset can use a different build directory and a different value. Choose the suffix for the active build type. A `RelWithDebInfo` build ignores `CMAKE_CXX_FLAGS_DEBUG`.
 
-The configuration also reaches C++ tools built in that tree. A [dependency recipe](dependencies.md) runs a separate build and can install a single Release archive for all application configurations, like a system package. Reuse that installation when its ABI and instrumentation coverage are acceptable. If a recipe needs a different build, make the choice an explicit input to the recipe and its cache identity.
+The configuration also reaches C++ tools built in that tree. A [dependency recipe](../cmake/dependencies.md) runs a separate build and can install a single Release archive for all application configurations, like a system package. Reuse that installation when its ABI and instrumentation coverage are acceptable. If a recipe needs a different build, make the choice an explicit input to the recipe and its cache identity.
 
 #### Inline tests in Debug builds
 
-An application and a unit test runner can share one build of a library when both accept the same test policy. For example, compile [inline tests in the implementation files](cxx-modules.md#testing-module-code) only in Debug. Both Debug executables link the same archive, so each library source compiles once per configuration. A Debug application can then include test registrations and depend on the test runtime. If it must stay free of test code, use a separate configuration or build tree for tests.
+An application and a unit test runner can share one build of a library when both accept the same test policy. For example, compile [inline tests in the implementation files](../cmake/cxx-modules.md#testing-module-code) only in Debug. Both Debug executables link the same archive, so each library source compiles once per configuration. A Debug application can then include test registrations and depend on the test runtime. If it must stay free of test code, use a separate configuration or build tree for tests.
 
 The following example uses Ninja Multi-Config, a static library and GoogleTest. Define Debug and Release in `cmk.yaml` as above. Use a GoogleTest build compatible with the selected C++ toolchain and standard library.
 
@@ -228,7 +228,7 @@ Profiles would follow CMake's existing usage requirements. Selecting `cmk::asan`
 
 A general solution would start at `regular` and `hardened`, carry each configuration down the dependency edges, and apply transitions for tools and other exceptions. The two paths through `foo` and `bar` would resolve to one `core` instance per configuration. Both applications could select the same build of the generator.
 
-For cmk to do this automatically, it would need a model of ordinary CMake targets, their dependency edges, the actions they produce and the outputs each variant owns. It would also need to keep that model consistent with the project's CMake logic. That cost makes a second graph difficult to justify for a few mixed builds.
+For `cmk` to do this automatically over CMake, it would need a model of ordinary CMake targets, their dependency edges, the actions they produce and the outputs each variant owns, kept consistent with arbitrary CMake logic. That cost makes a second graph difficult to justify for CMake; for projects that genuinely require configured dependency graphs (such as building `//app:app?debug` and `//app:app?release+asan` side-by-side with shared configured module variants), `cmk` instead provides first-class [Buck2 `rules_cppm` support](../buck2/configuration.md#selecting-complete-module-variants).
 
 ## Recommended division of responsibilities
 

@@ -50,16 +50,16 @@ The [GCC template](extensions.md#gcc-backend) maps both `thin_lto` and
 The last command requests two configurations of one target in the same build.
 Each gets its own dependency graph, including the standard library modules.
 
-| Setting | Modifiers |
-| --- | --- |
-| Sanitizer | `asan`, `tsan`, `ubsan`, `lsan`, `no_sanitize` (default) |
-| libc++ checks | `hardening_none`, `hardening_fast`, `hardening_extensive`, `hardening_debug` |
-| Exceptions | `exceptions` (default), `no_exceptions` |
-| RTTI | `rtti` (default), `no_rtti` |
-| Link-time optimization | `no_lto`, `thin_lto`, `full_lto` |
-| Inline tests | `tests`, `no_tests` |
-| [Split DWARF](instrumentation.md#split-dwarf-with-clang) | `split_dwarf` (Clang), `no_split_dwarf` (default) |
-| [Coverage](instrumentation.md) | `coverage`, `no_coverage` (default) |
+| Setting | Modifiers | Notes |
+| --- | --- | --- |
+| Sanitizer | `asan`, `tsan`, `ubsan`, `lsan`, `no_sanitize` (default) | Any active sanitizer also adds `-fno-omit-frame-pointer` and `-fno-sanitize-recover=all`. |
+| libc++ checks | `hardening_none`, `hardening_fast`, `hardening_extensive`, `hardening_debug` | Applied only when `stdlib` is `libc++`. |
+| Exceptions | `exceptions` (default), `no_exceptions` | `no_exceptions` adds `-fno-exceptions`. |
+| RTTI | `rtti` (default), `no_rtti` | `no_rtti` adds `-fno-rtti`. |
+| Link-time optimization | `no_lto`, `thin_lto`, `full_lto` | Clang uses `-flto=thin`/`-flto=full`; GCC maps both to `-flto`. |
+| Inline tests | `tests`, `no_tests` | Controls `tested_cxx_module` registration and test targets. |
+| [Split DWARF](instrumentation.md#split-dwarf-with-clang) | `split_dwarf` (Clang), `no_split_dwarf` (default) | Incompatible with LTO and GCC. |
+| [Coverage](instrumentation.md) | `coverage`, `no_coverage` (default) | Clang `-fprofile-instr-generate -fcoverage-mapping`; GCC `--coverage`. |
 
 ## Project defaults and aliases
 
@@ -98,7 +98,7 @@ load("//buck/config:defs.bzl", "cpp_aliases")
 set_cfg_modifiers(cpp_aliases().release)
 ```
 
-The toolchain defaults to C++23. For C++26, add `standard = "26"` to
+The toolchain defaults to C++23 (`standard` accepts `"23"` or `"26"`). For C++26, add `standard = "26"` to
 the existing `default_toolchains` call in `buck/toolchains/BUCK`.
 Set machine paths such as `llvm_prefix` in `.buckconfig.local`.
 
@@ -190,9 +190,10 @@ For example, with `-m release`, `compile_flags = ["-O1"]` and
 `cxx_flags = ["-O3"]`, the compiler sees `-O2 -O1` for C and
 `-O2 -O1 -O3` for C++. The last optimization level takes effect.
 Use `link_flags` for driver arguments needed only at link time.
-Flag lists accept Buck2 `select()`. The default toolchain passes
-`-pthread` to compilation and linking. Set `link_style` for the project's
-default link strategy. Select [shared library deployment](linking.md#linux-shared-libraries)
+Flag lists accept Buck2 `select()`. Both templates pass `-pthread` to
+compilation and linking; the Clang template also passes `-ffunction-sections`
+and `-fdata-sections` on compile and `-Wl,--gc-sections` on link. Set
+`link_style` for the project's default link strategy. Select [shared library deployment](linking.md#linux-shared-libraries)
 with `runtime_dependency_handling` on either project toolchain. The configured
 Prelude C++ toolchain supplies the default for native and module targets.
 

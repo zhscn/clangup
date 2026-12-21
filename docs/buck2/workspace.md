@@ -40,14 +40,12 @@ llvm_prefix = /opt/llvm
 
 The starter includes `.clang-format` and `.clang-tidy` at the project root.
 Use the matching `clang-format` and `clang-tidy` binaries for
-[format and lint checks](tools.md#optional-developer-tools). See the cmk
-[setup guide](https://github.com/zhscn/clangup/blob/main/docs/workflow.md#check-buck2-targets)
-for the external CLI.
+[format and lint checks](tools.md#optional-developer-tools) via `cmk`.
 
 ### Using clangup on Linux
 
 One way to supply LLVM on x86-64 Linux is to install the
-[clangup default channel](https://github.com/zhscn/clangup/blob/main/docs/toolchains.md#choosing-a-channel).
+[clangup default channel](../toolchains.md#choosing-a-channel).
 The starter selects libc++, LLD, compiler-rt and the libgcc unwinder through
 [project configuration](configuration.md#runtime-selection), so the driver
 can keep its system defaults.
@@ -73,7 +71,7 @@ and `PATH` unchanged. If the project passes `prefix` to `default_toolchains`,
 that argument takes precedence over the local setting.
 
 For a team build, install the agreed revision with an exact selector such
-as `clangup install default@23.1.8-2`. A [package revision](https://github.com/zhscn/clangup/blob/main/docs/toolchains.md#clang-package-revisions-and-module-caches)
+as `clangup install default@23.1.8-2`. A [package revision](../toolchains.md#clang-package-revisions-and-module-caches)
 can change how Clang writes BMIs even when `clang++ --version` stays the
 same. [Update the prefix](#updating-llvm) to the new versioned directory
 before rebuilding.

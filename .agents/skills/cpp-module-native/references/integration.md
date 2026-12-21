@@ -56,7 +56,7 @@ interfaces remain available during export, installation, and consumer BMI rebuil
 file-set visibility controls build inputs. C++ `export` controls language visibility.
 
 When using
-[cmk's CmkModules.cmake](https://github.com/zhscn/clangup/blob/main/docs/cxx-modules.md),
+[cmk's CmkModules.cmake](https://github.com/zhscn/clangup/blob/main/docs/cmake/cxx-modules.md),
 inspect the project's copy first. By default, a library exposes ordinary `.cppm` files
 under `ROOT` and keeps `.cppm` files under `detail/` and implementation sources private.
 Keep ordinary `main.cc` files, tests that only import modules, and `module M;` units
