@@ -9,6 +9,8 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+
+	"github.com/zhscn/clangup/internal/cmk/sourcefiles"
 )
 
 // syncRootCompileCommands refreshes the project-root compile_commands.json
@@ -417,7 +419,7 @@ func (t *buildTree) prepareModuleDeps(dbDir string, selectedFiles []string, jobs
 	for _, f := range selectedFiles {
 		clean := filepath.Clean(f)
 		selectedSet[clean] = true
-		if cppHeaderExts[filepath.Ext(clean)] {
+		if sourcefiles.IsHeader(clean) {
 			inspectAll = true
 		}
 	}
@@ -599,7 +601,7 @@ func (t *buildTree) runNinjaTargets(targets []string, jobs int, verbose bool) er
 	args = append(args, targets...)
 	ninjaBin := t.p.ninjaBin()
 	if verbose {
-		return runStreaming(env, ninjaBin, args...)
+		return t.p.runStreaming(env, ninjaBin, args...)
 	}
 	cmd := exec.Command(ninjaBin, args...)
 	cmd.Env = env
@@ -640,4 +642,34 @@ func readCMakeCache(path string) (map[string]string, error) {
 		}
 	}
 	return values, nil
+}
+
+// compileDBFiles returns the sorted source files in compile_commands.json.
+func compileDBFiles(buildDir string) ([]string, error) {
+	data, err := os.ReadFile(filepath.Join(buildDir, "compile_commands.json"))
+	if err != nil {
+		return nil, fmt.Errorf("no compile_commands.json in %s; run `cmk config` first", buildDir)
+	}
+	var entries []struct {
+		Directory string `json:"directory"`
+		File      string `json:"file"`
+	}
+	if err := json.Unmarshal(data, &entries); err != nil {
+		return nil, err
+	}
+	seen := map[string]bool{}
+	var files []string
+	for _, e := range entries {
+		f := e.File
+		if !filepath.IsAbs(f) {
+			f = filepath.Join(e.Directory, f)
+		}
+		f = filepath.Clean(f)
+		if !seen[f] {
+			seen[f] = true
+			files = append(files, f)
+		}
+	}
+	slices.Sort(files)
+	return files, nil
 }

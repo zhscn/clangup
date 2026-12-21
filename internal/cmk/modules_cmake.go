@@ -1,7 +1,6 @@
 package cmk
 
 import (
-	"encoding/json"
 	"fmt"
 	"io/fs"
 	"os"
@@ -10,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/zhscn/clangup/internal/cmk/cxxmodules"
+	"github.com/zhscn/clangup/internal/cmk/fileapi"
 )
 
 type moduleCheckOptions struct {
@@ -130,54 +130,12 @@ func sanitizeModuleIdentifier(name string) string {
 
 // --- Build-tree mode (CMake File API codemodel-v2) ---
 
-type codemodelFullReply struct {
-	Paths struct {
-		Source string `json:"source"`
-		Build  string `json:"build"`
-	} `json:"paths"`
-	Configurations []struct {
-		Name    string `json:"name"`
-		Targets []struct {
-			Name     string `json:"name"`
-			JSONFile string `json:"jsonFile"`
-		} `json:"targets"`
-	} `json:"configurations"`
-}
-
-type moduleEdge struct{ ID string }
-type codemodelTargetDetail struct {
-	ID                                                string
-	CompileDependencies, InterfaceCompileDependencies []moduleEdge
-	Name                                              string `json:"name"`
-	Type                                              string `json:"type"`
-	Imported                                          bool   `json:"imported"`
-	FileSets                                          []struct {
-		Name            string   `json:"name"`
-		Type            string   `json:"type"`
-		Visibility      string   `json:"visibility"`
-		BaseDirectories []string `json:"baseDirectories"`
-	} `json:"fileSets"`
-	CompileGroups []struct {
-		Language string `json:"language"`
-	} `json:"compileGroups"`
-	Sources []struct {
-		Path              string `json:"path"`
-		IsGenerated       bool   `json:"isGenerated"`
-		CompileGroupIndex *int   `json:"compileGroupIndex"`
-		FileSetIndex      *int   `json:"fileSetIndex"`
-	} `json:"sources"`
-}
-
 // checkBuildTreeModules inspects configured targets via CMake File API
 // codemodel-v2 without modifying disk or triggering configure.
 func checkBuildTreeModules(buildDir, config string, opts moduleCheckOptions) (*moduleCheckReport, error) {
-	replyDir := filepath.Join(buildDir, ".cmake/api/v1/reply")
-	var cm codemodelFullReply
-	if err := readReplyObject(replyDir, "codemodel-v2", &cm); err != nil {
+	cm, err := fileapi.ReadCodeModel(buildDir)
+	if err != nil {
 		return nil, err
-	}
-	if len(cm.Configurations) == 0 {
-		return nil, fmt.Errorf("no configurations in codemodel reply for %s", buildDir)
 	}
 	if config == "" && len(cm.Configurations) > 1 {
 		var err error
@@ -189,21 +147,10 @@ func checkBuildTreeModules(buildDir, config string, opts moduleCheckOptions) (*m
 			return nil, fmt.Errorf("cannot select a configuration for %s", buildDir)
 		}
 	}
-	cfgIdx := 0
-	if config != "" {
-		found := -1
-		for i, c := range cm.Configurations {
-			if c.Name == config {
-				found = i
-				break
-			}
-		}
-		if found < 0 {
-			return nil, fmt.Errorf("configuration %q not found in %s", config, buildDir)
-		}
-		cfgIdx = found
+	cfg, err := cm.Configuration(config)
+	if err != nil {
+		return nil, err
 	}
-
 	sourceRoot := filepath.Clean(filepath.FromSlash(cm.Paths.Source))
 	buildRoot := filepath.Clean(filepath.FromSlash(cm.Paths.Build))
 	opts.applyLayoutDefaults()
@@ -215,21 +162,29 @@ func checkBuildTreeModules(buildDir, config string, opts moduleCheckOptions) (*m
 		Findings:      []cxxmodules.Finding{},
 	}
 
+	// CMake may add both an abstract standard library target and a
+	// compiler-specific target. The checker already treats std and std.compat
+	// as built-ins. Leave other external edges unresolved to signal missing data.
+	standard := map[string]bool{}
+	for _, refs := range [][]fileapi.TargetRef{cfg.Targets, cfg.AbstractTargets} {
+		for _, ref := range refs {
+			if ref.ID != "" && (ref.Name == "@cmake_cxx_std" || strings.HasPrefix(ref.Name, "@cmake_cxx_std@synth_")) {
+				standard[ref.ID] = true
+			}
+		}
+	}
 	graph := map[string]cxxmodules.Target{}
 	nestedBuild := buildRoot != sourceRoot && pathWithinDir(buildRoot, sourceRoot)
-	for _, ref := range cm.Configurations[cfgIdx].Targets {
-		data, err := os.ReadFile(filepath.Join(replyDir, ref.JSONFile))
-		if err != nil {
-			return nil, fmt.Errorf("reading target %q: %w", ref.Name, err)
-		}
-		var tgt codemodelTargetDetail
-		if err := json.Unmarshal(data, &tgt); err != nil {
-			return nil, fmt.Errorf("decoding target %q from %s: %w", ref.Name, ref.JSONFile, err)
+	for _, ref := range cfg.Targets {
+		var tgt fileapi.TargetDetail
+		if err := cm.ReadTarget(ref, &tgt); err != nil {
+			return nil, err
 		}
 		if tgt.Imported || strings.HasPrefix(tgt.Name, "@") {
 			continue
 		}
 
+		incomplete := !cm.HasCompileEdges()
 		var entries []moduleFileEntry
 		targetHasModuleSet := false
 		for _, fs := range tgt.FileSets {
@@ -240,18 +195,11 @@ func checkBuildTreeModules(buildDir, config string, opts moduleCheckOptions) (*m
 		}
 
 		for _, s := range tgt.Sources {
-			if s.IsGenerated {
-				continue
-			}
 			abs := filepath.FromSlash(s.Path)
 			if !filepath.IsAbs(abs) {
 				abs = filepath.Join(sourceRoot, abs)
 			}
 			abs = filepath.Clean(abs)
-			// Only inspect files inside the project source tree and outside buildDir.
-			if !pathWithinDir(abs, sourceRoot) || (nestedBuild && pathWithinDir(abs, buildRoot)) {
-				continue
-			}
 
 			inModSet := false
 			visibility := ""
@@ -286,6 +234,10 @@ func checkBuildTreeModules(buildDir, config string, opts moduleCheckOptions) (*m
 				}
 			}
 
+			if s.IsGenerated || !pathWithinDir(abs, sourceRoot) || (nestedBuild && pathWithinDir(abs, buildRoot)) {
+				incomplete = true
+				continue
+			}
 			parsed, err := cxxmodules.ParseFile(abs)
 			if err != nil {
 				return nil, fmt.Errorf("reading source for target %q: %w", tgt.Name, err)
@@ -309,12 +261,18 @@ func checkBuildTreeModules(buildDir, config string, opts moduleCheckOptions) (*m
 		}
 
 		if tgt.ID != "" {
-			t := cxxmodules.Target{Name: tgt.Name, Incomplete: true}
-			for _, e := range tgt.CompileDependencies {
-				t.Direct = append(t.Direct, e.ID)
-			}
+			t := cxxmodules.Target{Name: tgt.Name, Incomplete: incomplete}
 			for _, e := range tgt.InterfaceCompileDependencies {
-				t.Forward = append(t.Forward, e.ID)
+				if !standard[e.ID] {
+					t.Forward = append(t.Forward, e.ID)
+				}
+			}
+			// PUBLIC appears in both lists. A forwarded edge already includes
+			// the direct dependency in the module graph.
+			for _, e := range tgt.CompileDependencies {
+				if !standard[e.ID] && !slices.Contains(t.Forward, e.ID) {
+					t.Direct = append(t.Direct, e.ID)
+				}
 			}
 			for _, e := range entries {
 				t.Files = append(t.Files, cxxmodules.File{Path: e.RelDisplay, Unit: e.Parsed, Visibility: e.Visibility})

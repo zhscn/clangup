@@ -100,7 +100,7 @@ func foreignConfig(buildDir, explicit string) (string, error) {
 // build tree when the project has no cmk.yaml.
 func (p *Project) resolveVariant(buildDir, presetName, configName string) (dir, configuration string, err error) {
 	if !p.Managed {
-		tree, err := p.resolveForeignTree(treeOptions{BuildDir: buildDir, Preset: presetName, Config: configName})
+		tree, err := p.resolveForeignTree(treeOptions{BuildDir: buildDir, Preset: presetName, Config: configName}, configureSkip)
 		if err != nil {
 			return "", "", err
 		}

@@ -51,3 +51,36 @@ func TestReviewVisibility(t *testing.T) {
 		t.Fatal(got)
 	}
 }
+
+func TestConditionalImports(t *testing.T) {
+	app := Parse([]byte(`# if defined(USE_CORE)
+import core;
+# ifndef NO_PLUGIN
+import plugin;
+# endif
+#elif OTHER
+import hidden;
+#else
+import fallback;
+#endif
+import required;`))
+	graph := map[string]Target{
+		"app":  {Name: "app", Direct: []string{"core"}, Files: []File{{Unit: app}}},
+		"core": {Name: "core", Files: []File{{Unit: Parse([]byte("export module core;"))}, {Visibility: "PRIVATE", Unit: Parse([]byte("export module hidden;"))}}},
+	}
+	var report Report
+	report.CheckTargets(graph, true)
+	if len(report.Findings) != 1 || report.Findings[0].Code != "missing-provider" || report.Findings[0].Line != 11 {
+		t.Fatalf("%+v", report.Findings)
+	}
+}
+
+func TestConditionalPartitionImport(t *testing.T) {
+	files := []File{
+		{Visibility: "PUBLIC", Unit: Parse([]byte("export module M;\n#ifdef OPTIONAL\nimport :impl;\n#endif"))},
+		{Visibility: "PRIVATE", Unit: Parse([]byte("module M:impl;"))},
+	}
+	if issues := Check("M", files); len(issues) != 0 {
+		t.Fatal(issues)
+	}
+}

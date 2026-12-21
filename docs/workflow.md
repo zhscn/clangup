@@ -224,6 +224,7 @@ cmk config -- -DENABLE_BENCH=ON     # pass ad-hoc defines (preserved on auto-rec
 
 You rarely need to run `cmk config` manually after edits. `cmk build`, `run`, `test`, `install`, `tu`, `prepare`, and `lint` check CMake File API metadata (`cmakeFiles-v1`, `CONFIGURE_DEPENDS` globs), `CMakeCache.txt`, and `.cmk/injection.json`, reconfiguring automatically (with `--fresh` when toolchain, tool pins, or injected cache settings change).
 
+- **`--no-build`** uses existing artifacts. Combine it with **`--locked`** to validate the managed configuration before running, testing or installing them. If a command needs missing File API replies, run `cmk config` first.
 - Pass **`--locked`** in CI to fail instead of mutating `cmk.lock`, reconfiguring a stale tree, or allowing `cmk.dev.yaml` overrides.
 - Pass **`--no-config`** to skip staleness checks while iterating quickly on source files.
 
@@ -317,6 +318,8 @@ Use `ExtraArgs` or `ExtraArgsBefore` in the same file for compiler arguments
 specific to linting. Keep flags required by the build in the build system.
 
 ### `cmk fmt` and `cmk lint`
+
+Path-based formatting uses the nearest Buck2 workspace when it is nested inside a CMake project. Git selections stay within the selected workspace, even in a larger repository. A managed CMake project supplies its configured Clang toolchain. Formatting leaves the lock file unchanged and skips build directory and dependency discovery. With `--json`, progress and verbose output go to stderr.
 
 `lint.ignore` in `cmk.yaml` excludes translation units from Git and directory
 selections. `HeaderFilterRegex` in `.clang-tidy` controls diagnostics from

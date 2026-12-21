@@ -13,6 +13,7 @@ import (
 	"strings"
 
 	"github.com/zhscn/clangup/internal/clangup/tools"
+	"github.com/zhscn/clangup/internal/cmk/fileapi"
 )
 
 // doctorChecker prints ✓/•/!/✗ lines and remembers whether anything failed.
@@ -265,7 +266,7 @@ func doctorModuleLayout(c *doctorChecker, dir string) {
 	report, err := checkBuildTreeModules(dir, "", moduleCheckOptions{})
 	if err != nil {
 		// Foreign builds may never have requested a codemodel.
-		if idx, indexErr := readReplyIndex(filepath.Join(dir, ".cmake/api/v1/reply")); indexErr == nil {
+		if idx, indexErr := fileapi.ReadIndex(filepath.Join(dir, ".cmake/api/v1/reply")); indexErr == nil {
 			if _, requested := idx.Reply["codemodel-v2"]; requested {
 				c.warn("  module layout: %v (reconfigure the build tree)", err)
 			}
@@ -305,7 +306,7 @@ func cxxCompilerDescription(dir string, cache map[string]string) []byte {
 		data, _ := os.ReadFile(filepath.Join(root, version, "CMakeCXXCompiler.cmake"))
 		return data
 	}
-	idx, err := readReplyIndex(filepath.Join(dir, ".cmake/api/v1/reply"))
+	idx, err := fileapi.ReadIndex(filepath.Join(dir, ".cmake/api/v1/reply"))
 	if err == nil && matches(idx.CMake.Version.String) {
 		return read(idx.CMake.Version.String)
 	}

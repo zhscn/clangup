@@ -2,9 +2,9 @@ package cmk
 
 import (
 	"fmt"
+	"io"
 	"maps"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"runtime"
 	"slices"
@@ -13,9 +13,11 @@ import (
 )
 
 type Project struct {
-	Root    string
-	Managed bool
-	Cfg     *Config
+	// Child processes emit progress on stderr when stdout carries a report.
+	progress io.Writer
+	Root     string
+	Managed  bool
+	Cfg      *Config
 	// Lock is the loaded cmk.lock; dep store paths resolve through its
 	// pinned stamps.
 	Lock *Lock
@@ -121,9 +123,7 @@ func (p *Project) saveDevState() error {
 }
 
 // toolchain resolves the pinned toolchain once per invocation, persisting
-// a changed lock pin on first resolution. Every consumer goes through
-// here, so one cmk command can never see two different resolutions and
-// the resolve+save boilerplate lives in one place.
+// a changed lock pin on first resolution for managed builds.
 func (p *Project) toolchain() (*Toolchain, error) {
 	if p.tc != nil {
 		return p.tc, nil
@@ -201,11 +201,8 @@ func (p *Project) ninjaBin() string {
 // which formatting and linting have no use for.
 func (p *Project) tool(name string) (string, error) {
 	if p.toolchainSelector() == "" {
-		path, err := exec.LookPath(name)
-		if err != nil {
-			return "", fmt.Errorf("%s not found on PATH", name)
-		}
-		return path, nil
+		return lookupTool(name)
+
 	}
 	tc, err := p.toolchain()
 	if err != nil {
@@ -236,45 +233,6 @@ func openProject() (*Project, error) {
 	p.scanBuildDirs()
 	p.registerManagedBuildDirs()
 	return p, nil
-}
-
-// findProjectRoot walks up from the PWD looking for cmk.yaml, then uses an
-// enclosing foreign CMake build tree, the git toplevel, or the PWD.
-func findProjectRoot() (string, error) {
-	dir, err := os.Getwd()
-	if err != nil {
-		return "", err
-	}
-	nearestBuildTree := ""
-	for d := dir; ; {
-		if _, err := os.Stat(filepath.Join(d, configFileName)); err == nil {
-			return d, nil
-		}
-		if nearestBuildTree == "" {
-			if _, err := os.Stat(filepath.Join(d, "CMakeCache.txt")); err == nil {
-				nearestBuildTree = d
-			}
-		}
-		parent := filepath.Dir(d)
-		if parent == d {
-			break
-		}
-		d = parent
-	}
-	if nearestBuildTree != "" {
-		return nearestBuildTree, nil
-	}
-	cmd := exec.Command("git", "rev-parse", "--show-superproject-working-tree", "--show-toplevel")
-	cmd.Env = append(os.Environ(), "GIT_DISCOVERY_ACROSS_FILESYSTEM=1")
-	out, err := cmd.Output()
-	if err != nil {
-		return dir, nil
-	}
-	head, _, _ := strings.Cut(strings.TrimSpace(string(out)), "\n")
-	if head == "" {
-		return dir, nil
-	}
-	return head, nil
 }
 
 func maxScanDepth() int {

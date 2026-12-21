@@ -20,7 +20,7 @@ func TestRunStreamingSignalHelper(t *testing.T) {
 	if os.Getenv("CMK_SIGNAL_HELPER") != "1" {
 		return
 	}
-	err := runStreaming(os.Environ(), "ninja", "-C", os.Getenv("CMK_SIGNAL_BUILD_DIR"))
+	err := (&Project{}).runStreaming(os.Environ(), "ninja", "-C", os.Getenv("CMK_SIGNAL_BUILD_DIR"))
 	if code, ok := commandSignalExitCode(err); ok {
 		os.Exit(code)
 	}

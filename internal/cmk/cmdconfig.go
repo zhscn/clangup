@@ -52,7 +52,7 @@ func cmdConfig(options configOptions, extraArgs []string) error {
 
 	if options.IfStale {
 		fmt.Fprintf(os.Stderr, "cmk: ensuring configuration of %s\n", tree.dir)
-		if err := tree.ensureConfigured(configureAuto); err != nil {
+		if err := tree.ensureConfigured(); err != nil {
 			return err
 		}
 		fmt.Fprintf(os.Stderr, "cmk: configuration ready: %s\n", tree.dir)
@@ -79,6 +79,9 @@ func presetBuildDir(p *Project, preset *PresetCfg) string {
 // compiler or cache variables and must not replace them, so it gets a
 // plain in-place reconfigure that only plants what is missing.
 func (t *buildTree) regenerate(defines ...string) error {
+	if t.policy != configureAuto {
+		return fmt.Errorf("automatic configuration disabled for %s", t.dir)
+	}
 	if !t.foreign {
 		return t.configure(stampExtra(t.dir))
 	}
@@ -107,7 +110,7 @@ func (t *buildTree) regenerateForeign(defines ...string) error {
 	}
 	args := append([]string{"-B", dir}, defines...)
 	fmt.Fprintf(os.Stderr, "+ cmake %s\n", shellQuote(args))
-	if err := runStreaming(p.commandEnv(), "cmake", args...); err != nil {
+	if err := p.runStreaming(p.commandEnv(), "cmake", args...); err != nil {
 		return fmt.Errorf("cmake reconfigure of %s failed: %w", dir, err)
 	}
 	return nil
@@ -217,7 +220,7 @@ func (t *buildTree) configureLocked(extraArgs []string, forceFresh bool) error {
 	}
 	cmakeBin := bt.cmakeBin()
 	fmt.Fprintf(os.Stderr, "+ %s %s\n", shellQuote([]string{cmakeBin}), shellQuote(cmakeArgs))
-	if err := runStreaming(p.commandEnv(p.toolchainEnv(tc, os.Getenv("PATH"))), cmakeBin, cmakeArgs...); err != nil {
+	if err := p.runStreaming(p.commandEnv(p.toolchainEnv(tc, os.Getenv("PATH"))), cmakeBin, cmakeArgs...); err != nil {
 		return fmt.Errorf("cmake configure failed: %w", err)
 	}
 	// The stamp's mtime doubles as the staleness baseline: written after

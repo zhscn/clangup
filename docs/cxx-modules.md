@@ -271,9 +271,20 @@ or uses the first entry in `CMAKE_CONFIGURATION_TYPES`. Use `-c` to check
 another configuration. An explicit `-b`, `-p` or `-c` requires a configured
 tree. Only an implicit selection can fall back to inspecting `src/`.
 
-Use `cmk modules check --advisory` to review dependencies against the configured graph. Findings with a `review-` prefix need human review. A dependency may supply headers or link libraries even when no source imports its modules. Missing graph information limits which visibility suggestions the checker can make.
+Use `cmk modules check --advisory` to review dependencies against the configured graph. Findings with a `review-` prefix need human review. A dependency may supply headers or link libraries even when no source imports its modules.
+
+CMake codemodel 2.9 and later expose direct and forwarded compile dependencies. cmk recognizes the built-in targets for `std` and `std.compat` so their presence keeps the project graph usable. For older replies, cmk checks the available declarations and skips suggestions that require a complete graph. An unresolved dependency or a generated or external C++ source also suppresses missing-provider diagnostics and unused-edge suggestions for targets that depend on it. Visibility suggestions require a complete graph across the selected configuration.
 
 Before configuration, pass one library root per directory argument. This mode assumes the helper's library layout and checks all platforms, including overlapping scopes such as `unix/` and `linux/`. Use repeated `--interface-ext` or `--source-ext` flags to match custom extension lists and `--private-dir` or `--platform-dir` to match renamed directories. Directory mode cannot see CMake exclusions or executable visibility.
+
+### Conditional imports
+
+Both CMake and Buck2 checks read the source before preprocessing. An import
+inside an `#if`, `#ifdef` or `#ifndef` group counts as a possible use throughout
+the group, including `#elif` and `#else` branches. cmk keeps the dependency
+when suggesting visibility changes and skips diagnostics that would require
+knowing whether the import is active. This applies even to literal conditions
+such as `#if 0`. Build each relevant configuration to verify its active imports.
 
 ### Buck2 module checks
 

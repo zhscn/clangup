@@ -39,6 +39,7 @@ func (k Kind) IsProvider() bool {
 type Import struct {
 	Name        string
 	IsPartition bool
+	Conditional bool
 	Exported    bool
 	Line        int
 }
@@ -173,6 +174,7 @@ func tokenizeCXX(src []byte) []cxxToken {
 
 		// Preprocessor directive at logical start of line.
 		if c == '#' && atLineStart {
+			directive := ""
 			startLine := line
 			i++
 			for i < n {
@@ -206,9 +208,17 @@ func tokenizeCXX(src []byte) []cxxToken {
 				if src[i] == '\n' {
 					break
 				}
+				if directive == "" && isCXXIdentStart(src[i]) {
+					start := i
+					for i < n && isCXXIdentPart(src[i]) {
+						i++
+					}
+					directive = string(src[start:i])
+					continue
+				}
 				i++
 			}
-			out = append(out, cxxToken{kind: tokPreproc, line: startLine})
+			out = append(out, cxxToken{kind: tokPreproc, text: directive, line: startLine})
 			atLineStart = false
 			continue
 		}
@@ -323,6 +333,7 @@ func Parse(src []byte) Unit {
 	tokens := tokenizeCXX(src)
 	var unit Unit
 	n := len(tokens)
+	conditionalDepth := 0
 	braceDepth := 0
 	atStmt := true
 
@@ -360,6 +371,14 @@ func Parse(src []byte) Unit {
 	for i := 0; i < n; i++ {
 		tok := tokens[i]
 		if tok.kind == tokPreproc {
+			switch tok.text {
+			case "if", "ifdef", "ifndef":
+				conditionalDepth++
+			case "endif":
+				if conditionalDepth > 0 {
+					conditionalDepth--
+				}
+			}
 			if braceDepth == 0 {
 				atStmt = true
 			}
@@ -482,6 +501,7 @@ func Parse(src []byte) Unit {
 						unit.Imports = append(unit.Imports, Import{
 							Name:        impName,
 							IsPartition: isPart,
+							Conditional: conditionalDepth > 0,
 							Exported:    exported,
 							Line:        declLine,
 						})

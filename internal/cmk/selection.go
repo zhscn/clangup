@@ -3,7 +3,6 @@ package cmk
 import (
 	"fmt"
 	"os"
-	"path/filepath"
 	"slices"
 	"strings"
 
@@ -24,32 +23,6 @@ func buckLabel(arg string) bool {
 		}
 	}
 	return true
-}
-
-// Explicit labels can address the enclosing Buck2 workspace even from a
-// nested CMake project. Implicit discovery stops at the first project.
-func findBuckRoot(explicit bool) (string, error) {
-	dir, err := os.Getwd()
-	if err != nil {
-		return "", err
-	}
-	for {
-		if !explicit && (fileExists(filepath.Join(dir, configFileName)) || fileExists(filepath.Join(dir, "CMakeCache.txt"))) {
-			return "", nil
-		}
-		if fileExists(filepath.Join(dir, ".buckconfig")) {
-			return filepath.EvalSymlinks(dir)
-		}
-		parent := filepath.Dir(dir)
-		if parent == dir {
-			break
-		}
-		dir = parent
-	}
-	if explicit {
-		return "", fmt.Errorf("no Buck2 workspace (.buckconfig) found")
-	}
-	return "", nil
 }
 
 type buckSelection struct {

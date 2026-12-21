@@ -44,5 +44,5 @@ func cmdTest(patterns []string, options testOptions) error {
 			return err
 		}
 	}
-	return runStreaming(tree.p.commandEnv(), tree.p.ctestBin(), ctestArgs...)
+	return tree.p.runStreaming(tree.p.commandEnv(), tree.p.ctestBin(), ctestArgs...)
 }

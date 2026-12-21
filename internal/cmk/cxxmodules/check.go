@@ -76,6 +76,9 @@ func Check(targetName string, entries []File) []Finding {
 			interfaces[u.Primary] = append(interfaces[u.Primary], e)
 		}
 		for _, imp := range u.Imports {
+			if imp.Conditional {
+				continue
+			}
 			dep := u.ResolvedImportName(imp)
 			f := Finding{Target: targetName, File: e.Path, Line: imp.Line}
 			for _, provider := range providers[dep] {

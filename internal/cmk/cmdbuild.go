@@ -3,10 +3,13 @@ package cmk
 import (
 	"encoding/json"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
+
+	"github.com/zhscn/clangup/internal/cmk/fileapi"
 )
 
 // cmdBuild builds target(s), or everything when no target is selected, in the
@@ -42,7 +45,7 @@ func cmdBuild(positionalTargets, passthrough []string, options buildOptions) err
 
 // cmdRun builds and runs an executable target; args after "--" go to
 // the program.
-func cmdRun(targetName string, options runOptions) error {
+func cmdRun(targetName string, options runOptions, out, errOut io.Writer) error {
 	tree, err := resolveBuildTree(options.variantOptions, options.NoBuild)
 	if err != nil {
 		return err
@@ -56,7 +59,7 @@ func cmdRun(targetName string, options runOptions) error {
 		return fmt.Errorf("no executable targets in %s", tree.dir)
 	}
 
-	var target *Target
+	var target *fileapi.Target
 	if targetName != "" {
 		for i := range targets {
 			if targets[i].Name == targetName {
@@ -98,13 +101,13 @@ func cmdRun(targetName string, options runOptions) error {
 
 	bin := filepath.Join(tree.dir, target.Artifacts[0].Path)
 	run := exec.Command(bin, options.ProgramArgs...)
-	run.Stdout = os.Stdout
-	run.Stderr = os.Stderr
+	run.Stdout = out
+	run.Stderr = errOut
 	run.Stdin = os.Stdin
 	run.Env = p.commandEnv(p.Cfg.TargetEnv[target.Name])
 	if err := run.Run(); err != nil {
 		if ee, ok := err.(*exec.ExitError); ok {
-			os.Exit(ee.ExitCode())
+			return &exitCodeError{code: ee.ExitCode(), silent: true, err: ee}
 		}
 		return err
 	}
@@ -226,7 +229,7 @@ func cmdTU(names []string, options variantOptions) error {
 		ninjaArgs = append(ninjaArgs, "-v")
 	}
 	ninjaArgs = append(ninjaArgs, selected...)
-	return runStreaming(env, ninjaBin, ninjaArgs...)
+	return tree.p.runStreaming(env, ninjaBin, ninjaArgs...)
 }
 
 func cmakeBuildArgs(dir, cfgName string, jobs int, targets []string, cleanFirst, verbose bool, rest []string) []string {

@@ -10,6 +10,9 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+
+	"github.com/zhscn/clangup/internal/cmk/cmakeproject"
+	"github.com/zhscn/clangup/internal/cmk/fileapi"
 )
 
 func requireModuleTools(t *testing.T) {
@@ -119,8 +122,8 @@ func TestIntegrationNewModulesScaffoldLifecycle(t *testing.T) {
 	runCMK("build")
 	checkTargets := func(testing bool) {
 		t.Helper()
-		var model codemodelFullReply
-		if err := readReplyObject(filepath.Join(proj, "build/.cmake/api/v1/reply"), "codemodel-v2", &model); err != nil {
+		var model fileapi.CodeModel
+		if err := fileapi.ReadObject(filepath.Join(proj, "build/.cmake/api/v1/reply"), "codemodel-v2", &model); err != nil {
 			t.Fatal(err)
 		}
 		targets := map[string]bool{}
@@ -145,7 +148,7 @@ func TestIntegrationNewModulesScaffoldLifecycle(t *testing.T) {
 	runCMK("modules", "check", "--strict-names")
 
 	// Removing a partition updates the library's file set on the next build.
-	write("tests/greet_test.cc", strings.ReplaceAll(modulesGreetTestCcTemplate, "{mod}", "hello_mod"))
+	write("tests/greet_test.cc", cmakeproject.Files("hello-mod", "hello_mod", "", nil)["tests/greet_test.cc"])
 	write("src/hello_mod.cppm", "export module hello_mod;\nexport import :greet;\n")
 	for _, path := range []string{"src/math.cppm", "src/math.cc", "src/detail/secret.cppm"} {
 		if err := os.Remove(filepath.Join(proj, path)); err != nil {
@@ -314,5 +317,44 @@ cmk_module_library(foo ROOT "${candidate}")
 		if out, err := cmd.CombinedOutput(); err == nil || !strings.Contains(string(out), tc.want) {
 			t.Errorf("ROOT %s: expected rejection for %s, got %v\n%s", tc.path, tc.want, err, out)
 		}
+	}
+}
+
+func TestIntegrationModuleAdvisory(t *testing.T) {
+	requireModuleTools(t)
+	t.Setenv("CXX", "clang++")
+	root := t.TempDir()
+	t.Chdir(root)
+	write := func(name, content string) {
+		t.Helper()
+		if err := os.WriteFile(name, []byte(content), 0644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write("cmk.yaml", "version: 1\n")
+	write("CMakeLists.txt", `cmake_minimum_required(VERSION 3.28)
+project(advisory CXX)
+set(CMAKE_CXX_STANDARD 23)
+add_library(core STATIC)
+target_sources(core PUBLIC FILE_SET CXX_MODULES FILES core.cppm)
+add_executable(app main.cc)
+target_link_libraries(app PRIVATE core)
+`)
+	write("core.cppm", "export module core;\n")
+	write("main.cc", "#if 0\nimport absent;\n#endif\nint main() {}\n")
+	var out, log bytes.Buffer
+	if code := Run([]string{"build"}, &out, &log, "test"); code != 0 {
+		t.Fatal(log.String())
+	}
+	model, err := fileapi.ReadCodeModel("build")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !model.HasCompileEdges() {
+		t.Skip("requires CMake codemodel 2.9")
+	}
+	out.Reset()
+	if code := Run([]string{"modules", "check", "--advisory", "--json"}, &out, &log, "test"); code != 0 || !strings.Contains(out.String(), "review-module-edge") || !strings.Contains(out.String(), "review-public-module") {
+		t.Fatalf("code=%d stdout=%s stderr=%s", code, &out, &log)
 	}
 }

@@ -57,7 +57,7 @@ func cmdInstall(options installOptions) error {
 			return err
 		}
 	}
-	return runStreaming(p.commandEnv(), p.cmakeBin(), installArgs...)
+	return p.runStreaming(p.commandEnv(), p.cmakeBin(), installArgs...)
 }
 
 func joinRegexAlternatives(patterns []string) string {

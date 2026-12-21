@@ -5,6 +5,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/zhscn/clangup/internal/cmk/fileapi"
 )
 
 // foreignTree scaffolds a project without cmk.yaml holding one existing
@@ -132,7 +134,7 @@ func TestRegenerateForeignLeavesConfigurationAlone(t *testing.T) {
 	if want := "-B " + build + " -DCMAKE_EXPORT_COMPILE_COMMANDS=ON"; readLog(t, log) != want {
 		t.Fatalf("cmake arguments = %q, want %q", readLog(t, log), want)
 	}
-	for _, query := range projectModelQueries {
+	for _, query := range fileapi.ProjectModelQueries {
 		if !fileExists(filepath.Join(build, ".cmake/api/v1/query/"+query)) {
 			t.Errorf("file API query was not planted: %s", query)
 		}

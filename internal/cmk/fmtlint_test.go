@@ -10,6 +10,9 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/zhscn/clangup/internal/cmk/checks"
+	"github.com/zhscn/clangup/internal/cmk/sourcefiles"
 )
 
 func TestResolveExplicitFilesPreservesOrderAndDeduplicates(t *testing.T) {
@@ -22,7 +25,7 @@ func TestResolveExplicitFilesPreservesOrderAndDeduplicates(t *testing.T) {
 		}
 	}
 
-	files, err := resolveExplicitFiles([]string{first, second, first})
+	files, err := sourcefiles.ResolvePaths(root, []string{first, second, first}, nil, false, io.Discard)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -64,10 +67,7 @@ func TestSelectFilesDefaultsToTrackedChanges(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	files, err := selectFiles(
-		&Project{Root: root}, false, false, false,
-		[]string{"generated/**"}, false,
-	)
+	files, err := sourcefiles.Select(root, sourcefiles.Scope{}, []string{"generated/**"}, false, io.Discard)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -110,11 +110,11 @@ func TestSelectLintScopeFilesCommitAndBranch(t *testing.T) {
 	want := []string{added, tracked}
 	slices.Sort(want)
 	for name, options := range map[string]lintOptions{
-		"commit": {scopeOptions: scopeOptions{Commit: "HEAD"}},
-		"branch": {scopeOptions: scopeOptions{Branch: "auto"}},
+		"commit": {Scope: sourcefiles.Scope{Commit: "HEAD"}},
+		"branch": {Scope: sourcefiles.Scope{Branch: "auto"}},
 	} {
 		t.Run(name, func(t *testing.T) {
-			files, err := selectLintScopeFiles(p, options)
+			files, err := sourcefiles.Select(p.Root, options.Scope, p.Cfg.Lint.Ignore, false, io.Discard)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -132,13 +132,13 @@ func TestIsCppFileMatchesRustExtensions(t *testing.T) {
 		"a.ccm", "a.cxxm", "a.c++m", "a.mxx", "a.mpp",
 	}
 	for _, path := range accepted {
-		if !isCppFile(path) {
-			t.Errorf("isCppFile(%q) = false", path)
+		if !sourcefiles.IsCppFile(path) {
+			t.Errorf("sourcefiles.IsCppFile(%q) = false", path)
 		}
 	}
 	for _, path := range []string{"a.C", "a.H", "a.inl", "a.ipp", "README.md"} {
-		if isCppFile(path) {
-			t.Errorf("isCppFile(%q) = true", path)
+		if sourcefiles.IsCppFile(path) {
+			t.Errorf("sourcefiles.IsCppFile(%q) = true", path)
 		}
 	}
 }
@@ -184,7 +184,7 @@ func TestResolveExplicitPathsExpandsDirectoriesAndSkipsBuildTrees(t *testing.T) 
 		}
 	}
 
-	got, err := resolveExplicitPaths(
+	got, err := sourcefiles.ResolvePaths(
 		root,
 		[]string{
 			filepath.Join(root, "explicit_non_cpp.custom"),
@@ -204,7 +204,7 @@ func TestResolveExplicitPathsExpandsDirectoriesAndSkipsBuildTrees(t *testing.T) 
 		filepath.Join(root, "src", "sub", "b.hpp"),
 	}
 	if !slices.Equal(got, want) {
-		t.Fatalf("resolveExplicitPaths = %v, want %v", got, want)
+		t.Fatalf("sourcefiles.ResolvePaths = %v, want %v", got, want)
 	}
 }
 
@@ -225,7 +225,7 @@ func TestSelectScopedFilesAllFallsBackOutsideGit(t *testing.T) {
 		}
 	}
 
-	got, err := selectScopedFiles(&Project{Root: root}, scopeOptions{All: true}, []string{"vendor/**"}, false, io.Discard)
+	got, err := sourcefiles.Select(root, sourcefiles.Scope{All: true}, []string{"vendor/**"}, false, io.Discard)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -351,11 +351,11 @@ func TestParseClangFormatReplacementsAndUnifiedDiff(t *testing.T) {
 <replacement offset='5' length='1'> = </replacement>
 <replacement offset='12' length='2'> </replacement>
 </replacements>`)
-	repls, err := parseClangFormatReplacements(xmlData, src)
+	repls, err := checks.ParseFormatReplacements(xmlData, src)
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := []fmtJSONReplacement{
+	want := []checks.FormatReplacement{
 		{Line: 1, Column: 6, Length: 1},
 		{Line: 2, Column: 4, Length: 2},
 	}
@@ -363,7 +363,7 @@ func TestParseClangFormatReplacementsAndUnifiedDiff(t *testing.T) {
 		t.Fatalf("replacements = %+v, want %+v", repls, want)
 	}
 
-	diff := unifiedDiff("src/a.cc", []byte("int a=1;\nint b=2;\n"), []byte("int a = 1;\nint b=2;\n"))
+	diff := checks.UnifiedDiff("src/a.cc", []byte("int a=1;\nint b=2;\n"), []byte("int a = 1;\nint b=2;\n"))
 	if !strings.Contains(diff, "--- a/src/a.cc\n+++ b/src/a.cc\n") {
 		t.Fatalf("missing diff header:\n%s", diff)
 	}
@@ -675,4 +675,30 @@ echo "ok" >> "` + fixCountFile + `"
 			t.Fatalf("expected 2 serial --fix runs, got %d (%q)", len(lines), string(data))
 		}
 	})
+}
+
+func TestFormatNestedWorkspaceGitPaths(t *testing.T) {
+	root := initGitRepo(t)
+	sub := filepath.Join(root, "nested")
+	if err := os.Mkdir(sub, 0755); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"cmk.yaml", "outer.cc", "nested/.buckconfig", "nested/中文.cc", "nested/ leading.cc", "nested/line\nbreak.cc"} {
+		if err := os.WriteFile(filepath.Join(root, name), []byte("bad: true\n"), 0644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	gitRun(t, root, "add", ".")
+	t.Chdir(sub)
+	bin := t.TempDir()
+	writeFakeClangFormat(t, bin)
+	t.Setenv("PATH", bin+":"+os.Getenv("PATH"))
+	for _, flag := range []string{"--all", "--staged"} {
+		var out, log bytes.Buffer
+		code := Run([]string{"fmt", flag, "--check", "--json", "-v"}, &out, &log, "test")
+		var result fmtJSONReport
+		if code != 0 || json.Unmarshal(out.Bytes(), &result) != nil || result.Checked != 3 || !strings.Contains(log.String(), "candidate") {
+			t.Fatalf("%s code=%d stdout=%s stderr=%s", flag, code, &out, &log)
+		}
+	}
 }

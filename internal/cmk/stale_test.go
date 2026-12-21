@@ -7,6 +7,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/zhscn/clangup/internal/cmk/fileapi"
 )
 
 func TestCompileGlobSegment(t *testing.T) {
@@ -59,7 +61,7 @@ func TestEvalGlobDependent(t *testing.T) {
 	slash := filepath.ToSlash
 
 	t.Run("glob", func(t *testing.T) {
-		got, err := evalGlobDependent(globDependent{
+		got, err := evalGlobDependent(fileapi.GlobDependent{
 			Expression:      slash(root) + "/src/*.cc",
 			ListDirectories: true,
 		})
@@ -73,7 +75,7 @@ func TestEvalGlobDependent(t *testing.T) {
 	})
 
 	t.Run("glob does not list matching dirs without LIST_DIRECTORIES", func(t *testing.T) {
-		got, err := evalGlobDependent(globDependent{Expression: slash(root) + "/src/*"})
+		got, err := evalGlobDependent(fileapi.GlobDependent{Expression: slash(root) + "/src/*"})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -88,7 +90,7 @@ func TestEvalGlobDependent(t *testing.T) {
 	})
 
 	t.Run("glob_recurse", func(t *testing.T) {
-		got, err := evalGlobDependent(globDependent{
+		got, err := evalGlobDependent(fileapi.GlobDependent{
 			Expression: slash(root) + "/src/*.cc",
 			Recurse:    true,
 		})
@@ -106,7 +108,7 @@ func TestEvalGlobDependent(t *testing.T) {
 	})
 
 	t.Run("relative", func(t *testing.T) {
-		got, err := evalGlobDependent(globDependent{
+		got, err := evalGlobDependent(fileapi.GlobDependent{
 			Expression:      slash(root) + "/src/*.cc",
 			ListDirectories: true,
 			Relative:        slash(root),
@@ -121,7 +123,7 @@ func TestEvalGlobDependent(t *testing.T) {
 	})
 
 	t.Run("wildcard dir segment", func(t *testing.T) {
-		got, err := evalGlobDependent(globDependent{
+		got, err := evalGlobDependent(fileapi.GlobDependent{
 			Expression:      slash(root) + "/*/[ad].cc",
 			ListDirectories: true,
 		})
@@ -137,13 +139,13 @@ func TestEvalGlobDependent(t *testing.T) {
 
 // fakeReply writes a minimal file API reply for dir claiming the given
 // inputs (source-relative) and globs.
-func fakeReply(t *testing.T, root, dir string, inputs []string, globs []globDependent) {
+func fakeReply(t *testing.T, root, dir string, inputs []string, globs []fileapi.GlobDependent) {
 	t.Helper()
 	replyDir := filepath.Join(dir, ".cmake/api/v1/reply")
 	if err := os.MkdirAll(replyDir, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	var cf cmakeFilesReply
+	var cf fileapi.CMakeFiles
 	cf.Paths.Source = filepath.ToSlash(root)
 	cf.Paths.Build = filepath.ToSlash(dir)
 	for _, in := range inputs {
@@ -299,12 +301,12 @@ func TestReconfigureReason(t *testing.T) {
 		t.Fatal(err)
 	}
 	write("src/a.cc", past)
-	glob := globDependent{
+	glob := fileapi.GlobDependent{
 		Expression:      filepath.ToSlash(root) + "/src/*.cc",
 		ListDirectories: true,
 		Paths:           []string{filepath.ToSlash(root) + "/src/a.cc"},
 	}
-	fakeReply(t, root, dir, []string{"CMakeLists.txt"}, []globDependent{glob})
+	fakeReply(t, root, dir, []string{"CMakeLists.txt"}, []fileapi.GlobDependent{glob})
 	if got := p.treeAt(dir, "").reconfigureReason(tc); got != "" {
 		t.Fatalf("glob in sync: got %q", got)
 	}
@@ -414,14 +416,14 @@ func TestReadReplyObjectPicksNewestIndex(t *testing.T) {
 	writeJSON("index-2026-01-01T00-00-00-0000.json", `{"reply": {"cmakeFiles-v1": {"jsonFile": "obj-old.json"}}}`)
 	writeJSON("index-2026-01-02T00-00-00-0000.json", `{"reply": {"cmakeFiles-v1": {"jsonFile": "obj-new.json"}}}`)
 
-	var cf cmakeFilesReply
-	if err := readReplyObject(replyDir, "cmakeFiles-v1", &cf); err != nil {
+	var cf fileapi.CMakeFiles
+	if err := fileapi.ReadObject(replyDir, "cmakeFiles-v1", &cf); err != nil {
 		t.Fatal(err)
 	}
 	if cf.Paths.Source != "/new" {
 		t.Errorf("got source %q, want /new (from the newest index)", cf.Paths.Source)
 	}
-	if err := readReplyObject(replyDir, "codemodel-v2", &cf); err == nil {
+	if err := fileapi.ReadObject(replyDir, "codemodel-v2", &cf); err == nil {
 		t.Error("missing query should error")
 	}
 }

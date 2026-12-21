@@ -368,6 +368,25 @@ func TestConfiguredCMakeVisibility(t *testing.T) {
 	if len(cm.Findings) != 1 || cm.Findings[0].Code != "hidden-provider" || cm.Findings[0].Line != 1 || cm.Findings[0].File != "main.cc" {
 		t.Fatalf("%+v", cm)
 	}
+	write(main, "int main() {}")
+	write(filepath.Join(reply, "core.json"), `{"id":"core","name":"core","type":"STATIC_LIBRARY","fileSets":[{"type":"CXX_MODULES","visibility":"PUBLIC"}],"sources":[{"path":"core.cppm","fileSetIndex":0}]}`)
+	var opts moduleCheckOptions
+	opts.Advisory = true
+	for _, tc := range []struct {
+		name, minor, extra string
+		want               int
+	}{
+		{"old", "8", "", 0}, {"complete", "9", "", 2}, {"generated", "9", `,{"path":"missing.cc","compileGroupIndex":0,"isGenerated":true}`, 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			write(filepath.Join(reply, "model.json"), `{"version":{"major":2,"minor":`+tc.minor+`},"paths":{"source":`+jsonString(root)+`,"build":`+jsonString(build)+`},"configurations":[{"name":"Debug","targets":[{"name":"core","jsonFile":"core.json"},{"name":"app","jsonFile":"app.json"}]}]}`)
+			write(filepath.Join(reply, "app.json"), `{"id":"app","name":"app","compileDependencies":[{"id":"core"}],"interfaceCompileDependencies":[{"id":"core"}],"compileGroups":[{"language":"CXX"}],"sources":[{"path":"main.cc","compileGroupIndex":0}`+tc.extra+`]}`)
+			report, err := checkBuildTreeModules(build, "Debug", opts)
+			if err != nil || report.HasErrors() || len(report.Findings) != tc.want {
+				t.Fatalf("report=%+v err=%v", report, err)
+			}
+		})
+	}
 }
 
 func TestModuleTreeUsesSelectedConfigurationAndFileBase(t *testing.T) {

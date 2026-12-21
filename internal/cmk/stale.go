@@ -10,6 +10,8 @@ import (
 	"sort"
 	"strings"
 	"time"
+
+	"github.com/zhscn/clangup/internal/cmk/fileapi"
 )
 
 // cmk owns reconfiguration: configure injects CMAKE_SUPPRESS_REGENERATION,
@@ -52,7 +54,8 @@ func configurePolicyFromFlags(locked, noConfig bool) (configurePolicy, error) {
 //
 // A project is managed only when it has cmk.yaml. Foreign build trees retain
 // their own CMake regeneration behavior.
-func (t *buildTree) ensureConfigured(policy configurePolicy) error {
+func (t *buildTree) ensureConfigured() error {
+	policy := t.policy
 	dir, p := t.dir, t.p
 	if policy == configureSkip || t.foreign {
 		return nil
@@ -258,12 +261,12 @@ func (t *buildTree) reconfigureReason(tc *Toolchain) string {
 			return p.relToRoot(path) + " changed"
 		}
 	}
-	files, err := readCMakeFilesReply(dir)
+	files, err := fileapi.ReadCMakeFiles(dir)
 	if err != nil {
 		return "cmake file API cmakeFiles reply unavailable"
 	}
 	for _, query := range []string{"codemodel-v2", "cache-v2", "toolchains-v1"} {
-		if err := fileAPIReplyAvailable(dir, query); err != nil {
+		if err := fileapi.ReplyAvailable(dir, query); err != nil {
 			kind, _, _ := strings.Cut(query, "-")
 			return "cmake file API " + kind + " reply unavailable"
 		}
@@ -342,7 +345,7 @@ func (p *Project) relToRoot(path string) string {
 // files match, GLOB_RECURSE matches the last pattern segment against file
 // names at any depth, and results come back sorted with forward slashes
 // (relative when the call used RELATIVE).
-func evalGlobDependent(g globDependent) ([]string, error) {
+func evalGlobDependent(g fileapi.GlobDependent) ([]string, error) {
 	expr := strings.TrimSuffix(g.Expression, "/")
 	if !strings.HasPrefix(expr, "/") {
 		return nil, fmt.Errorf("glob expression %q is not absolute", g.Expression)

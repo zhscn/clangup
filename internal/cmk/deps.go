@@ -632,8 +632,7 @@ func recipeEnv(p *Project, name string, d *DepCfg, tc *Toolchain, prefix, work, 
 func runRecipe(p *Project, name string, d *DepCfg, work string, env []string) error {
 	cmd := exec.Command("bash", filepath.Join(p.Root, d.Script))
 	cmd.Dir = work
-	cmd.Stdout = os.Stdout
-	cmd.Stderr = os.Stderr
+	p.attachOutput(cmd)
 	cmd.Env = env
 	start := time.Now()
 	if err := cmd.Run(); err != nil {

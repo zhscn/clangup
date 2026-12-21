@@ -9,6 +9,7 @@ package cmk
 // ad-hoc configure args.
 
 import (
+	"bytes"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -17,6 +18,7 @@ import (
 	"time"
 
 	"github.com/zhscn/clangup/internal/clangup"
+	"github.com/zhscn/clangup/internal/cmk/fileapi"
 )
 
 func requireTools(t *testing.T) {
@@ -136,8 +138,8 @@ func TestIntegrationReconfigureLifecycle(t *testing.T) {
 	if got := itReason(t, p, dir); got != "" {
 		t.Fatalf("fresh configure: unexpected reason %q", got)
 	}
-	for _, query := range projectModelQueries {
-		if err := fileAPIReplyAvailable(dir, query); err != nil {
+	for _, query := range fileapi.ProjectModelQueries {
+		if err := fileapi.ReplyAvailable(dir, query); err != nil {
 			t.Fatalf("configured tree has no %s file API reply: %v", query, err)
 		}
 	}
@@ -176,7 +178,7 @@ func TestIntegrationReconfigureLifecycle(t *testing.T) {
 	if got := itReason(t, p, dir); !strings.Contains(got, "CMakeLists.txt changed") {
 		t.Fatalf("touched CMakeLists: reason %q", got)
 	}
-	if err := p.treeAt(dir, "").ensureConfigured(configureAuto); err != nil {
+	if err := p.treeAt(dir, "").ensureConfigured(); err != nil {
 		t.Fatal(err)
 	}
 	if got := itReason(t, p, dir); got != "" {
@@ -190,7 +192,7 @@ func TestIntegrationReconfigureLifecycle(t *testing.T) {
 	if got := itReason(t, p, dir); !strings.Contains(got, "file(GLOB)") {
 		t.Fatalf("glob drift: reason %q", got)
 	}
-	if err := p.treeAt(dir, "").ensureConfigured(configureAuto); err != nil {
+	if err := p.treeAt(dir, "").ensureConfigured(); err != nil {
 		t.Fatal(err)
 	}
 	if got := itReason(t, p, dir); got != "" {
@@ -219,7 +221,7 @@ func TestIntegrationExtraArgsSurviveAutoReconfigure(t *testing.T) {
 
 	// ...survives the automatic reconfigure triggered by an input edit.
 	touchAfterStamp(t, root, dir, "CMakeLists.txt")
-	if err := p.treeAt(dir, "").ensureConfigured(configureAuto); err != nil {
+	if err := p.treeAt(dir, "").ensureConfigured(); err != nil {
 		t.Fatal(err)
 	}
 	cache, err = os.ReadFile(filepath.Join(dir, "CMakeCache.txt"))
@@ -244,18 +246,39 @@ func TestIntegrationLockedFailsInsteadOfHealing(t *testing.T) {
 	}
 
 	// Locked + current -> fine.
-	if err := p.treeAt(dir, "").ensureConfigured(configureLocked); err != nil {
+	locked := &buildTree{p: p, dir: dir, policy: configureLocked}
+	if err := locked.ensureConfigured(); err != nil {
 		t.Fatalf("locked on a current configuration: %v", err)
 	}
 
 	// Locked + stale -> error naming the reason, not a reconfigure.
 	touchAfterStamp(t, root, dir, "CMakeLists.txt")
-	err := p.treeAt(dir, "").ensureConfigured(configureLocked)
+	err := locked.ensureConfigured()
 	if err == nil || !strings.Contains(err.Error(), "--locked") {
 		t.Fatalf("locked on a stale configuration: %v", err)
 	}
+	t.Chdir(root)
+	for _, command := range []string{"run", "test", "install"} {
+		var out, log bytes.Buffer
+		if code := Run([]string{command, "--locked", "--no-build"}, &out, &log, "test"); code == 0 || !strings.Contains(log.String(), "--locked") {
+			t.Fatalf("%s code=%d stdout=%s stderr=%s", command, code, &out, &log)
+		}
+	}
+	reply := filepath.Join(dir, ".cmake/api/v1/reply")
+	if err := os.Rename(reply, reply+".old"); err != nil {
+		t.Fatal(err)
+	}
+	for _, flag := range []string{"--no-build", "--no-config", "--locked"} {
+		var out, log bytes.Buffer
+		if code := Run([]string{"run", flag}, &out, &log, "test"); code == 0 {
+			t.Fatalf("run %s accepted missing metadata", flag)
+		}
+		if _, err := os.Stat(reply); !os.IsNotExist(err) {
+			t.Fatalf("run %s regenerated File API replies", flag)
+		}
+	}
 	// --no-config skips the check entirely.
-	if err := p.treeAt(dir, "").ensureConfigured(configureSkip); err != nil {
+	if err := (&buildTree{p: p, dir: dir, policy: configureSkip}).ensureConfigured(); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -278,7 +301,7 @@ func TestIntegrationForeignProjectLeftAlone(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := p.treeAt(dir, "").ensureConfigured(configureAuto); err != nil {
+	if err := p.treeAt(dir, "").ensureConfigured(); err != nil {
 		t.Fatal(err)
 	}
 	cache, err := os.ReadFile(filepath.Join(dir, "CMakeCache.txt"))
@@ -432,7 +455,7 @@ func TestIntegrationUserEnvironmentInvalidatesConfiguration(t *testing.T) {
 		if reason := itReason(t, project, dir); reason != "injected configuration changed" {
 			t.Fatalf("unexpected reason %q", reason)
 		}
-		if err := project.treeAt(dir, "").ensureConfigured(configureAuto); err != nil {
+		if err := project.treeAt(dir, "").ensureConfigured(); err != nil {
 			t.Fatal(err)
 		}
 		if reason := itReason(t, project, dir); reason != "" {

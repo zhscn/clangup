@@ -1,7 +1,6 @@
 package cmk
 
 import (
-	"encoding/json"
 	"os"
 	"path/filepath"
 	"slices"
@@ -9,6 +8,7 @@ import (
 
 	"github.com/spf13/cobra"
 	"github.com/spf13/pflag"
+	"github.com/zhscn/clangup/internal/cmk/fileapi"
 )
 
 // Shell completion callbacks. Every callback here runs interactively on <Tab>,
@@ -188,40 +188,22 @@ func readTargetsForCompletion(options *treeOptions, executablesOnly bool) []stri
 	if tree == nil {
 		return nil
 	}
-	replyDir := filepath.Join(tree.dir, ".cmake/api/v1/reply")
-	cm, err := readCodemodel(replyDir)
-	if err != nil || len(cm.Configurations) == 0 {
+	cm, err := fileapi.ReadCodeModel(tree.dir)
+	if err != nil {
 		return nil
 	}
-	index := 0
-	if tree.config != "" {
-		index = -1
-		for i, c := range cm.Configurations {
-			if c.Name == tree.config {
-				index = i
-				break
-			}
-		}
-		if index < 0 {
-			return nil
-		}
+	targets, err := cm.Targets(tree.config)
+	if err != nil {
+		return nil
 	}
 	var names []string
-	for _, ref := range cm.Configurations[index].Targets {
-		data, err := os.ReadFile(filepath.Join(replyDir, ref.JSONFile))
-		if err != nil {
-			continue
-		}
-		var target Target
-		if json.Unmarshal(data, &target) != nil || target.Imported {
-			continue
-		}
-		if executablesOnly && (!target.isExecutable() || len(target.Artifacts) == 0) {
+	for _, target := range targets {
+		if target.Imported || (executablesOnly && !target.Executable()) {
 			continue
 		}
 		names = append(names, target.Name)
 	}
-	slices.Sort(names)
+
 	return names
 }
 

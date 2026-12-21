@@ -7,6 +7,7 @@ import (
 
 	"github.com/spf13/cobra"
 	"github.com/spf13/pflag"
+	"github.com/zhscn/clangup/internal/cmk/sourcefiles"
 )
 
 // exitCodeError carries an explicit process exit code for commands that
@@ -47,6 +48,7 @@ type treeOptions struct {
 // shares. Commands embed it and register its flags with addVariantFlags,
 // so `-b/-p/-c/-j/-v/--locked/--no-config` mean the same thing everywhere.
 type variantOptions struct {
+	progress io.Writer
 	treeOptions
 	Jobs             int
 	Verbose          bool
@@ -79,17 +81,8 @@ type installOptions struct {
 	NoBuild, Strip    bool
 }
 
-type scopeOptions struct {
-	Commit, Branch        string
-	All, Staged, Unstaged bool
-}
-
-func (s scopeOptions) hasAny() bool {
-	return s.All || s.Staged || s.Unstaged || s.Commit != "" || s.Branch != ""
-}
-
 type fmtOptions struct {
-	scopeOptions
+	sourcefiles.Scope
 	Jobs                      int
 	DryRun, Check, Diff, JSON bool
 	Verbose                   bool
@@ -97,7 +90,7 @@ type fmtOptions struct {
 
 type lintOptions struct {
 	treeOptions
-	scopeOptions
+	sourcefiles.Scope
 	Jobs                   int
 	Interactive, Fix       bool
 	WarningsAsErrors, JSON bool
@@ -376,7 +369,7 @@ func newRunCommand(rawArgs ...string) *cobra.Command {
 				target = options.Target
 			}
 			options.ProgramArgs = passthrough
-			return cmdRun(target, options)
+			return cmdRun(target, options, command.OutOrStdout(), command.ErrOrStderr())
 		},
 	}
 	addVariantFlags(command, &options.variantOptions)
@@ -473,7 +466,7 @@ func newFmtCommand() *cobra.Command {
 			buck.Diff = options.Diff
 			return buckCheck(workspace, "fmt", args, buck.CheckOptions)
 		}
-		if len(args) > 0 && options.hasAny() {
+		if len(args) > 0 && options.HasAny() {
 			return exitErr(2, fmt.Errorf("pass path(s), or one format scope"))
 		}
 		if options.Jobs <= 0 {
@@ -517,7 +510,7 @@ func newLintCommand() *cobra.Command {
 			buck.Fix = options.Fix
 			return buckCheck(workspace, "lint", args, buck.CheckOptions)
 		}
-		if len(args) > 0 && (options.Interactive || options.hasAny()) {
+		if len(args) > 0 && (options.Interactive || options.HasAny()) {
 			return exitErr(2, fmt.Errorf("pass path(s), or one lint scope"))
 		}
 		if options.Jobs <= 0 {
@@ -546,7 +539,7 @@ func newLintCommand() *cobra.Command {
 }
 
 func newEnvCommand() *cobra.Command {
-	return &cobra.Command{Use: "env", Short: "Print the project environment", Args: cobra.NoArgs, RunE: func(_ *cobra.Command, _ []string) error { return cmdEnv() }}
+	return &cobra.Command{Use: "env", Short: "Print the project environment", Args: cobra.NoArgs, RunE: func(cmd *cobra.Command, _ []string) error { return cmdEnv(cmd.OutOrStdout()) }}
 }
 
 func newShellCommand() *cobra.Command {
@@ -555,7 +548,7 @@ func newShellCommand() *cobra.Command {
 		if len(positional) > 0 {
 			return fmt.Errorf("unexpected argument %q (use `cmk shell -- <cmd>` to run a command)", positional[0])
 		}
-		return cmdShell(passthrough)
+		return cmdShell(passthrough, command.OutOrStdout(), command.ErrOrStderr())
 	}}
 }
 

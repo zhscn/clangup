@@ -92,6 +92,14 @@ func CheckGraph(graph map[string]Target, root string, advisory bool) []Finding {
 				continue
 			}
 			p, ok := providers[imp.Name]
+			// A conditional import may use a dependency, but only preprocessing
+			// can establish whether the import must resolve in this configuration.
+			if imp.Conditional {
+				if ok {
+					used[p.owner] = true
+				}
+				continue
+			}
 			f := Finding{Target: t.Name, File: file.Path, Line: imp.Line}
 			switch {
 			case !ok && complete:

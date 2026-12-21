@@ -3,6 +3,7 @@ package cmk
 import (
 	"errors"
 	"fmt"
+	"io"
 	"maps"
 	"os"
 	"os/exec"
@@ -86,7 +87,7 @@ func projectToolchain() (*Project, *Toolchain, error) {
 
 // cmdEnv prints POSIX exports for the project environment, for
 // `eval "$(cmk env)"` or direnv.
-func cmdEnv() error {
+func cmdEnv(out io.Writer) error {
 	p, tc, err := projectToolchain()
 	if err != nil {
 		return err
@@ -94,9 +95,9 @@ func cmdEnv() error {
 	for _, e := range composeEnv(p, tc) {
 		if e.Prepend {
 			// merge with the caller's value at eval time
-			fmt.Printf("export %s=\"%s${%s:+:$%s}\"\n", e.Key, e.Val, e.Key, e.Key)
+			fmt.Fprintf(out, "export %s=\"%s${%s:+:$%s}\"\n", e.Key, e.Val, e.Key, e.Key)
 		} else {
-			fmt.Printf("export %s=\"%s\"\n", e.Key, e.Val)
+			fmt.Fprintf(out, "export %s=\"%s\"\n", e.Key, e.Val)
 		}
 	}
 	return nil
@@ -104,7 +105,7 @@ func cmdEnv() error {
 
 // cmdShell runs an interactive shell (or, after --, a command) inside
 // the project environment.
-func cmdShell(command []string) error {
+func cmdShell(command []string, out, errOut io.Writer) error {
 	if os.Getenv("CMK_SHELL") != "" {
 		return errors.New("already inside a cmk shell")
 	}
@@ -134,16 +135,16 @@ func cmdShell(command []string) error {
 		if shell == "" {
 			shell = "/bin/sh"
 		}
-		fmt.Fprintf(os.Stderr, "cmk: entering project shell (exit to leave)\n")
+		fmt.Fprintf(errOut, "cmk: entering project shell (exit to leave)\n")
 		cmd = exec.Command(shell)
 	}
 	cmd.Stdin = os.Stdin
-	cmd.Stdout = os.Stdout
-	cmd.Stderr = os.Stderr
+	cmd.Stdout = out
+	cmd.Stderr = errOut
 	cmd.Env = env
 	if err := cmd.Run(); err != nil {
 		if ee, ok := err.(*exec.ExitError); ok {
-			os.Exit(ee.ExitCode())
+			return &exitCodeError{code: ee.ExitCode(), silent: true, err: ee}
 		}
 		return err
 	}

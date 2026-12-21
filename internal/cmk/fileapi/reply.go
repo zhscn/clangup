@@ -1,4 +1,5 @@
-package cmk
+// Package fileapi reads existing CMake File API replies.
+package fileapi
 
 import (
 	"encoding/json"
@@ -8,11 +9,11 @@ import (
 	"strings"
 )
 
-// projectModelQueries is the complete set of CMake file API objects consumed
+// ProjectModelQueries is the complete set of CMake file API objects consumed
 // by IDE project models. configureLog-v1 is an optional diagnostic object
 // introduced in CMake 3.26, so it is not required for projects that support
 // older CMake versions.
-var projectModelQueries = []string{"codemodel-v2", "cache-v2", "cmakeFiles-v1", "toolchains-v1"}
+var ProjectModelQueries = []string{"codemodel-v2", "cache-v2", "cmakeFiles-v1", "toolchains-v1"}
 
 // CMake file API reply plumbing, shared by target discovery (codemodel)
 // and staleness detection (cmakeFiles). Replies are read through the
@@ -36,7 +37,7 @@ type replyIndex struct {
 
 // The newest index identifies both the active replies and the full CMake
 // version, including suffixes omitted from CMakeCache.txt.
-func readReplyIndex(replyDir string) (*replyIndex, error) {
+func ReadIndex(replyDir string) (*replyIndex, error) {
 	entries, err := os.ReadDir(replyDir)
 	if err != nil {
 		return nil, err
@@ -62,8 +63,8 @@ func readReplyIndex(replyDir string) (*replyIndex, error) {
 	return &idx, nil
 }
 
-func readReplyObject(replyDir, query string, out any) error {
-	idx, err := readReplyIndex(replyDir)
+func ReadObject(replyDir, query string, out any) error {
+	idx, err := ReadIndex(replyDir)
 	if err != nil {
 		return err
 	}
@@ -81,10 +82,10 @@ func readReplyObject(replyDir, query string, out any) error {
 	return json.Unmarshal(data, out)
 }
 
-// cmakeFilesReply is the slice of the cmakeFiles object cmk needs: every
+// CMakeFiles is the slice of the cmakeFiles object cmk needs: every
 // file CMake read while configuring (the exact set whose changes require
 // a reconfigure) and the recorded CONFIGURE_DEPENDS glob results.
-type cmakeFilesReply struct {
+type CMakeFiles struct {
 	Paths struct {
 		Source string `json:"source"`
 		Build  string `json:"build"`
@@ -97,12 +98,12 @@ type cmakeFilesReply struct {
 		IsExternal  bool   `json:"isExternal"`
 		IsCMake     bool   `json:"isCMake"`
 	} `json:"inputs"`
-	GlobsDependent []globDependent `json:"globsDependent"`
+	GlobsDependent []GlobDependent `json:"globsDependent"`
 }
 
-// globDependent is one file(GLOB ... CONFIGURE_DEPENDS) call: the
+// GlobDependent is one file(GLOB ... CONFIGURE_DEPENDS) call: the
 // expression and the paths it matched at configure time.
-type globDependent struct {
+type GlobDependent struct {
 	Expression      string   `json:"expression"`
 	Recurse         bool     `json:"recurse"`
 	ListDirectories bool     `json:"listDirectories"`
@@ -111,15 +112,15 @@ type globDependent struct {
 	Paths           []string `json:"paths"`
 }
 
-func readCMakeFilesReply(buildDir string) (*cmakeFilesReply, error) {
-	var cf cmakeFilesReply
-	if err := readReplyObject(filepath.Join(buildDir, ".cmake/api/v1/reply"), "cmakeFiles-v1", &cf); err != nil {
+func ReadCMakeFiles(buildDir string) (*CMakeFiles, error) {
+	var cf CMakeFiles
+	if err := ReadObject(filepath.Join(buildDir, ".cmake/api/v1/reply"), "cmakeFiles-v1", &cf); err != nil {
 		return nil, err
 	}
 	return &cf, nil
 }
 
-func fileAPIReplyAvailable(buildDir, query string) error {
+func ReplyAvailable(buildDir, query string) error {
 	var reply json.RawMessage
-	return readReplyObject(filepath.Join(buildDir, ".cmake/api/v1/reply"), query, &reply)
+	return ReadObject(filepath.Join(buildDir, ".cmake/api/v1/reply"), query, &reply)
 }

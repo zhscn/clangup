@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
-	"regexp"
 	"runtime"
 	"strconv"
 	"strings"
@@ -15,9 +14,9 @@ import (
 // runStreaming runs a build tool with its output on the terminal and the
 // given environment — the shape of every tool cmk drives on a build
 // tree's behalf (cmake, ninja, ctest).
-func runStreaming(env []string, name string, args ...string) error {
+func (p *Project) runStreaming(env []string, name string, args ...string) error {
 	cmd := exec.Command(name, args...)
-	cmd.Stdout, cmd.Stderr = os.Stdout, os.Stderr
+	p.attachOutput(cmd)
 	cmd.Env = env
 	return runCommandWithSignals(cmd)
 }
@@ -112,60 +111,6 @@ func shellQuote(args []string) string {
 	return strings.Join(quoted, " ")
 }
 
-// globMatch supports * (no /), ** (any), ?. A pattern without a slash
-// matches against the basename, so "*.pb.h" matches at any depth.
-func globMatch(pattern, relPath string) bool {
-	target := relPath
-	if !strings.Contains(pattern, "/") {
-		if i := strings.LastIndexByte(relPath, '/'); i >= 0 {
-			target = relPath[i+1:]
-		}
-	}
-	re, err := globToRe(pattern)
-	if err != nil {
-		return false
-	}
-	return re.MatchString(target)
-}
-
-func globToRe(pattern string) (*regexp.Regexp, error) {
-	var b strings.Builder
-	b.WriteString("^")
-	for i := 0; i < len(pattern); i++ {
-		c := pattern[i]
-		switch c {
-		case '*':
-			if i+1 < len(pattern) && pattern[i+1] == '*' {
-				i++
-				// collapse "**/" to also match zero directories
-				if i+1 < len(pattern) && pattern[i+1] == '/' {
-					i++
-					b.WriteString(`(?:.*/)?`)
-				} else {
-					b.WriteString(`.*`)
-				}
-			} else {
-				b.WriteString(`[^/]*`)
-			}
-		case '?':
-			b.WriteString(`[^/]`)
-		default:
-			b.WriteString(regexp.QuoteMeta(string(c)))
-		}
-	}
-	b.WriteString("$")
-	return regexp.Compile(b.String())
-}
-
-func ignored(rel string, patterns []string) bool {
-	for _, p := range patterns {
-		if globMatch(p, rel) {
-			return true
-		}
-	}
-	return false
-}
-
 // runParallel runs fn over items with at most n workers, preserving
 // result order. Errors are collected per item.
 func runParallel[T, R any](items []T, n int, fn func(T) (R, error)) ([]R, []error) {
@@ -228,4 +173,11 @@ func completingRead(items []string) (string, error) {
 		return "", errors.New("selection cancelled")
 	}
 	return sel, nil
+}
+
+func (p *Project) attachOutput(cmd *exec.Cmd) {
+	cmd.Stdout, cmd.Stderr = os.Stdout, os.Stderr
+	if p.progress != nil {
+		cmd.Stdout, cmd.Stderr = p.progress, p.progress
+	}
 }
