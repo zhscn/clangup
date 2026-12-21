@@ -1,52 +1,116 @@
 ---
 name: cpp-module-native
-description: 设计、实现、迁移或审查以 C++20 及以后版本的命名模块为主的代码库。用于 Module Native、接口与实现分区、export import、私有逻辑测试、头文件迁移、BMI 依赖或增量重建范围问题。适用于 Buck2 rules_cppm、CMake、cmk 及其他支持 C++ named modules 的构建系统。
+description: Design, implement, migrate, or review C++20 and later codebases built around named modules. Use for module boundaries, interface and implementation partitions, re-exports, testing private code, header migration, BMI dependencies, and incremental builds with Buck2 rules_cppm, CMake, cmk, or other build systems.
 ---
 
 # C++ Module Native
 
-从调用方会写的 `import` 和需要使用的 API 出发，决定模块边界。让每个实现只依赖它用到的声明，减少修改接口时无关文件的重编译。
+Start with the imports consumers will write and the API they need. Give each
+implementation access to just the declarations it uses so unrelated interface edits
+trigger fewer rebuilds.
 
-先查目标附近的模块声明、引用它的消费代码、构建文件和测试约定。沿用项目已有工具链、语言版本与命名方式。对已有库先确认需要保留哪些头文件入口和二进制接口。按用户要求做设计、审查或改动，审查时给出具体的文件、依赖路径、影响和最小修复。
+Inspect nearby module declarations, consumers, build files, and tests. Follow the
+project's toolchain, language version, and naming conventions. For an existing library,
+identify the header entry points and binary interfaces that must remain stable. Match the
+requested scope. In a review, identify the file, dependency path, impact, and smallest
+viable fix.
 
-## 划分模块与分区
+## Choose module and partition boundaries
 
-一个内聚的库默认提供一个稳定的模块名。只有当调用者需要独立选择功能、各部分有独立依赖或发布边界时，再考虑多个命名模块。把原来的每个头文件都变成独立模块，容易迫使内部声明对外导出，增加跨模块的类型归属和依赖循环问题。
+Give a cohesive library one stable module name by default. Consider multiple named modules
+when consumers select features independently or the components have distinct dependencies
+or release cycles. Turning each header into a module can force internal declarations into
+the public API and introduce type ownership problems and import cycles.
 
-小库可以只写主接口。需要拆分时，先理清各个文件依赖哪些声明，再选择文件角色。下表的文件名是推荐约定，语言角色由声明决定。
+A small library may need only a primary interface. Before splitting it, map each file to
+the declarations it needs. The declaration determines the role of each unit. The filenames
+below are conventions.
 
-| 用途 | 文件示例 | 声明与依赖 |
+| Purpose | Example file | Declaration and dependencies |
 | --- | --- | --- |
-| 对外入口 | `mod.cppm` | `export module M;`，汇集公开 API |
-| 一组接口声明 | `codec.cppm` | `export module M:codec;`，对外的名字显式 `export` |
-| 实现这些声明 | `codec.cc` | `module M:codec.impl;`，显式 `import :codec;`，通常没有其他单元导入它 |
-| 多个实现共享的内部声明 | `detail/bits.cppm` | `module M:detail.bits;`，由同一模块内需要它的实现导入 |
-| 需要整个主接口的简单实现 | `codec.cc` | `module M;`，隐式导入主接口，接口越大，依赖范围越广 |
-| 程序入口或外部测试 | `main.cc` | 普通翻译单元，写 `import M;`，将 `main` 留在命名模块外 |
+| Public entry point | `mod.cppm` | `export module M;` collects the public API |
+| Related declarations | `codec.cppm` | `export module M:codec;` with explicit `export` on public names |
+| Definitions for those declarations | `codec.cc` | `module M:codec.impl;` with an explicit `import :codec;`. Usually no other unit imports this partition. |
+| Internal declarations shared by implementations | `detail/bits.cppm` | `module M:detail.bits;` imported by the implementations that need it within the same module |
+| Simple implementation that needs the full interface | `codec.cc` | `module M;` implicitly imports the primary interface. Dependencies grow with that interface. |
+| Application entry point or external test | `main.cc` | Use `import M;` in an ordinary translation unit. Keep `main` outside the named module. |
 
-- 每个模块恰有一个主接口。分区名在模块内唯一，因此声明和定义分开时用不同分区名。`.impl` 和 `detail.` 都只是名字。`M.codec` 是另一个模块，`M:codec` 才是分区。
-- 主接口必须通过 `export import :codec;` 等路径直接或间接重导出每个接口分区。只有普通 `import` 的路径不够。检查源码里的重导出链，编译成功和 P1689 扫描结果都不足以单独证明这一点。
-- 分区只在同一模块内通过 `import :P;` 引用。实现分区不会自动获得主接口或其他分区的声明。引用已声明的函数或类时，导入它所属的分区，保持定义的命名空间、签名和模块归属一致。
-- 让接口分区按需依赖其他接口分区。避免主接口或接口分区导入实现分区。下游实例化模板或求值常量时，该实现分区里的定义未必可达。将必要的声明或定义放进接口单元，内部名字可以不导出。若只在运行时需要某个细节，把使用它的函数体移入实现。
-- 同一模块也不能循环导入。先尝试将共同类型或前置声明放入低层接口分区，让双方依赖它。若两边都需要完整定义，再考虑合并声明或修改类型关系。不要在另一个命名模块里重新声明已有类型。
+- Each named module has exactly one primary interface. Partition names must be unique
+  within the module. Give separate declaration and definition partitions distinct names.
+  `.impl` and `detail.` are naming conventions. `M.codec` names another module, while
+  `M:codec` names a partition.
+- The primary interface must re-export every interface partition directly or transitively
+  through declarations such as `export import :codec;`. A plain `import` breaks the
+  re-export chain. Check the source because a successful compilation or a P1689 scan alone
+  cannot establish this property.
+- Import a partition with `import :P;` only within its own module. An implementation
+  partition does not implicitly import the primary interface or sibling partitions. Import
+  the partition that declares the function or class you define. Match its namespace,
+  signature, and module ownership.
+- Let interface partitions import other interface partitions as needed. Avoid importing
+  implementation partitions from an interface. Their definitions may be unreachable when
+  consumers instantiate templates or evaluate constants. Put required declarations and
+  definitions in an interface unit. Internal names can remain unexported. Move function
+  bodies that need runtime-only details into the implementation.
+- Break import cycles within a module by moving shared types or forward declarations into
+  a lower-level interface partition. If both sides need complete definitions, consider
+  merging declarations or changing the type relationships. Avoid redeclaring a type in
+  another named module.
 
-## 控制可见性和依赖
+## Control visibility and dependencies
 
-未导出的声明仍可能供同模块的其他单元使用。只在当前翻译单元使用的辅助函数或对象，优先放在匿名命名空间或用合适的 `static`。检查导出的模板、默认参数、约束、内联定义和常量表达式，避免它们依赖仅在本文件可用的实体。用真正的外部消费文件实例化这些 API。
+Other units in the same module may use unexported declarations. For helpers local to one
+translation unit, prefer an anonymous namespace or an appropriate `static` declaration.
+Check exported templates, default arguments, constraints, inline definitions, and constant
+expressions for dependencies on translation-unit-local entities. Instantiate the APIs in
+an external consumer.
 
-分别判断三件事。实现是否需要 `import dep;`，用户在仅写 `import M;` 后是否应获得依赖的名字，以及用户是否应能直接写 `import dep;`。第二项由 `export import dep;` 表达，第三项还需要构建系统授予直接访问。编译器为加载接口而读取传递的 BMI，不代表用户可以直接导入对应模块。动态库符号可见性也要单独处理。
+Decide separately whether the implementation needs `import dep;`, whether `import M;`
+should expose names from `dep`, and whether consumers may write `import dep;` directly.
+Use `export import dep;` to expose names through `M`. Direct imports also require
+build-system access. A compiler can read a transitive binary module interface (BMI)
+without granting that access. Check shared-library symbol visibility separately.
 
-保留宏、平台接口和仍依赖文本包含的 SDK 头文件。需要在模块单元里包含这些头文件时，通常将 `module;` 放在文件开头，在全局模块片段里按原顺序设置宏并包含头文件，再写模块声明和导入。命名模块不会把宏传给调用方。采用 `import std;` 前检查标准库、语言模式和构建配置是否支持它。
+Keep textual headers for macros, platform interfaces, and SDKs that require them. In a
+module unit, usually start with `module;`, define macros and include headers in their
+original order in the global module fragment, then write the module declaration and
+imports. Named modules do not export macros. Before using `import std;`, check support in
+the selected standard library, language mode, and build configuration.
 
-迁移已有库时，先找出类型与函数的唯一定义来源。已有头文件消费者要求 ABI 稳定时，可以保留原声明的归属，在模块接口中有选择地转出已有名字。将声明改为隶属于命名模块可能改变符号名。不要机械地给整个库套 `extern "C++"`。保留两种入口时分别编译、链接和运行消费端，检查进程内是否存在重复定义或重复状态。
+When migrating a library, identify the single source of each type and function definition.
+If header consumers require ABI stability, preserve declaration ownership and selectively
+re-export existing names. Attaching declarations to a named module can change symbol
+names. Avoid wrapping the entire library in `extern "C++"` by default. If both entry
+points remain, compile, link, and run consumers of each. Check for duplicate definitions
+or state in the same process.
 
-## 测试和验收
+## Test and verify
 
-- 外部测试只导入主模块，覆盖公开 API。文件私有算法可以在原翻译单元内用测试配置启用用例。多个实现共享的内部组件可以由同模块的测试分区显式导入。避免为测试扩大公共 API 或强制每个实现分区生成 BMI。
-- 测试开关由项目配置控制。沿用已有测试框架，确认测试确实执行，并检查关闭测试的构建能正常链接。测试不应改变发布接口的布局或签名。
-- 变更模块拓扑时，先构建并运行一个外部消费者，再分别验证实现改动和接口改动的影响。利用构建计划、依赖扫描和实际动作日志定位重编译原因。把“工具生成了 BMI”和“存在源码导入这份 BMI”分开判断。
-- 遇到 BMI 冲突时，沿两条导入路径追溯生产者，并比较编译器、标准库、目标平台、语言模式、ABI 选项以及影响预处理的宏和 PIC 设置。让扫描与实际编译使用相同输入。为冲突配置选择匹配的接口和对象文件，避免混用其他构建的 PCM 或 CMI。
+- Exercise the public API from an external test that imports only the primary module.
+  Enable tests for file-local algorithms in their original translation unit. A test
+  partition in the same module can import an internal component shared by several
+  implementations. Avoid widening the API or forcing BMI generation for every
+  implementation partition just for tests.
+- Control tests through project configuration. Use the existing framework, verify that
+  cases actually ran, and check that the program links with tests disabled. Keep the
+  layout and signatures of the published API stable across test settings.
+- After changing the import graph, build and run an external consumer. Measure the effects
+  of implementation and interface edits separately. Use plans, scans, and action logs to
+  explain recompilation. A generated BMI alone does not prove that any source imports it.
+- For conflicting BMIs, trace both import paths to their producers. Compare compilers,
+  standard libraries, target platforms, language modes, ABI options, macros, and PIC
+  settings that affect preprocessing. Give scanning and compilation the same inputs. Pair
+  each configuration's interfaces with its object files and avoid mixing PCM or CMI files
+  from different builds.
 
-需要可编译的文件布局、Buck2 或 CMake 目标及增量验证时，阅读[完整示例](references/example.md)。涉及构建声明、头文件兼容或诊断时，按需查阅[构建系统与互操作](references/integration.md)。
+See the [worked example](references/example.md) for a complete source layout, Buck2 and
+CMake targets, and incremental checks. Consult
+[build integration and interoperability](references/integration.md) for build
+declarations, header compatibility, and diagnostics.
 
-本技能采纳了 [Chuanqi Xu 的模块组织建议](https://chuanqixu9.github.io/c++/2025/12/30/C++20-Modules-Best-Practices.html)。命名与拆分策略属于工程选择。判断语言约束时查阅 [模块单元](https://eel.is/c++draft/module.unit)、[导入](https://eel.is/c++draft/module.import)和[可达性](https://eel.is/c++draft/module.reach)。
+This skill follows
+[Chuanqi Xu's guidance on module organization](https://chuanqixu9.github.io/c++/2025/12/30/C++20-Modules-Best-Practices.html).
+Naming and partitioning are project choices. For language requirements, consult the draft
+sections on [module units](https://eel.is/c++draft/module.unit),
+[imports](https://eel.is/c++draft/module.import), and
+[reachability](https://eel.is/c++draft/module.reach).

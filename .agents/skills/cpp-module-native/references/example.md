@@ -1,8 +1,11 @@
-# 一个库，两个可以独立编译的实现
+# One library with two independently compiled implementations
 
-`wire` 解析固定长度的帧头。调用方只需 `import wire;`。两个算法共享帧头长度，但各自只依赖一份接口声明。这个例子特意保留两个分区来展示重建范围，小库可以把声明直接写进主接口。
+`wire` handles a fixed-size frame header. Consumers write only `import wire;`. Both
+algorithms share the header size, but each needs just one interface declaration. Separate
+partitions make the rebuild scope visible here. A smaller library could put both
+declarations directly in the primary interface.
 
-## 接口
+## Interfaces
 
 `wire/mod.cppm`
 
@@ -30,9 +33,10 @@ bool has_header(unsigned bytes);
 }
 ```
 
-## 实现
+## Implementations
 
-`wire/detail/layout.cppm` 代替只给实现使用的内部头文件。两处实现都需要它，构建系统要为它提供 BMI。
+`wire/detail/layout.cppm` replaces a private implementation header. Both implementations
+import it, so the build must produce its BMI.
 
 ```cpp
 module wire:detail.layout;
@@ -72,9 +76,10 @@ bool wire::has_header(unsigned bytes) {
 }
 ```
 
-## 外部消费
+## External consumer
 
-`app/main.cc` 单独编译。它只导入主模块，同时使用两个分区的 API。返回值检查在 Release 中也生效。
+Compile `app/main.cc` separately. It imports only the primary module and uses both
+partitions' APIs. Explicit return codes keep the checks active in Release builds.
 
 ```cpp
 import wire;
@@ -86,13 +91,14 @@ int main() {
 }
 ```
 
-## 在现有构建系统里声明
+## Add the sources to a project
 
-下面两个片段使用同一组源码。沿用项目已经选择的构建方式。
+Both examples use the same sources. Choose the build system the project already uses.
 
-### Buck2 与 rules_cppm
+### Buck2 and rules_cppm
 
-使用已配置 `rules_cppm` cell 的工程。将下面两个文件放在各自的包目录。实际项目按需要收窄目标可见性。
+In a workspace with a configured `rules_cppm` cell, place each file in its package
+directory. Restrict target visibility to the intended consumers.
 
 `wire/BUCK`
 
@@ -118,9 +124,15 @@ cxx_module_binary(
 )
 ```
 
-`wire` 包只包含这个模块的源码，上面的 `glob()` 会递归匹配分区源码。若 `detail/` 本身是 Buck 包，检查包边界并调整源文件声明。用 `./buck2 run //app:app` 验证调用方，再用 `./buck2 build '//wire:wire[plan]' --show-output` 查看分区的导入和 BMI 生成决策。
+The `wire` package contains only this module's sources. The recursive `glob()` includes
+the partitions unless `detail/` forms a separate Buck package. Check package boundaries
+and adjust the sources if needed. Run `./buck2 run //app:app` to verify the consumer, then
+inspect imports and BMI decisions with `./buck2 build '//wire:wire[plan]' --show-output`.
 
-要测试文件内的 `subtract_header`，使用带有 `buck/testing/` 的项目模板。在 `wire/BUCK` 中从 `//buck/testing:defs.bzl` 加载 `tested_cxx_module`，用它替换 `cxx_module`，保留目标名和可见性。然后在 `wire/size.cc` 末尾追加下列代码。
+To test the file-local `subtract_header` helper, use a project with the `buck/testing/`
+template. In `wire/BUCK`, load `tested_cxx_module` from `//buck/testing:defs.bzl` and use
+it in place of `cxx_module`. Keep the target name and visibility. Append this case to
+`wire/size.cc`.
 
 ```cpp
 #ifdef CPP_TEST
@@ -132,11 +144,13 @@ CPP_TEST_CASE("short input cannot underflow") {
 #endif
 ```
 
-用 `./buck2 test //wire:wire -m tests` 确认有用例执行，再用 `./buck2 run //app:app -m release -m no_tests` 验证普通构建。
+Run `./buck2 test //wire:wire -m tests` and confirm that the case ran. Check the ordinary
+build with `./buck2 run //app:app -m release -m no_tests`.
 
-### CMake 与 Ninja
+### CMake and Ninja
 
-`CMakeLists.txt` 使用支持模块依赖扫描的编译器和生成器。两个文件集用不同的名称，类型都是 `CXX_MODULES`。
+Use a compiler and generator that support module dependency scanning. In `CMakeLists.txt`,
+give the two file sets distinct names and the same `CXX_MODULES` type.
 
 ```cmake
 cmake_minimum_required(VERSION 3.28)
@@ -155,19 +169,28 @@ add_executable(app app/main.cc)
 target_link_libraries(app PRIVATE wire)
 ```
 
-对于新目录，可用 `cmake -S . -B build -G Ninja`、`cmake --build build` 和 `./build/app`。已有项目优先用它的 preset 或构建命令。
+In a fresh directory, run `cmake -S . -B build -G Ninja`, `cmake --build build`, and
+`./build/app`. In an existing project, prefer its presets or build commands.
 
-如果项目已使用 cmk 的目录发现约定，在设置了 C++20 或更高标准并引入 `CmkModules.cmake` 后，可以用下列一行替代上述库的创建与源文件声明。保留独立的 `app` 目标和链接关系。
+If the project uses cmk directory discovery, select C++20 or later and include
+`CmkModules.cmake`. The following call can replace the library and source declarations
+above. Keep the separate `app` target and its link to `wire`.
 
 ```cmake
 cmk_module_library(wire STATIC ROOT wire)
 ```
 
-## 验证依赖方向
+## Verify the dependency graph
 
-在临时副本里分别做以下改动，逐次构建并恢复。观察实际编译动作，区分扫描、编译和重新链接。
+In a temporary copy, make one change at a time, rebuild, and revert the change. Inspect
+the actions to distinguish scanning, compilation, and relinking.
 
-- 只改 `size.cc` 中的函数体。通常只需重编这一个翻译单元，随后更新归档和可执行文件。
-- 在 `:check` 中增加一个导出的常量。主接口和调用方可能重建，`:size.impl` 不应因隐式导入整个 `wire` 而重建。
-- 修改 `:detail.layout` 的帧头长度。两个实现应看到新值。外部测试保留旧协议的期望时应失败。
-- 在独立消费文件里尝试调用 `wire::detail::header_bytes()`。编译应失败。若项目明确要公开这个操作，另行设计接口。
+- Edit only a function body in `size.cc`. Typically, just that translation unit should
+  recompile, followed by archive and executable updates.
+- Add an exported constant to `:check`. The primary interface and consumer may rebuild.
+  `:size.impl` has no implicit import of the full `wire` interface, so that edge should
+  never trigger a rebuild.
+- Change the header size in `:detail.layout`. Both implementations should see the new
+  value. The external test should fail if it still expects the old protocol.
+- Try calling `wire::detail::header_bytes()` in a separate consumer. Compilation should
+  fail. If consumers need this operation, design a public API for it.
