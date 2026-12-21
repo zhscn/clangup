@@ -2,7 +2,7 @@
   "llvm": {
     "version": "23.1.8",
     "sha256": "3c29e3e3f31b01df916fabbbf3590bb1901e6e88f96daa1891f9722a33916433",
-    "releases": {"default": 2},
+    "releases": {"default": 2, "libcxx": 2},
     "patches": {
       "common": [
         "0002-clang-module-static-init.patch",
@@ -18,14 +18,6 @@
         "0012-clang-module-guide-ownership.patch"
       ],
       "linux": ["0001-clang-linux-libcxx-manifest.patch"]
-    }
-  },
-  "llvm22": {
-    "version": "22.1.8",
-    "sha256": "922f1817a0df7b1489272d18134ee0087a8b068828f87ac63b9861b1a9965888",
-    "releases": {"libcxx": 1},
-    "patches": {
-      "common": ["clang-22-coroutine-unused-parameter.patch"]
     }
   },
   "gcc": {

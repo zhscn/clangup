@@ -81,7 +81,7 @@ def driver(channel: str, linux: bool) -> dict:
 
 
 def release_pins(channel: str) -> dict:
-    family = "llvm22" if channel == "libcxx" else CHANNELS[channel]
+    family = CHANNELS[channel]
     pins = load_json(ROOT / "releases.json").get(family)
     if not isinstance(pins, dict) or set(pins) != {
         "version",
