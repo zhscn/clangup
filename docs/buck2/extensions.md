@@ -13,7 +13,7 @@ through a header or a C ABI. If a source needs to write `import`, use
 
 Register Prelude's `system_rust_toolchain` alongside `default_toolchains()`.
 Expose a C ABI, give the two languages matching declarations and put
-the library target in `deps`. The [FFI example](../../internal/cmk/buckproject/tests/ffi/BUCK.in)
+the library target in `deps`. The [FFI example](../../buck2/tests/ffi/BUCK.in)
 links a Rust executable to a C++ module with a C entry point and a
 C++ executable to a Rust library. Match the runtime libraries to the
 final link driver. For example, the Rust link in the fixture receives
@@ -48,7 +48,7 @@ Prelude and named modules. Run these commands in the generated project.
 ./buck2 build //app:app -m asan
 ```
 
-For an existing starter, copy [buck/gcc_modules/](../../internal/cmk/buckproject/gcc/buck/gcc_modules/)
+For an existing starter, copy [buck/gcc_modules/](../../buck2/gcc/buck/gcc_modules/)
 and replace the toolchain registrations in `buck/toolchains/BUCK` with
 the following. Replace `root` with the project cell name.
 
@@ -110,7 +110,7 @@ For a missing CMI, add `-flang-info-module-cmi` to the target's
 `[plan]` inputs. For link failures see [shared libraries](linking.md#gnu-bfd-and-indirect-shared-libraries).
 
 Use the [integration environment](development.md#run-the-test-suite) in
-`internal/cmk/buckproject` to test the GCC template.
+`buck2` to test the GCC template.
 
 ```sh
 RULES_CPPM_GCC=1 BUCK2="$PWD/template/buck2" python3 tests/integration.py -k test_gcc

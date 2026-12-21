@@ -96,7 +96,7 @@ strategy on a sibling executable leaves the module's compile flags alone.
 
 Use `linker_flags` for a target's own link and `exported_linker_flags`
 for consumer requirements. Prefer a dependency on a library target when
-one exists. The [zlib example](../../internal/cmk/buckproject/example/vendor/BUCK) publishes `-lz`
+one exists. The [zlib example](../../buck2/example/vendor/BUCK) publishes `-lz`
 for a library on the system search path.
 
 Both module rules accept `link_ordering`, `post_linker_flags` and

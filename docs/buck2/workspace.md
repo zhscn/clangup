@@ -7,14 +7,14 @@ check the reported directory before changing any labels.
 
 | File | Responsibility |
 | --- | --- |
-| [buck2](../../internal/cmk/buckproject/template/buck2) | DotSlash pin for Buck2 and its bundled Prelude |
-| [.buckconfig](../../internal/cmk/buckproject/template/.buckconfig) | Cells, aliases, execution platform and target platform selection |
-| [PACKAGE](../../internal/cmk/buckproject/template/PACKAGE) | Default modifiers and project presets |
-| [buck/config/](../../internal/cmk/buckproject/template/buck/config/) | Project constraints, modifier aliases and configuration constructor |
-| [buck/toolchains/](../../internal/cmk/buckproject/template/buck/toolchains/) | Project compiler, runtime and mapping from constraints to flags |
-| [buck/testing/](../../internal/cmk/buckproject/template/buck/testing/) | Optional project macro, registration header and runner for inline tests |
+| [buck2](../../buck2/template/buck2) | DotSlash pin for Buck2 and its bundled Prelude |
+| [.buckconfig](../../buck2/template/.buckconfig) | Cells, aliases, execution platform and target platform selection |
+| [PACKAGE](../../buck2/template/PACKAGE) | Default modifiers and project presets |
+| [buck/config/](../../buck2/template/buck/config/) | Project constraints, modifier aliases and configuration constructor |
+| [buck/toolchains/](../../buck2/template/buck/toolchains/) | Project compiler, runtime and mapping from constraints to flags |
+| [buck/testing/](../../buck2/template/buck/testing/) | Optional project macro, registration header and runner for inline tests |
 | [buck/rules_cppm/](https://github.com/zhscn/rules_cppm/tree/main/rules/) | Named module rules and build tools |
-| [buck/gcc_modules/](../../internal/cmk/buckproject/gcc/buck/gcc_modules/) | [GCC toolchain preset](extensions.md#gcc-backend), selected by `cmk new demo --buck2 --gcc` |
+| [buck/gcc_modules/](../../buck2/gcc/buck/gcc_modules/) | [GCC toolchain preset](extensions.md#gcc-backend), selected by `cmk new demo --buck2 --gcc` |
 | `math/BUCK` and `app/BUCK` | Targets, sources, dependencies and visibility |
 | `.buckconfig.local` | Local installation paths, ignored by Git |
 
@@ -26,7 +26,7 @@ library development files on x86-64 Linux. Use one LLVM installation for
 libc++. Include the standard library module sources and manifest for
 `import std;`. The [Linux workflow](../../.github/workflows/cmk-buck2.yml) lists
 the archives, checksums and extraction layout for Clang 23.1.8.
-The [launcher](../../internal/cmk/buckproject/template/buck2) uses the Buck2 release dated 2026-12-15.
+The [launcher](../../buck2/template/buck2) uses the Buck2 release dated 2026-12-15.
 Run `./buck2 --version` once online to populate the DotSlash cache.
 
 The sample toolchain uses `/usr/bin/clang++` by default. To use another LLVM
@@ -123,7 +123,7 @@ driver name (for example, `clang++`).
 Copy [rules/](https://github.com/zhscn/rules_cppm/tree/main/rules/) to `buck/rules_cppm/` in the workspace. Register
 its cell and the toolchain cell in `.buckconfig`. Keep the bundled
 Prelude aliases and include both cells in the platform detector as in
-[the starter](../../internal/cmk/buckproject/template/.buckconfig).
+[the starter](../../buck2/template/.buckconfig).
 
 ```ini
 [cells]
@@ -154,7 +154,7 @@ The depfile processor and standard library modules also require
 registration or add it to the same toolchain cell.
 For ordinary `cxx_test` and module inline tests, register the two Prelude
 test toolchains if the workspace does not already supply them. The Clang
-and GCC templates do this in [common.bzl](../../internal/cmk/buckproject/template/buck/toolchains/common.bzl).
+and GCC templates do this in [common.bzl](../../buck2/template/buck/toolchains/common.bzl).
 
 ```python
 load("@prelude//tests:test_toolchain.bzl", "noop_test_toolchain")
@@ -165,7 +165,7 @@ remote_test_execution_toolchain(name = "remote_test_execution", visibility = ["P
 ```
 
 To use the [inline testing convention](modules.md#inline-tests), copy
-[buck/testing/](../../internal/cmk/buckproject/template/buck/testing/) into the project and set `_ENABLED` in
+[buck/testing/](../../buck2/template/buck/testing/) into the project and set `_ENABLED` in
 `defs.bzl` to a project constraint value. Buck2 uses that condition for
 both test discovery and the compile flags that register cases. Projects
 with their own test framework can pass `tests` directly to `cxx_module`.
@@ -174,7 +174,7 @@ with their own test framework can pass `tests` directly to `cxx_module`.
 
 Copy `buck/config/`, `buck/toolchains/` and the root `PACKAGE` from a project
 created by `cmk new demo --buck2`. The starter's toolchain BUCK
-file loads the local [registration macro](../../internal/cmk/buckproject/template/buck/toolchains/defs.bzl).
+file loads the local [registration macro](../../buck2/template/buck/toolchains/defs.bzl).
 
 ```python
 load(":defs.bzl", "default_toolchains")
@@ -185,7 +185,7 @@ default_toolchains()
 This registers `cxx`, `modules`, `genrule`, `python_bootstrap`, `test`,
 `remote_test_execution` and `doctor`. Merge
 existing registrations so each label is defined once. If the workspace
-already has a configuration constructor, use the [project aliases](../../internal/cmk/buckproject/template/buck/config/defs.bzl)
+already has a configuration constructor, use the [project aliases](../../buck2/template/buck/config/defs.bzl)
 in that constructor. Customize [presets and flags](configuration.md)
 in the project directories.
 
@@ -222,7 +222,7 @@ travel with the command.
 ./buck2 run toolchains//:doctor
 ```
 
-The [starter diagnostic](../../internal/cmk/buckproject/template/buck/toolchains/doctor.bzl) reads the launcher
+The [starter diagnostic](../../buck2/template/buck/toolchains/doctor.bzl) reads the launcher
 pin and reports the selected compiler, scanner, archiver and Python
 interpreter on every run. Clang uses `clang-scan-deps`. GCC scans with
 the compiler itself and reports its mapper separately. The `mode` field

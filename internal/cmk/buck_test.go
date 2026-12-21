@@ -75,7 +75,7 @@ func TestNewBuckProjectVersions(t *testing.T) {
 		if Run(args, &out, &out, "test") != 0 {
 			t.Fatal(out.String())
 		}
-		for _, file := range []string{"buck2", ".buckconfig", ".gitignore", ".clang-format", ".clang-tidy", "PACKAGE", "math/math.cppm", "app/main.cc", "buck/testing/main.cc", "buck/toolchains/common.bzl"} {
+		for _, file := range []string{"buck2", ".buckconfig", ".gitignore", ".clang-format", ".clang-tidy", "PACKAGE", "buck/config/BUCK", "buck/config/defs.bzl", "math/math.cppm", "app/main.cc", "buck/testing/main.cc", "buck/toolchains/common.bzl"} {
 			info, err := os.Stat(filepath.Join(tc.dir, file))
 			if err != nil || (file == "buck2" && info.Mode()&0111 == 0) {
 				t.Fatalf("invalid starter file %s: %v", file, err)
@@ -92,6 +92,7 @@ func TestNewBuckProjectVersions(t *testing.T) {
 }
 
 func TestBuckModuleSelection(t *testing.T) {
+	t.Setenv("BUCK2", "")
 	root := t.TempDir()
 	t.Chdir(root)
 	write := func(name, data string) {

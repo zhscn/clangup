@@ -242,6 +242,14 @@ and that any C++ code intended for cross-language LTO uses compatible flags.
 
 ## Developing cmk
 
+Maintain Buck2 presets, toolchains and inline tests in the repository's
+[Buck2 template](https://github.com/zhscn/clangup/tree/main/buck2).
+Edit `buck2/template/` for the base project and `buck2/gcc/` for GCC overrides.
+Update `buck2/embed.go` when adding a new top-level template input. The
+[template tests](https://github.com/zhscn/clangup/blob/main/docs/buck2/development.md#run-the-test-suite)
+read these directories directly. Rebuild cmk to test the embedded files with
+`cmk new demo --buck2` and `cmk new gnu --buck2 --gcc`.
+
 Run development commands from the root of the clangup repository. The
 implementation lives in `internal/cmk` and the entry point in `cmd/cmk`.
 Module parsing and graph checks live in `internal/cmk/cxxmodules`. CMake

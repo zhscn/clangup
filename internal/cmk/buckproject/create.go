@@ -2,15 +2,13 @@
 package buckproject
 
 import (
-	"embed"
 	"fmt"
 	"io/fs"
 	"os"
 	"path/filepath"
-)
 
-//go:embed template template/.buckconfig template/.gitignore template/.clang-format template/.clang-tidy gcc
-var files embed.FS
+	"github.com/zhscn/clangup/buck2"
+)
 
 // Create publishes a complete workspace only after all inputs have been copied.
 func Create(dest, checkout string, gcc bool) error {
@@ -28,7 +26,7 @@ func Create(dest, checkout string, gcc bool) error {
 	}
 	defer os.RemoveAll(tmp)
 	work := filepath.Join(tmp, "project")
-	starter, err := fs.Sub(files, "template")
+	starter, err := fs.Sub(buck2.Files, "template")
 	if err != nil {
 		return err
 	}
@@ -39,7 +37,7 @@ func Create(dest, checkout string, gcc bool) error {
 		return err
 	}
 	if gcc {
-		overlay, err := fs.Sub(files, "gcc")
+		overlay, err := fs.Sub(buck2.Files, "gcc")
 		if err != nil {
 			return err
 		}

@@ -33,7 +33,7 @@ which defaults to `python3` on the execution platform. You also need the system 
 development files, [DotSlash](https://dotslash-cli.com/) on `PATH` and a
 matching LLVM installation. Use a local installation or
 [let Buck2 supply LLVM](workspace.md#let-buck2-supply-llvm) from a
-pinned archive. The [launcher](../../internal/cmk/buckproject/template/buck2) downloads Buck2 and its
+pinned archive. The [launcher](../../buck2/template/buck2) downloads Buck2 and its
 bundled Prelude on first use. The [Linux workflow](../../.github/workflows/cmk-buck2.yml)
 pins a complete toolchain with Clang, clang-scan-deps, LLVM archive tools,
 LLD, compiler-rt and libc++ with its standard module sources.
@@ -63,7 +63,7 @@ check fails, see [workspace setup](workspace.md#check-a-configured-toolchain).
 
 ## How the targets fit together
 
-In `math/BUCK`, the [project testing macro](../../internal/cmk/buckproject/template/buck/testing/defs.bzl) combines
+In `math/BUCK`, the [project testing macro](../../buck2/template/buck/testing/defs.bzl) combines
 `cxx_module` with a Prelude `cxx_test`. The project selects files with `glob()`.
 The module rule uses the target name as the module name. For a library with no inline
 tests, load `cxx_module` directly from `@rules_cppm//:defs.bzl`.
@@ -111,8 +111,8 @@ both the import scan and the compiled code.
 
 Add files under either package to extend its target. A nested `BUCK`
 starts a new package. The starter keeps presets and constraints in
-[buck/config/](../../internal/cmk/buckproject/template/buck/config/) and maps them to flags in
-[buck/toolchains/](../../internal/cmk/buckproject/template/buck/toolchains/). Updating the [rule cell](workspace.md#update-the-local-rule-cell)
+[buck/config/](../../buck2/template/buck/config/) and maps them to flags in
+[buck/toolchains/](../../buck2/template/buck/toolchains/). Updating the [rule cell](workspace.md#update-the-local-rule-cell)
 leaves those project choices intact. The starter enables inline tests in
 Debug and disables them in Release. Release uses ThinLTO with Clang and
 [`-flto` with GCC](extensions.md#gcc-backend).
@@ -142,7 +142,7 @@ patches. Feed the selected files to Prelude’s `cxx_library` for ordinary sourc
 
 ## Try the repository example
 
-Copy the [example directory](../../internal/cmk/buckproject/example/) from the clangup checkout into
+Copy the [example directory](../../buck2/example/) from the clangup checkout into
 your generated project as `example/`. The CRC-32 application uses
 `import std;` and the system zlib development headers and library. Set
 `llvm_prefix` in the project's `.buckconfig.local` if needed.
@@ -152,11 +152,11 @@ your generated project as `example/`. The CRC-32 application uses
 ./buck2 run //example/app:app -m release
 ```
 
-The [application](../../internal/cmk/buckproject/example/app/main.cc) prints `cbf43926` for `123456789`.
-The [primary interface](../../internal/cmk/buckproject/example/net/net.cppm) re-exports an
-[interface partition](../../internal/cmk/buckproject/example/net/checksum.cppm). The
-[implementation partition](../../internal/cmk/buckproject/example/net/checksum.cc) tests its private
-update function and uses [zlib](../../internal/cmk/buckproject/example/vendor/BUCK) through a Buck2 label.
+The [application](../../buck2/example/app/main.cc) prints `cbf43926` for `123456789`.
+The [primary interface](../../buck2/example/net/net.cppm) re-exports an
+[interface partition](../../buck2/example/net/checksum.cppm). The
+[implementation partition](../../buck2/example/net/checksum.cc) tests its private
+update function and uses [zlib](../../buck2/example/vendor/BUCK) through a Buck2 label.
 
 ## Guides
 

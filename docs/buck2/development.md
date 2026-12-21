@@ -1,6 +1,9 @@
 # Developing the Buck2 template
 
-cmk embeds the [starter](../../internal/cmk/buckproject/create.go) and GCC overlay at build time.
+Edit the [base workspace](../../buck2/template/) and [GCC overlay](../../buck2/gcc/)
+directly. [Go embed](../../buck2/embed.go) packages both when you build cmk.
+The Python suite reads the files from the checkout, so you can test a preset
+before rebuilding the CLI.
 The integration suite combines these files with the `rules/` directory
 of a separate rules_cppm checkout. Use an absolute path to that checkout
 in `CMK_RULES_CPPM`. The [architecture guide](https://github.com/zhscn/rules_cppm/blob/main/docs/architecture.md) describes
@@ -32,11 +35,11 @@ suite below.
 | --- | --- |
 | Project creation and public API | [Starter](../../internal/cmk/buckproject/create.go), [target definitions](https://github.com/zhscn/rules_cppm/blob/main/rules/defs.bzl) |
 | Compile requirements and published outputs | [outputs](https://github.com/zhscn/rules_cppm/blob/main/rules/outputs.bzl), [providers](https://github.com/zhscn/rules_cppm/blob/main/rules/providers.bzl), [Prelude interop](https://github.com/zhscn/rules_cppm/blob/main/rules/native.bzl) |
-| Configuration and compiler arguments | [Aliases](../../internal/cmk/buckproject/template/buck/config/defs.bzl), [toolchain](../../internal/cmk/buckproject/template/buck/toolchains/defs.bzl), [module tools](https://github.com/zhscn/rules_cppm/blob/main/rules/toolchain.bzl) |
+| Configuration and compiler arguments | [Aliases](../../buck2/template/buck/config/defs.bzl), [toolchain](../../buck2/template/buck/toolchains/defs.bzl), [module tools](https://github.com/zhscn/rules_cppm/blob/main/rules/toolchain.bzl) |
 | Modules and links | [Scanning and compilation](https://github.com/zhscn/rules_cppm/blob/main/rules/compile.bzl), [graph](https://github.com/zhscn/rules_cppm/blob/main/rules/graph.bzl), [planning](https://github.com/zhscn/rules_cppm/blob/main/rules/modules.bzl), [standard modules](https://github.com/zhscn/rules_cppm/blob/main/rules/stdlib.bzl) |
-| Inline tests | [Project macro](../../internal/cmk/buckproject/template/buck/testing/defs.bzl), [registration](../../internal/cmk/buckproject/template/buck/testing/test.h), [runner](../../internal/cmk/buckproject/template/buck/testing/main.cc) |
+| Inline tests | [Project macro](../../buck2/template/buck/testing/defs.bzl), [registration](../../buck2/template/buck/testing/test.h), [runner](../../buck2/template/buck/testing/main.cc) |
 | Dependencies | [Prelude source examples and prebuilt SDKs](dependencies.md) |
-| GCC backend | [Toolchain](../../internal/cmk/buckproject/gcc/buck/gcc_modules/defs.bzl), [Mapper](https://github.com/zhscn/rules_cppm/blob/main/rules/artifacts.bzl), [Standard library](https://github.com/zhscn/rules_cppm/blob/main/rules/stdlib.py) |
+| GCC backend | [Toolchain](../../buck2/gcc/buck/gcc_modules/defs.bzl), [Mapper](https://github.com/zhscn/rules_cppm/blob/main/rules/artifacts.bzl), [Standard library](https://github.com/zhscn/rules_cppm/blob/main/rules/stdlib.py) |
 
 ## Run the test suite
 
@@ -50,19 +53,19 @@ llvm-dwarfdump, llvm-profdata and llvm-cov. Use the matching gcov for GCC tests.
 
 ```sh
 export CMK_RULES_CPPM=/path/to/rules_cppm
-export BUCK2="$PWD/internal/cmk/buckproject/template/buck2"
+export BUCK2="$PWD/buck2/template/buck2"
 export LLVM_PREFIX=/opt/llvm
 go test -tags integration ./internal/cmk -run 'Test(NewBuckProject|BuckToolsIntegration)'
-cd internal/cmk/buckproject
+cd buck2
 python3 tests/ci.py
 ```
 
-[The local CI suite](../../internal/cmk/buckproject/tests/ci.py) fails on skips. It creates disposable
+[The local CI suite](../../buck2/tests/ci.py) fails on skips. It creates disposable
 consumers of the rule cell and uses `BUCK2` and `LLVM_PREFIX` from
-the environment. [Integration cases](../../internal/cmk/buckproject/tests/cases/) are grouped by
-feature and use the [workspace fixture](../../internal/cmk/buckproject/tests/workspace.py). For a
+the environment. [Integration cases](../../buck2/tests/cases/) are grouped by
+feature and use the [workspace fixture](../../buck2/tests/workspace.py). For a
 narrower run, pass test names to
-[the integration runner](../../internal/cmk/buckproject/tests/integration.py).
+[the integration runner](../../buck2/tests/integration.py).
 
 ```sh
 python3 tests/integration.py Project.test_starter Project.test_project_config
@@ -120,7 +123,7 @@ application's compilation database and the actions Buck2 reran.
 
 ## Measure planning cost
 
-From `internal/cmk/buckproject`, run `python3 tests/graph_workload.py --size 31` on Linux with the same
+From `buck2`, run `python3 tests/graph_workload.py --size 31` on Linux with the same
 environment as the integration suite. Use 3n+1 modules for complete diamonds.
 Each graph gets an isolated daemon. The plan time includes startup, analysis,
 scanning and dynamic planning. The following build measures the remaining
@@ -147,5 +150,5 @@ with `validate <raw> <output>` and supply Buck2 action metadata through
 `CPP_INPUTS`. This uses the compiler's input validation and keeps the
 processor's internal files private.
 
-From `internal/cmk/buckproject`, run `python3 tests/graph_workload.py --size 100 --profile` separately
+From `buck2`, run `python3 tests/graph_workload.py --size 100 --profile` separately
 to measure the application target's analysis allocations.

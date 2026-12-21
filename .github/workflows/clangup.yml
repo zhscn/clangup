@@ -17,6 +17,7 @@ on:
       - tools/*.py
       - cmd/**
       - internal/**
+      - buck2/**
       - channels/**
       - go.mod
       - go.sum
@@ -38,6 +39,7 @@ on:
       - tools/*.py
       - cmd/**
       - internal/**
+      - buck2/**
       - channels/**
       - go.mod
       - go.sum

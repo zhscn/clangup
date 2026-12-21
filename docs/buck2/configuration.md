@@ -1,7 +1,7 @@
 # Build configurations
 
 The [starter](README.md#start-a-project) defines its build policy in
-[buck/config/](../../internal/cmk/buckproject/template/buck/config/), [buck/toolchains/](../../internal/cmk/buckproject/template/buck/toolchains/) and [buck/testing/](../../internal/cmk/buckproject/template/buck/testing/).
+[buck/config/](../../buck2/template/buck/config/), [buck/toolchains/](../../buck2/template/buck/toolchains/) and [buck/testing/](../../buck2/template/buck/testing/).
 Buck2 selects the project constraints for each requested target. The
 toolchain translates those choices into compiler and linker arguments.
 Projects with [their own Clang toolchain](workspace.md#use-an-existing-clang-toolchain)
@@ -63,9 +63,9 @@ Each gets its own dependency graph, including the standard library modules.
 
 ## Project defaults and aliases
 
-The root [PACKAGE](../../internal/cmk/buckproject/template/PACKAGE) calls `cpp_config()` to register the
-[project aliases](../../internal/cmk/buckproject/template/buck/config/defs.bzl) with Buck2. Each constraint
-has a [default value](../../internal/cmk/buckproject/template/buck/config/BUCK). To override these defaults
+The root [PACKAGE](../../buck2/template/PACKAGE) calls `cpp_config()` to register the
+[project aliases](../../buck2/template/buck/config/defs.bzl) with Buck2. Each constraint
+has a [default value](../../buck2/template/buck/config/BUCK). To override these defaults
 for the workspace, set `defaults` to an ordered list of presets, project
 aliases or fully qualified constraint values.
 
@@ -124,13 +124,13 @@ it cannot reconfigure a sibling library. Use `exported_deps` to opt into
 
 ## Runtime selection
 
-The [starter toolchain](../../internal/cmk/buckproject/template/buck/toolchains/defs.bzl)
+The [starter toolchain](../../buck2/template/buck/toolchains/defs.bzl)
 selects the C++ runtime for the scanner, standard library modules,
 application and tests. Use the same selection for external dependencies. You can build
 against either standard library with the same compiler installation.
 
-The [project aliases](../../internal/cmk/buckproject/template/buck/config/defs.bzl) set several
-[constraints](../../internal/cmk/buckproject/template/buck/config/BUCK) together. Repeat `-m` to override individual choices. The last value for each
+The [project aliases](../../buck2/template/buck/config/defs.bzl) set several
+[constraints](../../buck2/template/buck/config/BUCK) together. Repeat `-m` to override individual choices. The last value for each
 constraint wins.
 
 | Setting | `llvm_runtime` (default) | `system_runtime` | Individual modifiers |
@@ -167,7 +167,7 @@ sources for the selected standard library.
 ## Toolchain arguments and features
 
 The starter registers Prelude's `system_cxx_toolchain` and a matching
-`module_toolchain` in [one place](../../internal/cmk/buckproject/template/buck/toolchains/defs.bzl).
+`module_toolchain` in [one place](../../buck2/template/buck/toolchains/defs.bzl).
 Prelude's `CxxToolchainInfo` supplies the compilers, archiver and
 ordered arguments. The module scanner and compiler also receive the
 target's local flags and inherited preprocessor requirements. Standard
