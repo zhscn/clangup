@@ -174,7 +174,9 @@ link style and compatibility constraints. Use `test_kwargs` for Prelude
 test attributes such as `env`, `remote_execution` and
 `supports_test_execution_caching`. Supply extra libraries with `deps`
 and test link options with `linker_flags` or `binary_linker_flags` there.
-The test link is independent of flags on the module library.
+The test consumes the module archive and inherits `exported_linker_flags`
+and `exported_post_linker_flags`. Keep options specific to the library's own
+link on the module and options specific to the test link in `test_kwargs`.
 
 The [runner](../../buck2/template/buck/testing/main.cc) executes all registered cases in
 one process from the project root. Buck2 label filters such as

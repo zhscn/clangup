@@ -4,7 +4,6 @@ load("@prelude//cxx:cxx_toolchain_types.bzl", "LinkerType")
 load("@prelude//toolchains:cxx.bzl", "CxxToolsInfo", "cxx_tools_info_toolchain", "system_cxx_toolchain")
 load("@toolchains//:common.bzl", "common_toolchains", "configured_toolchain", "project_flags", _select = "config_value")
 load("@rules_cppm//:toolchain.bzl", "module_toolchain", "toolchain_root")
-load(":doctor.bzl", "toolchain_doctor")
 
 def _llvm_tools_impl(ctx):
     root = toolchain_root(None, ctx.attrs.distribution)
@@ -118,4 +117,3 @@ def default_toolchains(
         experimental_non_cascading = _select("non_cascading", {"on": True}, False),
         visibility = ["PUBLIC"],
     )
-    toolchain_doctor(name = "doctor", compilation_mode = flags.mode, sysroot = sysroot)

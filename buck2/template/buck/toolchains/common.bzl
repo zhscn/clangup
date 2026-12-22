@@ -19,7 +19,6 @@ def project_flags(standard):
     if standard not in ["20", "23", "26"]:
         fail("Expected C++ standard 20, 23 or 26")
     return struct(
-        mode = config_value("compilation_mode", {"opt": "opt", "dbg": "dbg"}, "fastbuild"),
         driver = ["-pthread"] + config_value("sanitizer", {
             name: ["-fsanitize=" + name] for name in ["address", "thread", "undefined", "leak"]
         }),
@@ -49,8 +48,6 @@ def _configured_cxx(ctx):
             runtime_dependency_handling = RuntimeDependencyHandling(ctx.attrs.runtime_dependency_handling),
         ))
     if ctx.attrs.split:
-        if base.cxx_compiler_info.compiler_type != "clang":
-            fail("The split_dwarf preset requires Clang")
         if ctx.attrs.lto or base.cxx_compiler_info.supports_content_based_paths:
             fail("split_dwarf requires no_lto and fixed object paths")
         root = toolchain_root(ctx.attrs.prefix, ctx.attrs.distribution)
@@ -87,7 +84,7 @@ def configured_toolchain(prefix = None, distribution = None, gcc = False, runtim
         runtime_dependency_handling = runtime_dependency_handling,
         prefix = prefix,
         distribution = distribution,
-        split = config_value("split_dwarf", {"on": True}, False),
+        split = False if gcc else config_value("split_dwarf", {"on": True}, False),
         lto = config_value("lto", {"none": False}, True),
         gcno = config_value("coverage", {"on": gcc}, False),
         visibility = ["PUBLIC"],

@@ -12,10 +12,9 @@ check the reported directory before changing any labels.
 | [PACKAGE](../../buck2/template/PACKAGE) | Default modifiers and project presets |
 | [buck/config/](../../buck2/template/buck/config/) | Project constraints, modifier aliases and configuration constructor |
 | [buck/platforms/](../../buck2/template/buck/platforms/) | Remote execution platform selected by the [remote flag file](../../buck2/template/remote) |
-| [buck/toolchains/](../../buck2/template/buck/toolchains/) | Project compiler, runtime and mapping from constraints to flags |
+| [buck/toolchains/](../../buck2/template/buck/toolchains/) | Shared toolchain support with a [Clang](../../buck2/clang/buck/toolchains/) or [GCC](../../buck2/gcc/buck/toolchains/) registration |
 | [buck/testing/](../../buck2/template/buck/testing/) | Optional project macro, registration header and runner for inline tests |
 | [buck/rules_cppm/](https://github.com/zhscn/rules_cppm/tree/main/rules/) | Named module rules and build tools |
-| [buck/gcc_modules/](../../buck2/gcc/buck/gcc_modules/) | [GCC toolchain preset](extensions.md#gcc-backend), selected by `cmk new demo --buck2 --gcc` |
 | `math/BUCK` and `app/BUCK` | Targets, sources, dependencies and visibility |
 | `.buckconfig.local` | Local installation paths, ignored by Git |
 
@@ -66,7 +65,7 @@ machine with `default@23.1.8-2` installed under `/data/clangup` uses
 llvm_prefix = /data/clangup/toolchains/default/23.1.8-2/x86_64-unknown-linux-gnu
 ```
 
-Run `./buck2 run toolchains//:doctor -m release` to check the selection.
+[Check the selected tools](#check-a-configured-toolchain) with a release build.
 The starter reads the prefix directly, so you can leave the host default
 and `PATH` unchanged. If the project passes `prefix` to `default_toolchains`,
 that argument takes precedence over the local setting.
@@ -109,7 +108,7 @@ reads configuration, headers and libraries beside its executable, so
 the entire directory is an input to the actions that use it. This also
 means changing an unrelated file in that directory can invalidate those
 actions. Update the URL and SHA-256 together and use
-`./buck2 run toolchains//:doctor` to inspect the selected tools.
+`./buck2 log what-ran` after a rebuild to inspect the selected tools.
 
 The example uses the host's system headers, C runtime, GCC support files
 and Python. Keep system binutils available for auxiliary tools that
@@ -173,7 +172,7 @@ with their own test framework can pass `tests` directly to `cxx_module`.
 
 Copy `buck/config/`, `buck/toolchains/` and the root `PACKAGE` from a project
 created by `cmk new demo --buck2`. The starter's toolchain BUCK
-file loads the local [registration macro](../../buck2/template/buck/toolchains/defs.bzl).
+file loads the local [registration macro](../../buck2/clang/buck/toolchains/defs.bzl).
 
 ```python
 load(":defs.bzl", "default_toolchains")
@@ -182,7 +181,7 @@ default_toolchains()
 ```
 
 This registers `cxx`, `modules`, `genrule`, `python_bootstrap`, `test`,
-`remote_test_execution` and `doctor`. Merge
+and `remote_test_execution`. Merge
 existing registrations so each label is defined once. If the workspace
 already has a configuration constructor, use the [project aliases](../../buck2/template/buck/config/defs.bzl)
 in that constructor. Customize [presets and flags](configuration.md)
@@ -197,7 +196,7 @@ compatible with all library BUCK files.
 
 ## Python bootstrap
 
-The module rules, standard library build, doctor and cmk
+The module rules, standard library build and cmk
 checks use Prelude's `toolchains//:python_bootstrap`. The Linux starter
 uses `python3` on the execution platform's `PATH`. To select a specific
 installation, edit the existing registration in `buck/toolchains/common.bzl`.
@@ -216,27 +215,22 @@ travel with the command.
 
 ## Check a configured toolchain
 
+Build a consumer with the modifiers you want to verify. The starter's
+application exercises module scanning, compilation, archiving and linking.
+
 ```sh
 ./buck2 --version
-./buck2 run toolchains//:doctor
+./buck2 build //app:app -m release
+./buck2 log what-ran
+./buck2 build '//app:app[compilation-database]' -m release --show-output
 ```
 
-The [starter diagnostic](../../buck2/template/buck/toolchains/doctor.bzl) reads the launcher
-pin and reports the selected compiler, scanner, archiver and Python
-interpreter on every run. Clang uses `clang-scan-deps`. GCC scans with
-the compiler itself and reports its mapper separately. The `mode` field
-shows `dbg`, `opt` or `fastbuild` in both templates.
-The diagnostic shows the linker selected by the driver
-with `-###`, the configuration, target, explicit sysroot (an empty value
-selects driver defaults), module manifest and driver arguments.
-Pass the desired modifiers directly, for example
-`./buck2 run toolchains//:doctor -m release`. The diagnostic runs independently
-of application packages and their local modifiers. Inspect a target's
-[compile commands](tools.md#index-a-configured-project) for those settings.
-
-A nonzero exit lists missing tools, mismatched LLVM versions or unavailable
-`std` and `std.compat` sources. A project that never imports them can still
-build with a library missing its module sources.
+The log shows actions executed by the last build. If Buck2 reused the
+outputs, inspect the [compile commands](tools.md#index-a-configured-project)
+for the selected compiler, runtime and target flags. For Clang, check
+that `clang-scan-deps` comes from the same LLVM installation. For GCC,
+check the [module mapper](extensions.md#gcc-backend). To verify standard
+module support, build a target that imports `std` or `std.compat`.
 
 ## Update the local rule cell
 
@@ -245,8 +239,8 @@ registration with the project. To update the rules, replace `buck/rules_cppm/`
 with [rules/](https://github.com/zhscn/rules_cppm/tree/main/rules/) from the desired version. Keep the project's configuration,
 toolchains and testing conventions. To update these, generate a fresh
 project with cmk and compare the launcher, root `PACKAGE` and `buck/`
-directories. Review scanner and standard library changes alongside the
-project's `doctor.bzl` and `doctor.py`. Check the [toolchain registrations](#use-an-existing-clang-toolchain).
+directories. Review the compiler preset in `buck/config/backend.bzl`
+together with the [toolchain registrations](#use-an-existing-clang-toolchain).
 Run the project's builds and tests.
 
 When changing the [Buck2 release](https://github.com/meta/buck2/releases),

@@ -30,7 +30,7 @@ and path, or `--show-full-simple-output` to print the absolute path alone.
 
 | Task | Starter command |
 | --- | --- |
-| Check the selected tools and runtime | `./buck2 run toolchains//:doctor` |
+| Inspect executed tool commands | `./buck2 log what-ran` after a build |
 | Inspect imports and BMI decisions for one target | `./buck2 build '//math:math[plan]' --show-output` |
 | Compile an object and its prerequisites | `./buck2 build '//app:app[object][main.cc]' --show-output` |
 | Build a binary module interface | `./buck2 build '//math:math[bmi][math.cppm]' --show-output` |

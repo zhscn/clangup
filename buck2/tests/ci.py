@@ -31,6 +31,7 @@ required = {
     "test_prelude_header_diamond",
     "test_shared_inline_link",
     "test_inline_link_flags",
+    "test_inline_exported_library",
     "test_pic_unrelated_shared_dep",
     "test_source_cell_diamond",
     "test_rust_ffi",

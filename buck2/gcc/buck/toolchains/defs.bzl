@@ -3,7 +3,6 @@
 load("@prelude//toolchains:cxx.bzl", "system_cxx_toolchain")
 load("@toolchains//:common.bzl", "common_toolchains", "configured_toolchain", "project_flags", _select = "config_value")
 load("@rules_cppm//:toolchain.bzl", "module_toolchain")
-load("@toolchains//:doctor.bzl", "toolchain_doctor")
 
 def gcc_toolchains(
         prefix = "/usr",
@@ -23,11 +22,18 @@ def gcc_toolchains(
         fail("Expected an absolute GCC prefix")
     flags = project_flags(standard)
     tools = prefix + "/bin/"
-    common = flags.driver + _select("lto", {"none": []}, ["-flto"]) + _select("coverage", {"on": ["--coverage"]})
+    common = flags.driver + _select("lto", {"full": ["-flto"]}) + _select("coverage", {"on": ["--coverage"]})
     compile = common + flags.compile
     common_toolchains()
+    config = get_root_cell_name() + "//buck/config:"
     system_cxx_toolchain(
         name = "cxx_base",
+        target_compatible_with = [
+            config + "stdlib[libstdc++]",
+            config + "linker[system]",
+            config + "rtlib[libgcc]",
+            config + "unwindlib[libgcc]",
+        ],
         link_style = link_style,
         link_ordering = link_ordering,
         post_link_flags = post_link_flags,
@@ -51,4 +57,3 @@ def gcc_toolchains(
         prefix = prefix,
         visibility = ["PUBLIC"],
     )
-    toolchain_doctor(compilation_mode = flags.mode)

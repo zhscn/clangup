@@ -37,8 +37,9 @@ object variants for ordinary libraries. For explicit PIE on a
 | `debug` (default) | `dbg` | Debug | Off | Enabled |
 | `release` | `opt` | Fast | ThinLTO (Clang), `-flto` (GCC) | Disabled |
 
-The [GCC template](extensions.md#gcc-backend) maps both `thin_lto` and
-`full_lto` to `-flto`. Use `-m release -m no_lto` to disable LTO on either compiler.
+The [GCC template](extensions.md#gcc-backend) uses `full_lto` for release.
+Libc++ hardening and ThinLTO are Clang options.
+Use `-m release -m no_lto` to disable LTO on either compiler.
 
 ```sh
 ./buck2 run //app:app -m release -m asan
@@ -56,7 +57,7 @@ Each gets its own dependency graph, including the standard library modules.
 | libc++ checks | `hardening_none`, `hardening_fast`, `hardening_extensive`, `hardening_debug` | Applied only when `stdlib` is `libc++`. |
 | Exceptions | `exceptions` (default), `no_exceptions` | `no_exceptions` adds `-fno-exceptions`. |
 | RTTI | `rtti` (default), `no_rtti` | `no_rtti` adds `-fno-rtti`. |
-| Link-time optimization | `no_lto`, `thin_lto`, `full_lto` | Clang uses `-flto=thin`/`-flto=full`; GCC maps both to `-flto`. |
+| Link-time optimization | `no_lto`, `thin_lto`, `full_lto` | Clang uses `-flto=thin`/`-flto=full`; GCC uses `full_lto` for `-flto`. |
 | Inline tests | `tests`, `no_tests` | Controls `tested_cxx_module` registration and test targets. |
 | [Split DWARF](instrumentation.md#split-dwarf-with-clang) | `split_dwarf` (Clang), `no_split_dwarf` (default) | Incompatible with LTO and GCC. |
 | [Coverage](instrumentation.md) | `coverage`, `no_coverage` (default) | Clang `-fprofile-instr-generate -fcoverage-mapping`; GCC `--coverage`. |
@@ -64,8 +65,10 @@ Each gets its own dependency graph, including the standard library modules.
 ## Project defaults and aliases
 
 The root [PACKAGE](../../buck2/template/PACKAGE) calls `cpp_config()` to register the
-[project aliases](../../buck2/template/buck/config/defs.bzl) with Buck2. Each constraint
-has a [default value](../../buck2/template/buck/config/BUCK). To override these defaults
+[shared aliases](../../buck2/template/buck/config/defs.bzl) with Buck2.
+The project's `buck/config/backend.bzl` supplies the compiler-specific
+constraints, defaults and presets for [Clang](../../buck2/clang/buck/config/backend.bzl)
+or [GCC](../../buck2/gcc/buck/config/backend.bzl). To override these defaults
 for the workspace, set `defaults` to an ordered list of presets, project
 aliases or fully qualified constraint values.
 
@@ -128,12 +131,17 @@ it cannot reconfigure a sibling library. Use `exported_deps` to opt into
 
 ## Runtime selection
 
-The [starter toolchain](../../buck2/template/buck/toolchains/defs.bzl)
+The GCC template selects libstdc++, the system linker (BFD), libgcc and
+the libgcc unwinder. Shared BUCK files can use the same runtime constraint
+labels in `select()` for either compiler. The GCC toolchain rejects incompatible
+runtime constraints. The following runtime modifiers apply to Clang.
+
+The [starter toolchain](../../buck2/clang/buck/toolchains/defs.bzl)
 selects the C++ runtime for the scanner, standard library modules,
 application and tests. Use the same selection for external dependencies. You can build
 against either standard library with the same compiler installation.
 
-The [project aliases](../../buck2/template/buck/config/defs.bzl) set several
+The [Clang aliases](../../buck2/clang/buck/config/backend.bzl) set several
 [constraints](../../buck2/template/buck/config/BUCK) together. Repeat `-m` to override individual choices. The last value for each
 constraint wins.
 
@@ -173,11 +181,11 @@ target and can make its headers disagree with the shared BMI.
 ## Toolchain arguments and features
 
 The starter registers Prelude's `system_cxx_toolchain` and a matching
-`module_toolchain` in [one place](../../buck2/template/buck/toolchains/defs.bzl).
+`module_toolchain` in [one place](../../buck2/clang/buck/toolchains/defs.bzl).
 Prelude's `CxxToolchainInfo` supplies the compilers, archiver and
 ordered arguments. The module scanner and compiler also receive the
 target's local flags and inherited preprocessor requirements. Standard
-library modules and `toolchains//:doctor` read the toolchain directly,
+library modules read the toolchain directly,
 so adding a header dependency to one target leaves `std` unchanged.
 For example, to set project-wide warnings, add these arguments to the
 starter's `default_toolchains` call in `buck/toolchains/BUCK`.
@@ -216,13 +224,13 @@ Module objects and BMI files retain their declared paths.
 Run these commands with the modifiers of the failing build.
 
 ```sh
-./buck2 run toolchains//:doctor -m release
+./buck2 build //app:app -m release
+./buck2 log what-ran
 ./buck2 build '//app:app[plan]' -m release --show-output
 ./buck2 build '//app:app[compilation-database]' -m release --show-output
 ```
 
-Use `toolchains//:doctor` to inspect the project toolchain with the same
-modifiers. In `[plan]`, `providers` identifies the producer of each
+In `[plan]`, `providers` identifies the producer of each
 direct import, and `inputs` includes indirect BMIs. Buck2 rejects conflicting files for one module name.
 Clang checks whether it can load each BMI during compilation. A successful
 plan only establishes the dependency graph.

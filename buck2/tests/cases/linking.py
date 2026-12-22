@@ -432,6 +432,8 @@ extern "C" char *getenv(const char*);""",
                 name="subject", srcs=["subject.cppm"], preferred_linkage="shared",
                 target_compatible_with=["root//buck/config:compilation_mode[dbg]"],
                 local_linker_flags=["-Wl,--defsym=library_only=1"],
+                exported_linker_flags=["-Wl,--defsym=exported_flag=1"],
+                exported_post_linker_flags=["-Wl,--defsym=exported_post=1"],
                 linker_flags=["-Wl,--defsym=common_flag=1"],
                 post_linker_flags=["-Wl,--defsym=common_post=1"],
                 test_kwargs={
@@ -459,6 +461,9 @@ extern "C" char *getenv(const char*);""",
             symbols = subprocess.check_output(
                 ["nm", self.output(label)], text=True
             ).split()
+            if runner:
+                for flag in ("exported_flag", "exported_post"):
+                    self.assertIn(flag, symbols)
             for flag in ("common_flag", "common_post"):
                 self.assertEqual(flag in symbols, not runner)
             self.assertEqual("library_only" in symbols, not runner)
@@ -466,6 +471,23 @@ extern "C" char *getenv(const char*);""",
                 self.assertEqual(flag in symbols, runner, flag)
         self.replace("subject/BUCK", "target_compatible_with", "compatible_with")
         self.buck2("targets", "//subject:subject", error="Use target_compatible_with")
+
+    def test_inline_exported_library(self):
+        self.replace(
+            "math/BUCK",
+            'name = "math",',
+            'name = "math", exported_linker_flags = ["-lz"],',
+        )
+        self.replace(
+            "math/math.cppm",
+            "export module math;",
+            'export module math;\nextern "C" const char *zlibVersion();',
+        )
+        self.replace(
+            "math/math.cppm", "return n * n;", "return zlibVersion() ? n * n : 0;"
+        )
+        self.assert_program("//app:app", 0)
+        self.buck2("test", "//math:math")
 
     def test_shared_inline_link(self):
         self.use_starter()

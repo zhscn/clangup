@@ -53,14 +53,13 @@ Run the following commands in `demo/`.
 
 ```sh
 ./buck2 --version
-./buck2 run toolchains//:doctor
 ./buck2 test //math:math
 ./buck2 run //app:app -m release
 ```
 
 The test checks `square(-3)`. The program imports `math`, checks that
-`square(4)` returns `16` and exits silently on success. If the toolchain
-check fails, see [workspace setup](workspace.md#check-a-configured-toolchain).
+`square(4)` returns `16` and exits silently on success. If the
+build fails, see [workspace setup](workspace.md#check-a-configured-toolchain).
 
 ## How the targets fit together
 

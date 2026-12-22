@@ -1,10 +1,10 @@
 import json
 import os
+import re
 import shutil
 import unittest
-from pathlib import Path
 
-from workspace import ASAN, RELEASE, ROOT
+from workspace import ASAN, RELEASE
 
 
 class Configuration:
@@ -108,14 +108,12 @@ genrule(
             "export module value;\nimport std;\nexport int value() { return std::vector<int>{42}.front(); }",
         )
         self.write("check/main.cc", "import value;\nint main() { return value(); }")
-        report = json.loads(self.buck2("run", "toolchains//:doctor"))
-        root = Path(report["prefix"])
-        self.assertTrue(str(root).startswith("buck-out/"))
-        self.assertEqual(report["scanner"], str(root / "bin/clang-scan-deps"))
-        self.assertEqual(report["tools"]["archiver"], [str(root / "bin/llvm-ar")])
         target = "//check:app"
         self.assert_program(target, 42)
-        for script in ("doctor.py", "stdlib.py", "depfile.py"):
+        commands = self.buck2("log", "what-ran")
+        for tool in ("clang++", "clang-scan-deps", "llvm-ar"):
+            self.assertRegex(commands, r"buck-out/\S+/bin/" + re.escape(tool))
+        for script in ("stdlib.py", "depfile.py"):
             self.assertIn(script, log.read_text())
         self.assert_program(target, 42)
         self.assertEqual(self.actions(), [])
@@ -269,15 +267,14 @@ genrule(
             register + "()",
             register + '(compile_flags=["-O1"], c_flags=["-O0"], cxx_flags=["-O3"])',
         )
-        for modifier, mode in [
-            ("debug", "dbg"),
-            ("fastbuild", "fastbuild"),
-            ("release", "opt"),
+        for modifier, flags in [
+            ("debug", ["-g"]),
+            ("fastbuild", []),
+            ("release", ["-O2", "-DNDEBUG"]),
         ]:
-            report = json.loads(
-                self.buck2("run", "toolchains//:doctor", "-m", modifier)
-            )
-            self.assertEqual(report["mode"], mode)
+            (entry,) = self.read("//math:math[compilation-database]", "-m", modifier)
+            for option in ("-g", "-O2", "-DNDEBUG"):
+                self.assertEqual(option in entry["arguments"], option in flags)
         self.write("native/BUCK", 'cxx_library(name="lib", srcs=["a.c", "b.cc"])')
         self.write("native/a.c", "int a(void) { return 1; }")
         self.write("native/b.cc", "int b() { return 2; }")
@@ -463,12 +460,49 @@ genrule(
                     )
 
     @unittest.skipUnless(os.environ.get("RULES_CPPM_GCC"), "requires GCC modules")
+    def test_gcc_runtime_constraints(self):
+        self.use_starter("--gcc")
+        self.replace(
+            "app/BUCK",
+            'name = "app",',
+            """name = "app",
+            compiler_flags = select({"root//buck/config:stdlib[libstdc++]": ["-DSTDLIB"]})
+                + select({"root//buck/config:rtlib[libgcc]": ["-DRTLIB"]})
+                + select({"root//buck/config:linker[system]": ["-DSYSTEM_LD"]}),""",
+        )
+        self.write(
+            "app/main.cc",
+            """
+            #include <string>
+            #if !defined(__GLIBCXX__) || !defined(STDLIB) || !defined(RTLIB) || !defined(SYSTEM_LD)
+            #error Wrong runtime
+            #endif
+            int main() {}
+        """,
+        )
+        exe = self.output("//app:app", *RELEASE)
+        link = (exe.parent / (exe.name + ".cxx_link_argsfile")).read_text()
+        self.assertIn("-fuse-ld=bfd", link)
+        self.assertIn("-flto", link)
+        for modifier in ("libcxx", "lld", "llvm_runtime", "thin_lto", "hardening_fast"):
+            self.buck2(
+                "build", "//app:app", "-m", modifier, error="invalid modifier alias"
+            )
+        self.buck2(
+            "build",
+            "//math:math",
+            "-m",
+            "root//buck/config:stdlib[libc++]",
+            error="stdlib[libstdc++] unsatisfied",
+        )
+
+    @unittest.skipUnless(os.environ.get("RULES_CPPM_GCC"), "requires GCC modules")
     def test_gcc_standard_module_variants(self):
         self.use_starter("--gcc")
         self.write(
             "buck/toolchains/BUCK",
             """
-            load("@root//buck/gcc_modules:defs.bzl", "gcc_toolchains")
+            load(":defs.bzl", "gcc_toolchains")
 
             gcc_toolchains(cxx_flags = select({
                 "root//buck/config:rtti[off]": ["-D_GLIBCXX_USE_CXX11_ABI=0"],
@@ -630,7 +664,6 @@ genrule(
             load("@prelude//toolchains:python.bzl", "system_python_bootstrap_toolchain")
             load("@prelude//toolchains:genrule.bzl", "system_genrule_toolchain")
             load("@rules_cppm//:toolchain.bzl", "module_toolchain")
-            load(":doctor.bzl", "toolchain_doctor")
             system_python_bootstrap_toolchain(name="python_bootstrap", visibility=["PUBLIC"])
             system_genrule_toolchain(name="genrule", visibility=["PUBLIC"])
             prefix = read_root_config("rules_cppm", "llvm_prefix")
@@ -646,7 +679,6 @@ genrule(
                 visibility=["PUBLIC"],
             )
             module_toolchain(name="modules", prefix=prefix, visibility=["PUBLIC"])
-            toolchain_doctor()
         """,
         )
         self.write(
@@ -665,9 +697,9 @@ genrule(
         )
         self.assert_program("//client:app", 42)
         self.assertIn("-DFROM_CXX=42", dict(self.commands())["cpp_std std"])
-        report = json.loads(self.buck2("run", "toolchains//:doctor"))
-        self.assertIn("-DFROM_CXX=42", report["module_flags"])
-        self.assertIn("-Wl,--as-needed", report["link_flags"])
+        exe = self.output("//client:app")
+        link = (exe.parent / (exe.name + ".cxx_link_argsfile")).read_text()
+        self.assertIn("-Wl,--as-needed", link)
 
     def test_toolchain_prefix(self):
         self.write(
@@ -692,37 +724,3 @@ genrule(
         self.assert_units(["main.cc"], ["main.cc"])
         self.assertIn("cxx_compile base.cc", self.actions())
         self.assertIn("cxx_link_executable", self.actions())
-
-    def test_doctor(self):
-        shutil.copy(ROOT / "template/buck2", self.work / "buck2")
-        report = json.loads(self.buck2("run", "toolchains//:doctor", *RELEASE))
-        self.assertEqual(report["compiler"], [self.prefix + "/bin/clang++"])
-        self.assertEqual(report["tools"]["archiver"], [self.prefix + "/bin/llvm-ar"])
-        self.assertEqual(report["mode"], "opt")
-        self.assertEqual(report["pic_behavior"], "module-pic")
-        self.assertTrue(report["buck2_pin"]["digest"])
-        self.assertTrue(report["target"])
-        self.assertIn("-lc++", report["link"]["runtime"])
-        self.assertEqual(report["errors"], [])
-        self.assertFalse(
-            any(
-                action.startswith(("cpp_scan", "cpp_compile"))
-                for action in self.actions()
-            )
-        )
-        plain = "toolchains//:doctor"
-        defaults = json.loads(self.buck2("run", plain))
-        self.assertEqual(defaults["pic_behavior"], "module-pic")
-        bindir = self.work / "missing/bin"
-        bindir.mkdir(parents=True)
-        self.replace(
-            ".buckconfig.local",
-            f"llvm_prefix = {self.prefix}",
-            f"llvm_prefix = {bindir.parent}",
-        )
-        self.buck2("run", plain, error="Set llvm_prefix")
-        for tool in ("clang++", "llvm-ar"):
-            (bindir / tool).symlink_to(Path(self.prefix) / "bin" / tool)
-        self.write("missing/bin/clang-scan-deps", "#!/bin/sh\necho LLVM version 1.0.0")
-        (bindir / "clang-scan-deps").chmod(0o755)
-        self.buck2("run", plain, error="Compiler and scanner versions differ")

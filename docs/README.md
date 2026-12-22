@@ -29,7 +29,7 @@ Use this index to find the right guide for your workflow.
 | Guide | What it covers |
 | --- | --- |
 | [Buck2 overview & quickstart](buck2/README.md) | Starting a Clang or GCC 16 project, target layout (`cxx_module` / `cxx_module_binary`), and trying the bundled zlib CRC-32 example. |
-| [Workspace setup](buck2/workspace.md) | Launcher and cell layout, local LLVM and `clangup` setup, Buck2-managed LLVM archives, adding rules to existing workspaces, Python bootstrap, `toolchains//:doctor`, rule cell updates, and local build caching. |
+| [Workspace setup](buck2/workspace.md) | Launcher and cell layout, local LLVM and `clangup` setup, Buck2-managed LLVM archives, adding rules to existing workspaces, Python bootstrap, toolchain diagnostics, rule cell updates, and local build caching. |
 | [Modules and targets](buck2/modules.md) | Target rules, `deps` vs. `exported_deps` vs. `export import`, BMI generation rules, inline tests (`tested_cxx_module`), private & optional public headers, generated units, and experimental non-cascading builds. |
 | [Build configurations](buck2/configuration.md) | Compilation modes (`dbg`/`opt`/`fastbuild`), `debug`/`release` presets, sanitizer/hardening/LTO/RTTI/exception modifiers, `llvm_runtime` vs. `system_runtime`, project defaults, and inspecting compiler arguments. |
 | [External dependencies](buck2/dependencies.md) | Loading `rules_cppm` Git cells, sharing transitive dependencies and `[cell_aliases]`, `http_archive`, `git_fetch`, `extract_archive`, `genrule` patches, system libraries, and prebuilt SDKs. |

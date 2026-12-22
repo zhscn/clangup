@@ -33,6 +33,8 @@ def tested_cxx_module(name, srcs, module = None, deps = [], exported_deps = [], 
         static_pic_lib = archive,
         preferred_linkage = "static",
         link_whole = True,
+        exported_linker_flags = kwargs.get("exported_linker_flags", []),
+        exported_post_linker_flags = kwargs.get("exported_post_linker_flags", []),
         target_compatible_with = compatible,
     )
     # Give Prelude the direct dependencies so it stages shared libraries for the runner.

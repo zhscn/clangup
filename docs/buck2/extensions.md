@@ -134,18 +134,18 @@ files, GNU binutils and the GCC archive tools. Create a project with
 Prelude and named modules. Run these commands in the generated project.
 
 ```sh
-./buck2 run toolchains//:doctor
 ./buck2 run //app:app
 ./buck2 test //math:math
 ./buck2 build //app:app -m asan
 ```
 
-For an existing starter, copy [buck/gcc_modules/](../../buck2/gcc/buck/gcc_modules/)
-and replace the toolchain registrations in `buck/toolchains/BUCK` with
-the following. Replace `root` with the project cell name.
+For an existing starter, merge the [GCC preset](../../buck2/gcc/buck/)
+into `buck/`. Keep the runtime defaults in `config/backend.bzl` together with
+the matching registration in `toolchains/BUCK` and `toolchains/defs.bzl`.
+To select another installation, edit `buck/toolchains/BUCK`.
 
 ```python
-load("@root//buck/gcc_modules:defs.bzl", "gcc_toolchains")
+load(":defs.bzl", "gcc_toolchains")
 
 gcc_toolchains(prefix = "/usr", standard = "23")
 ```
@@ -170,7 +170,7 @@ When updating an existing project, copy the preset or set
 `link_ordering = "topological"` on its `system_cxx_toolchain`.
 
 The GCC preset honors compilation mode, sanitizers, exceptions, RTTI and inline tests.
-Both LTO selections use GCC `-flto`, including the release preset.
+Use `-m full_lto` for GCC `-flto`. The release preset enables it by default.
 LLVM runtime and libc++ hardening selections apply only to Clang.
 
 GCC resolves `import std;` and `import std.compat;` automatically. Check that
@@ -187,7 +187,7 @@ This can change conditional imports even when the source tree is unchanged.
 During scanning GCC starts its own `g++-mapper-server` with `/dev/null`
 as the repository root so it cannot load cached header units. The child
 exits with the compiler. Install the helper alongside GCC and check its
-path with `./buck2 run toolchains//:doctor`.
+path with `g++ -print-prog-name=g++-mapper-server` using the selected driver.
 
 Each compile has a private mapper for the imported and
 produced compiled module interfaces (CMIs). Keep GCC and Clang module

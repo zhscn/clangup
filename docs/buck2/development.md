@@ -1,6 +1,7 @@
 # Developing the Buck2 template
 
-Edit the [base workspace](../../buck2/template/) and [GCC overlay](../../buck2/gcc/)
+Edit the [shared workspace](../../buck2/template/) and the selected
+[Clang](../../buck2/clang/) or [GCC](../../buck2/gcc/) preset
 directly. [Go embed](../../buck2/embed.go) packages both when you build cmk.
 The Python suite reads the files from the checkout, so you can test a preset
 before rebuilding the CLI.
@@ -36,11 +37,11 @@ suite below.
 | --- | --- |
 | Project creation and public API | [Starter](../../internal/cmk/buckproject/create.go), [target definitions](https://github.com/zhscn/rules_cppm/blob/main/rules/defs.bzl) |
 | Compile requirements and published outputs | [outputs](https://github.com/zhscn/rules_cppm/blob/main/rules/outputs.bzl), [providers](https://github.com/zhscn/rules_cppm/blob/main/rules/providers.bzl), [Prelude interop](https://github.com/zhscn/rules_cppm/blob/main/rules/native.bzl) |
-| Configuration and compiler arguments | [Aliases](../../buck2/template/buck/config/defs.bzl), [toolchain](../../buck2/template/buck/toolchains/defs.bzl), [module tools](https://github.com/zhscn/rules_cppm/blob/main/rules/toolchain.bzl) |
+| Configuration and compiler arguments | [Aliases](../../buck2/template/buck/config/defs.bzl), [toolchain](../../buck2/clang/buck/toolchains/defs.bzl), [module tools](https://github.com/zhscn/rules_cppm/blob/main/rules/toolchain.bzl) |
 | Modules and links | [Scanning and compilation](https://github.com/zhscn/rules_cppm/blob/main/rules/compile.bzl), [graph](https://github.com/zhscn/rules_cppm/blob/main/rules/graph.bzl), [planning](https://github.com/zhscn/rules_cppm/blob/main/rules/modules.bzl), [standard modules](https://github.com/zhscn/rules_cppm/blob/main/rules/stdlib.bzl) |
 | Inline tests | [Project macro](../../buck2/template/buck/testing/defs.bzl), [registration](../../buck2/template/buck/testing/test.h), [runner](../../buck2/template/buck/testing/main.cc) |
 | Dependencies | [Prelude source examples and prebuilt SDKs](dependencies.md) |
-| GCC backend | [Toolchain](../../buck2/gcc/buck/gcc_modules/defs.bzl), [Mapper](https://github.com/zhscn/rules_cppm/blob/main/rules/artifacts.bzl), [Standard library](https://github.com/zhscn/rules_cppm/blob/main/rules/stdlib.py) |
+| GCC backend | [Toolchain](../../buck2/gcc/buck/toolchains/defs.bzl), [Mapper](https://github.com/zhscn/rules_cppm/blob/main/rules/artifacts.bzl), [Standard library](https://github.com/zhscn/rules_cppm/blob/main/rules/stdlib.py) |
 
 ## Run the test suite
 

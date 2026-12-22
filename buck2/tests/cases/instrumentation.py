@@ -150,4 +150,6 @@ class Instrumentation:
         self.assertEqual(
             self.output("rules_cppm//:std.compat", *flags).name, "std.compat.gcm"
         )
-        self.buck2("build", "//mix:prog", "-m", "split_dwarf", error="requires Clang")
+        self.buck2(
+            "build", "//mix:prog", "-m", "split_dwarf", error="invalid modifier alias"
+        )

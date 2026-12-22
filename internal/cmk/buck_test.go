@@ -78,7 +78,8 @@ func TestNewBuckProjectVersions(t *testing.T) {
 		for _, file := range []string{
 			"buck2", ".buckconfig", ".gitignore", ".clang-format", ".clang-tidy", "PACKAGE",
 			"remote", "buck/platforms/BUCK", "buck/platforms/defs.bzl",
-			"buck/config/BUCK", "buck/config/defs.bzl", "math/math.cppm", "app/main.cc",
+			"buck/config/BUCK", "buck/config/backend.bzl", "buck/config/defs.bzl",
+			"buck/toolchains/defs.bzl", "math/math.cppm", "app/main.cc",
 			"buck/testing/main.cc", "buck/toolchains/common.bzl",
 		} {
 			info, err := os.Stat(filepath.Join(tc.dir, file))
@@ -87,7 +88,7 @@ func TestNewBuckProjectVersions(t *testing.T) {
 			}
 		}
 		tools, err := os.ReadFile(filepath.Join(tc.dir, "buck/toolchains/BUCK"))
-		if err != nil || strings.Contains(string(tools), "gcc_toolchains()") != (tc.dir == "explicit") || fileExists(filepath.Join(tc.dir, "buck/gcc_modules/defs.bzl")) != (tc.dir == "explicit") {
+		if err != nil || strings.Contains(string(tools), "gcc_toolchains()") != (tc.dir == "explicit") {
 			t.Fatalf("unexpected toolchain for %s: %s", tc.dir, tools)
 		}
 		if got, err := os.ReadFile(filepath.Join(tc.dir, "buck/rules_cppm/version")); err != nil || string(got) != tc.want {

@@ -77,6 +77,6 @@ func newBuckProject(dir, version string, gcc bool, stderr io.Writer) error {
 	if err := exec.Command("git", "init", "-q", dest).Run(); err != nil {
 		fmt.Fprintln(stderr, "cmk: warning: git init failed:", err)
 	}
-	fmt.Fprintf(stderr, "cmk: created %s\n  cd %q && ./buck2 run toolchains//:doctor\n  ./buck2 test //math:math\n  ./buck2 run //app:app -m release\n", dir, dir)
+	fmt.Fprintf(stderr, "cmk: created %s\n  cd %q\n  ./buck2 test //math:math\n  ./buck2 run //app:app -m release\n", dir, dir)
 	return nil
 }

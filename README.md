@@ -53,7 +53,6 @@ For an existing CMake repository, generate `cmk.yaml` with `cmk init`, or run `c
 ```sh
 cmk new demo --buck2              # Clang starter (or add --gcc for GCC 16)
 cd demo
-./buck2 run toolchains//:doctor
 ./buck2 test //math:math
 ./buck2 run //app:app -m release
 cmk check //app:app --deps        # Clang only: run clang-format and clang-tidy via Buck2 BXL

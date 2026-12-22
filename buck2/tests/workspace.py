@@ -203,8 +203,7 @@ llvm_prefix = {self.prefix}""",
 
     def install_template(self, project, gcc=False):
         shutil.copytree(ROOT / "template", project, dirs_exist_ok=True)
-        if gcc:
-            shutil.copytree(ROOT / "gcc", project, dirs_exist_ok=True)
+        shutil.copytree(ROOT / ("gcc" if gcc else "clang"), project, dirs_exist_ok=True)
         shutil.copytree(
             Path(os.environ["CMK_RULES_CPPM"]) / "rules",
             project / "buck/rules_cppm",

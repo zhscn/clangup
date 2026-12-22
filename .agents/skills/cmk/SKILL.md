@@ -85,8 +85,11 @@ rules_cppm cell into `buck/rules_cppm/`. Use `--buck2=v0.5.0` for a fixed
 tag. Add `--gcc` for GCC 16. The Clang and GCC templates use Python 3.11+
 for build actions. Use the project's
 `./buck2` for builds and tests. Check DotSlash on PATH and the local LLVM
-prefix in `.buckconfig.local`. Run `./buck2 run toolchains//:doctor`,
-`./buck2 test //math:math` and `./buck2 run //app:app -m release`.
+prefix in `.buckconfig.local`. Run `./buck2 test //math:math` and
+`./buck2 run //app:app -m release`. Inspect executed commands with
+`./buck2 log what-ran`. The chosen compiler preset supplies
+`buck/config/backend.bzl` and the registration in `buck/toolchains/`.
+Use `full_lto` for GCC and reserve `thin_lto` for Clang.
 
 For Buck2 module targets, write `import std;` or `import std.compat;`
 in the source. Check the vendored `rules_cppm` version first. With v0.5.0,

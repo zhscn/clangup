@@ -36,17 +36,16 @@ func Create(dest, checkout string, gcc bool) error {
 	if err := os.Chmod(filepath.Join(work, "buck2"), 0755); err != nil {
 		return err
 	}
+	backend := "clang"
 	if gcc {
-		overlay, err := fs.Sub(buck2.Files, "gcc")
-		if err != nil {
-			return err
-		}
-		if err := os.Remove(filepath.Join(work, "buck/toolchains/BUCK")); err != nil {
-			return err
-		}
-		if err := os.CopyFS(work, overlay); err != nil {
-			return err
-		}
+		backend = "gcc"
+	}
+	preset, err := fs.Sub(buck2.Files, backend)
+	if err != nil {
+		return err
+	}
+	if err := os.CopyFS(work, preset); err != nil {
+		return err
 	}
 	if err := os.CopyFS(filepath.Join(work, "buck/rules_cppm"), os.DirFS(rules)); err != nil {
 		return err
