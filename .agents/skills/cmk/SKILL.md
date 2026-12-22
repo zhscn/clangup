@@ -88,6 +88,14 @@ for build actions. Use the project's
 prefix in `.buckconfig.local`. Run `./buck2 run toolchains//:doctor`,
 `./buck2 test //math:math` and `./buck2 run //app:app -m release`.
 
+The starter defaults to local execution. For a trusted REAPI service, check
+that the project has the root `remote` flag file and `buck/platforms/`.
+Run `./buck2 build @remote //app:app -m release` from the project root.
+Keep `[buck2_re_client]` settings in `~/.buckconfig.d/remote` or override
+them per checkout in `.buckconfig.local`. See the
+[remote execution guide](https://github.com/zhscn/clangup/blob/main/docs/buck2/workspace.md#remote-execution-and-shared-caching)
+for endpoint setup and worker requirements.
+
 In trusted workspaces use `cmk modules check //app:app -m release` to
 check the selected dependency graph. Repeat modifiers in build order.
 Use `//pkg/...` for a subtree. With no labels cmk selects targets providing
