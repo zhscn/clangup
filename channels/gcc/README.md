@@ -16,6 +16,13 @@ the archives again and extracts them into the GCC source tree. GCC builds
 and links them statically throughout the bootstrap. Users still need system
 binutils and glibc development files.
 
+Debian and Ubuntu install architecture-specific glibc headers and startup
+objects under directories such as `/usr/include/aarch64-linux-gnu` and
+`/usr/lib/aarch64-linux-gnu`. GCC cannot detect these paths in the EL seed
+image. Both Linux builds use `--enable-multiarch` to search those directories
+as well as the standard EL paths. The builder checks `g++ -print-multiarch`
+before packaging.
+
 On Apple Silicon, install Xcode and the Homebrew packages `gcc@15`, `make`,
 `gmp`, `mpfr`, `libmpc`, `zstd` and `gnu-tar`. Set
 `CLANGUP_GCC_PREFIX=$(brew --prefix gcc@15)` and export it for all stages.

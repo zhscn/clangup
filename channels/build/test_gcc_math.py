@@ -50,6 +50,25 @@ class GccMathTest(unittest.TestCase):
             self.assertNotEqual(unpack(root / "bad").returncode, 0)
             self.assertFalse((root / "bad/mpfr").exists())
 
+    def test_rejects_driver_without_multiarch_paths(self):
+        with tempfile.TemporaryDirectory() as directory:
+            prefix = Path(directory)
+            frontend = prefix / "libexec/gcc/target/16"
+            frontend.mkdir(parents=True)
+            (prefix / "bin").mkdir()
+            # A driver with multiarch disabled prints an empty directory.
+            for tool in ("bin/gcc", "bin/g++", "cc1", "cc1plus", "lto1"):
+                base = prefix if tool.startswith("bin/") else frontend
+                (base / tool).symlink_to("/bin/true")
+            result = subprocess.run(
+                ["bash", GCC / "verify-linux.sh", prefix, prefix / "app"],
+                check=False,
+                capture_output=True,
+                text=True,
+            )
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn("Expected GCC multiarch directory", result.stderr)
+
     def test_rejects_frontend_requiring_host_mpfr(self):
         with tempfile.TemporaryDirectory() as directory:
             prefix = Path(directory)

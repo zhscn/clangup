@@ -20,6 +20,6 @@ export CC="$seed/bin/gcc" CXX="$seed/bin/g++"
 if [[ ! -f Makefile ]]; then
     "$source/configure" --prefix="$prefix" \
         --enable-languages=c,c++ --enable-bootstrap --disable-multilib \
-        --disable-nls
+        --enable-multiarch --disable-nls
 fi
 bash "$(dirname "$0")/bootstrap.sh" make "$jobs" "$stage"

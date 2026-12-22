@@ -25,6 +25,13 @@ for tool in gcc g++ cc1 cc1plus lto1; do
     fi
 done
 
+expected="$(uname -m)-linux-gnu"
+multiarch=$(env -u LD_LIBRARY_PATH "$prefix/bin/g++" -print-multiarch)
+if [[ $multiarch != "$expected" ]]; then
+    echo "Expected GCC multiarch directory $expected, got '$multiarch'" >&2
+    exit 1
+fi
+
 source_dir=$(dirname "$(realpath "$0")")
 env -u LD_LIBRARY_PATH "$prefix/bin/g++" -std=c++20 -pthread -static-libstdc++ -static-libgcc \
     "$source_dir/smoke.cc" -Wl,-Map,"$work/link.map" -o "$output"
