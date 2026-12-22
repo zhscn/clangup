@@ -94,7 +94,8 @@ cxx_module_binary(
 )
 ```
 
-Write `import std;` or `import std.compat;` directly in C++23 sources.
+Write `import std;` or `import std.compat;` directly in sources when the
+standard library supports the [selected C++ standard](configuration.md).
 The [module planner](modules.md#imports-and-bmi-generation) resolves them
 from the configured toolchain. If your workspace still contains rules_cppm
 v0.5.0, its module rules require the corresponding `rules_cppm//:std` or

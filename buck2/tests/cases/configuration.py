@@ -290,6 +290,34 @@ genrule(
                 self.assertEqual(options[-3:], ["-O2", "-O1", last])
         self.assert_program("//app:app", 0, *RELEASE)
 
+    def check_cpp20(self, toolchains):
+        self.replace(
+            "buck/toolchains/BUCK",
+            f"{toolchains}()",
+            f'{toolchains}(standard = "20")',
+        )
+        self.write(
+            "app/main.cc",
+            """
+            import math;
+            import std.compat;
+            static_assert(__cplusplus == 202002L);
+            int main() { return square(::abs(-4)) != std::max(15, 16); }
+            """,
+        )
+        self.assert_program("//app:app", 0)
+        commands = dict(self.commands())
+        for name in ("std", "std.compat"):
+            self.assertIn("-std=c++20", commands[f"cpp_std {name}"])
+
+    def test_clang_cpp20(self):
+        self.check_cpp20("default_toolchains")
+
+    @unittest.skipUnless(os.environ.get("RULES_CPPM_GCC"), "requires GCC modules")
+    def test_gcc_cpp20(self):
+        self.use_starter("--gcc")
+        self.check_cpp20("gcc_toolchains")
+
     def test_project_config(self):
         self.replace(
             "PACKAGE",

@@ -98,8 +98,12 @@ load("//buck/config:defs.bzl", "cpp_aliases")
 set_cfg_modifiers(cpp_aliases().release)
 ```
 
-The toolchain defaults to C++23 (`standard` accepts `"23"` or `"26"`). For C++26, add `standard = "26"` to
-the existing `default_toolchains` call in `buck/toolchains/BUCK`.
+Both templates default to C++23. To select C++20 or C++26, add
+`standard = "20"` or `standard = "26"` to the existing `default_toolchains`
+or `gcc_toolchains` call in `buck/toolchains/BUCK`. This setting applies to
+ordinary C++ sources, named modules and standard library BMIs.
+In C++20 mode, `import std;` and `import std.compat;` require a standard
+library that provides these C++23 modules in that mode.
 Set machine paths such as `llvm_prefix` in `.buckconfig.local`.
 
 ## Selecting complete module variants

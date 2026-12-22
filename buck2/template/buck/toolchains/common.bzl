@@ -16,8 +16,8 @@ def config_value(axis, settings, default = []):
 
 def project_flags(standard):
     """Shared driver, compile and C++ defaults for the project templates."""
-    if standard not in ["23", "26"]:
-        fail("Expected C++ standard 23 or 26")
+    if standard not in ["20", "23", "26"]:
+        fail("Expected C++ standard 20, 23 or 26")
     return struct(
         mode = config_value("compilation_mode", {"opt": "opt", "dbg": "dbg"}, "fastbuild"),
         driver = ["-pthread"] + config_value("sanitizer", {
