@@ -7,9 +7,14 @@ to build C and C++ compilers, libgcc and libstdc++ for `x86_64-unknown-linux-gnu
 stage 1, which builds the instrumented compiler. Training compiles GCC
 itself. The final stage uses the recorded counts to build the distribution.
 
-On Linux the [seed image](../../docker/clangup-seed/) supplies GCC and the
-math development packages. The installed toolchain uses platform binutils,
-glibc development files and the GMP, MPFR and MPC runtime packages.
+On Linux the [seed image](../../docker/clangup-seed/) supplies the bootstrap
+compiler. Linking GCC against the builder's shared math libraries can leave
+`cc1plus` unusable on distributions with newer library versions. The workflow
+[downloads GMP, MPFR and MPC](math-libs.sh) using the versions and SHA-512
+checksums in GCC's verified source archive. The offline profile stage checks
+the archives again and extracts them into the GCC source tree. GCC builds
+and links them statically throughout the bootstrap. Users still need system
+binutils and glibc development files.
 
 On Apple Silicon, install Xcode and the Homebrew packages `gcc@15`, `make`,
 `gmp`, `mpfr`, `libmpc`, `zstd` and `gnu-tar`. Set
@@ -20,11 +25,18 @@ statically and finds the active SDK via `xcrun` when `SDKROOT` is unset.
 
 ## Local build
 
-Run these commands from the repository root in the x86-64 Linux seed
-image with a writable `/work` directory. Start with an empty build tree.
+Prepare the inputs on a networked Linux host. Mount the directory containing
+`gcc.tar.xz` and its sibling `math/` as `/work` in the seed image.
 
 ```sh
 python3 channels/build/release.py gcc --download /work/gcc.tar.xz
+bash channels/gcc/math-libs.sh download /work/gcc.tar.xz /work/math
+```
+
+Run the three stages from the repository root in the x86-64 Linux seed
+image with an empty build tree and a writable `/work` directory.
+
+```sh
 build_gcc_stage() {
   python3 channels/build/run.py --channel gcc --target x86_64-unknown-linux-gnu \
     --work /work/gcc --output /work/artifacts --gcc-stage "$@"
@@ -34,8 +46,9 @@ build_gcc_stage train
 build_gcc_stage feedback
 ```
 
-The builder verifies the source archive, bootstraps GCC and tests a C++20
-program before packaging. Install the local archive and its accompanying
+The builder checks the drivers, C and C++ frontends and LTO compiler for
+dynamic math library dependencies. CI also compiles and runs a C++20 program
+on the Ubuntu host with the relocated toolchain. Install the local archive and its accompanying
 [manifest](../README.md#package-files) with
 `clangup install --file /work/artifacts/toolchain.tar.zst`.
 

@@ -6,7 +6,7 @@ This directory defines and builds `clangup`'s three toolchain channels across Li
 | --- | --- | --- | --- | --- |
 | `default` | LLVM / Clang (system libstdc++ & linker on Linux) | LLVM `23.1.8` (rev `2`) | PGO + ThinLTO (Linux) + BOLT (Linux x86-64) | [channels/llvm/](llvm/README.md) |
 | `libcxx` | LLVM / Clang (static libc++ & LLD on Linux, x86-64-v3) | LLVM `23.1.8` (rev `2`) | PGO + ThinLTO (Linux) + BOLT (Linux x86-64) | [channels/llvm/](llvm/README.md) |
-| `gcc` | GCC (libstdc++ & libgcc) | GCC `16.2.0` (rev `1`) | Profiled bootstrap (PGO) | [channels/gcc/](gcc/README.md) |
+| `gcc` | GCC (libstdc++ & libgcc) | GCC `16.2.0` (rev `2`) | Profiled bootstrap (PGO) | [channels/gcc/](gcc/README.md) |
 
 The [Clang channels](llvm/README.md) share one LLVM source archive; their Linux drivers select different standard libraries and linkers, so each channel increments its own release number independently. [GCC](gcc/README.md) uses a separate source archive and builds its own libgcc and libstdc++. See [`tools/README.md`](../tools/README.md) for the separate R2 pipeline that builds patched CMake and Ninja.
 

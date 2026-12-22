@@ -16,6 +16,7 @@ args=(--channel gcc --target "$TARGET" --gcc-stage "$stage" --source-date-epoch 
 if [[ $stage == profile ]]; then
     python3 channels/build/release.py gcc --download "$root/gcc.tar.xz"
     if [[ $RUNNER_OS == Linux ]]; then
+        bash channels/gcc/math-libs.sh download "$root/gcc.tar.xz" "$root/math"
         args+=(--source /pgo/gcc.tar.xz)
     else
         args+=(--source "$root/gcc.tar.xz")
@@ -65,6 +66,10 @@ if [[ $RUNNER_OS == Linux ]]; then
         -v "$root/relocated:/toolchain:ro" -v "$root:/pgo" \
         -v "$repo/channels/gcc:/verify:ro" \
         "$image" bash /verify/verify-linux.sh /toolchain /pgo/standalone
+    # Compile on the Ubuntu runner as well as in the seed image.
+    env -u LD_LIBRARY_PATH "$root/relocated/bin/g++" -std=c++20 -pthread \
+        -static-libstdc++ -static-libgcc channels/gcc/smoke.cc -o "$root/host-smoke"
+    "$root/host-smoke"
     docker run --rm --network none -v "$root/standalone:/app:ro" "$VERIFY_IMAGE" /app
 else
     bash "channels/gcc/verify-macos.sh" "$root/relocated" "$root/standalone"

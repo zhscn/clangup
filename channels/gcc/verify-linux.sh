@@ -1,16 +1,34 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-prefix=$1
+prefix=$(realpath "$1")
 output=$2
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
+
+# The builder has its own math libraries. A successful link there can mask
+# an unusable frontend on a host with different GMP, MPFR or MPC sonames.
+shopt -s nullglob
+for tool in gcc g++ cc1 cc1plus lto1; do
+    case "$tool" in
+        gcc|g++) files=("$prefix/bin/$tool") ;;
+        *) files=("$prefix"/libexec/gcc/*/*/"$tool") ;;
+    esac
+    if (( ${#files[@]} != 1 )); then
+        echo "Expected one installed $tool under $prefix" >&2
+        exit 1
+    fi
+    dynamic=$(readelf -dW "${files[0]}")
+    if grep -E 'NEEDED.*\[lib(gmp|mpfr|mpc)\.so' <<< "$dynamic" >&2; then
+        echo "$tool depends on a host math library" >&2
+        exit 1
+    fi
+done
 
 source_dir=$(dirname "$(realpath "$0")")
 env -u LD_LIBRARY_PATH "$prefix/bin/g++" -std=c++20 -pthread -static-libstdc++ -static-libgcc \
     "$source_dir/smoke.cc" -Wl,-Map,"$work/link.map" -o "$output"
 
-prefix=$(realpath "$prefix")
 for library in libstdc++.a libgcc.a libgcc_eh.a; do
     found=false
     while IFS= read -r archive; do

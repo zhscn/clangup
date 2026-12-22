@@ -30,10 +30,10 @@ All three channels are built with PGO; on Linux, both Clang channels also use Th
 | `libcxx` | glibc ≥ 2.17, **`x86-64-v3`** | glibc ≥ 2.28, `armv8-a` | macOS ≥ 11.0 | Linux: `gcc-toolchain`, `glibc-devel` (LLD bundled); macOS: Xcode CLT |
 | `gcc` | glibc ≥ 2.17, `x86-64` | glibc ≥ 2.28, `armv8-a` | macOS ≥ 14.0 | Linux: `glibc-devel`, `gnu-linker`; macOS: Xcode CLT |
 
-On ARM64 Linux, the `gcc@16.2.0-1` build of `cc1plus` also needs `libmpfr.so.4`.
-CentOS Stream 10 supplies `libmpfr.so.6`, which has a different ABI. Use a
-compatible runtime or a native GCC installation. Check for missing libraries
-with `ldd "$(g++ -print-prog-name=cc1plus)"`.
+Linux packages starting with `gcc@16.2.0-2` link GMP, MPFR and MPC statically
+into GCC. This avoids the `libmpfr.so.4` dependency of the earlier ARM64
+package on hosts such as CentOS Stream 10. The choice of how to link an
+application's libstdc++ and libgcc remains independent.
 
 - Choose **`libcxx`** on Linux for a self-contained modern C++ runtime (usable on hosts as old as EL7 while linking only host glibc and `libgcc_s`). On older x86-64 CPUs without `x86-64-v3` (AVX2/BMI2/FMA), use `default` and pass `-stdlib=libc++` if you want the bundled libc++.
 - Choose **`default`** on Linux when linking against system C++ libraries built with libstdc++.

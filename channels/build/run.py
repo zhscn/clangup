@@ -856,7 +856,18 @@ def build_gcc(args: argparse.Namespace, spec: dict) -> None:
     else:
         if work.exists() and any(work.iterdir()):
             fail("GCC builds require an empty --work directory")
-        source = prepare_source(spec["source"], args.source.resolve(), work)
+        archive = args.source.resolve()
+        source = prepare_source(spec["source"], archive, work)
+        if target["os"] == "linux":
+            run(
+                [
+                    "bash",
+                    str(script.parent / "math-libs.sh"),
+                    "unpack",
+                    str(source),
+                    str(archive.parent / "math"),
+                ]
+            )
     prefix = work / "prefix"
     run(
         [

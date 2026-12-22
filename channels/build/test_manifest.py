@@ -34,6 +34,10 @@ class ManifestTest(unittest.TestCase):
                 mock.patch.object(RUN, "package_target") as package,
             ):
                 RUN.build_gcc(args, spec)
+                self.assertEqual(
+                    run.call_args_list[0].args[0][2:],
+                    ["unpack", str(tree), str(root / "math")],
+                )
                 self.assertEqual(run.call_args.args[0][-1], "profile")
                 args.source = None
                 args.gcc_stage = "feedback"
