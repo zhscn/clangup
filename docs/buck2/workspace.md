@@ -11,6 +11,7 @@ check the reported directory before changing any labels.
 | [.buckconfig](../../buck2/template/.buckconfig) | Cells, aliases, execution platform and target platform selection |
 | [PACKAGE](../../buck2/template/PACKAGE) | Default modifiers and project presets |
 | [buck/config/](../../buck2/template/buck/config/) | Project constraints, modifier aliases and configuration constructor |
+| [buck/platforms/](../../buck2/template/buck/platforms/) | Remote execution platform selected by the [remote flag file](../../buck2/template/remote) |
 | [buck/toolchains/](../../buck2/template/buck/toolchains/) | Project compiler, runtime and mapping from constraints to flags |
 | [buck/testing/](../../buck2/template/buck/testing/) | Optional project macro, registration header and runner for inline tests |
 | [buck/rules_cppm/](https://github.com/zhscn/rules_cppm/tree/main/rules/) | Named module rules and build tools |
@@ -279,6 +280,50 @@ Buck2 schedules module scans (`cpp_scan`), translation unit compilation
 (`cpp_compile`) and standard library BMI generation (`cpp_std`) on the
 selected execution platform. The starter runs these actions locally.
 Choosing an LLVM distribution does not enable remote execution.
+
+### Remote execution and shared caching
+
+The starter uses Prelude's local platform by default. From the project
+root, add `@remote` to send builds to a trusted REAPI service. The flag
+file sets only `build.execution_platforms = root//buck/platforms:remote`.
+This platform uses the remote cache and executes misses on workers.
+Actions that require local execution can fail.
+
+```sh
+./buck2 build @remote //app:app -m release
+./buck2 test @remote //math:math
+```
+
+Set the endpoint once in `~/.buckconfig.d/remote` for all worktrees, or
+override it in a checkout's `.buckconfig.local`. For a plaintext service
+on the same machine, one address covers execution, action cache and CAS.
+
+```ini
+[buck2_re_client]
+address = grpc://127.0.0.1:50051
+tls = false
+```
+
+For network services, use the provider's [TLS and authentication settings](https://buck2.build/docs/users/remote_execution/).
+Set `instance_name` if required. Explicit `engine_address`,
+`action_cache_address` and `cas_address` override the common address
+for their respective services.
+
+To use remote execution by default in one checkout, add the following
+to `.buckconfig.local`. The optional `[remote]` section supplies worker
+properties as a JSON object of strings. Omit it if the service selects
+workers automatically.
+
+```ini
+[build]
+execution_platforms = root//buck/platforms:remote
+
+[remote]
+properties = {"OSFamily": "linux"}
+```
+
+The remote platform inherits the host CPU and OS constraints. To adopt
+it in an existing starter, copy `buck/platforms/` and the root `remote` file.
 
 When enabling remote execution, supply compatible Python, system headers
 and runtimes on every worker. A [directory artifact](#let-buck2-supply-llvm)

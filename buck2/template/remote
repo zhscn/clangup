@@ -1,0 +1,1 @@
+--config=build.execution_platforms=root//buck/platforms:remote

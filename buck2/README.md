@@ -6,6 +6,8 @@ define the available choices and their defaults. The project toolchains turn
 those choices into compiler and linker flags.
 
 - [template/](template/) supplies the workspace, Clang toolchain and inline tests.
+- [template/buck/platforms/](template/buck/platforms/) supplies the optional
+  [remote execution platform](../docs/buck2/workspace.md#remote-execution-and-shared-caching).
 - [gcc/](gcc/) replaces the toolchain registration and adds GCC support.
 - [example/](example/) demonstrates a module with a native zlib dependency.
 - [tests/](tests/) builds temporary workspaces with a local rules_cppm checkout.

@@ -8,6 +8,24 @@ from workspace import ASAN, RELEASE, ROOT
 
 
 class Configuration:
+    def test_execution_platforms(self):
+        def platform(*flags):
+            targets = json.loads(
+                self.buck2(
+                    "cquery",
+                    *flags,
+                    "//app:app",
+                    *RELEASE,
+                    "--output-attribute",
+                    "buck.execution_platform",
+                    "--json",
+                )
+            )
+            return next(iter(targets.values()))["buck.execution_platform"]
+
+        self.assertEqual(platform("@remote"), "root//buck/platforms:remote")
+        self.assertEqual(platform(), "prelude//platforms:default")
+
     def test_toolchain_distribution(self):
         self.use_starter()
         # A bootstrap interpreter can be a command with its own artifact inputs.
