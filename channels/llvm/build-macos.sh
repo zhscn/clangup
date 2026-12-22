@@ -130,6 +130,9 @@ stage_final() {
   ninja -C "${CLANGUP_BUILD}" install
   ninja -C "${CLANGUP_BUILD}" install-builtins install-runtimes
   test -x "${CLANGUP_PREFIX}/bin/clang"
+  if [[ ${CLANGUP_CHANNEL:?} == libcxx ]]; then
+    bash "$script_dir/build-macos-libcxx.sh"
+  fi
 }
 
 stage_bolt_profile() { :; }

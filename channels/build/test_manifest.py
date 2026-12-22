@@ -65,6 +65,31 @@ class ManifestTest(unittest.TestCase):
                 self.assertTrue(run.call_args.args[0][1].endswith("verify-linux.sh"))
                 package.assert_called_once()
 
+    def test_libcxx_payload_matches_host_abi(self):
+        with tempfile.TemporaryDirectory() as directory:
+            prefix = Path(directory)
+            for name in (
+                "lib/libc++.a",
+                "lib/libc++.modules.json",
+                "include/c++/v1/__config_site",
+                "share/libc++/v1/std.cppm",
+                "share/libc++/v1/std.compat.cppm",
+            ):
+                path = prefix / name
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.touch()
+            RUN.validate_libcxx_layout(prefix, system_abi=True)
+            with self.assertRaisesRegex(SystemExit, "libc.*abi"):
+                RUN.validate_libcxx_layout(prefix, system_abi=False)
+            (prefix / "lib/libc++abi.a").touch()
+            RUN.validate_libcxx_layout(prefix, system_abi=False)
+            with self.assertRaisesRegex(SystemExit, "system libc"):
+                RUN.validate_libcxx_layout(prefix, system_abi=True)
+            (prefix / "lib/libc++abi.a").unlink()
+            (prefix / "lib/libc++.modules.json").unlink()
+            with self.assertRaisesRegex(SystemExit, "modules.json"):
+                RUN.validate_libcxx_layout(prefix, system_abi=True)
+
     def test_bolt_validation_returns_only_recorded_inputs(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)

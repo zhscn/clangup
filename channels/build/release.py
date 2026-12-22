@@ -66,11 +66,12 @@ def driver(channel: str, linux: bool) -> dict:
     if CHANNELS[channel] == "gcc":
         stdlib, linkage = "libstdc++", "shared"
         rtlib = unwindlib = "libgcc"
+    elif channel == "libcxx":
+        stdlib, linkage, rtlib = "libc++", "static", "compiler-rt"
+        if linux:
+            linker, unwindlib = "lld", "libgcc"
     elif not linux:
         rtlib = "compiler-rt"
-    elif channel == "libcxx":
-        stdlib, linkage = "libc++", "static"
-        linker, rtlib, unwindlib = "lld", "compiler-rt", "libgcc"
     return {
         "libc": "system",
         "cxx_stdlib": {"name": stdlib, "linkage": linkage},

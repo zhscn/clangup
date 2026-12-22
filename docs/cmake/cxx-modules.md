@@ -9,7 +9,7 @@
 With a `clangup` toolchain, `cmk` automatically supplies the matching bundled `clang-scan-deps` when available. When `toolchain` is omitted, CMake discovers the system compiler's scanner. In both cases, CMake 4.5+ detects the active C++ standard library and queries the compiler for its module manifest:
 
 - On Linux, the `libcxx` channel defaults to bundled static libc++ and its `libc++.modules.json`. The `default` channel defaults to system libstdc++ unless another standard library is requested.
-- On macOS, the Apple SDK determines standard library module availability.
+- On macOS, `libcxx@23.1.8-3` and later include LLVM libc++ and its module manifest. With `default`, availability depends on the Apple SDK.
 
 To use the bundled libc++ and its module manifest with the Linux `default` channel, set `-stdlib=libc++` before CMake inspects the compiler (merging with any existing `CMAKE_CXX_FLAGS`):
 

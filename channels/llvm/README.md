@@ -12,8 +12,23 @@ the installed compiler builds user programs.
 Both Linux packages include libc++ module sources. Projects using `default`
 can select them with `-stdlib=libc++`. The [driver patch](../../docs/internals/linux-libcxx-module-manifest.md)
 keeps the module manifest paired with the selected library. Both AArch64
-Linux builds target Armv8-A. On Apple Silicon both channels use the SDK's
-libc++ and linker.
+Linux builds target Armv8-A. On Apple Silicon both channels use the system linker.
+`default` uses the Apple SDK's libc++. Starting with `libcxx@23.1.8-3`,
+`libcxx` supplies LLVM's static libc++, headers and standard module sources.
+
+### Apple Silicon runtime
+
+A second copy of libc++abi can break typed exception handling when a program
+calls a dynamic library built with Apple Clang. The [runtime build](build-macos-libcxx.sh)
+uses the installed Clang to build libc++. It keeps ABI objects out of
+`libc++.a` and leaves exception handling and RTTI to the system libc++abi.
+The relocatable `clang++.cfg` uses `-B` to locate the module manifest and
+`-L` to select the corresponding library. The SDK supplies `-lc++abi`.
+
+After unpacking the archive, the workflow [checks the linked libraries](../build/verify-macos-libcxx.sh),
+passes a string across the SDK boundary and catches exceptions thrown in
+each direction. The [CMake probe](../build/verify-cmake-modules.sh) requires
+the installed manifest and builds both standard modules.
 
 ## C++ named modules in Clang 23.1.8
 

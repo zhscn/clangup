@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-prefix="$(cd "${1:?missing toolchain prefix}" && pwd)"
+prefix="$(cd "${1:?missing toolchain prefix}" && pwd -P)"
 shift
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
@@ -51,8 +51,9 @@ project(verify_modules LANGUAGES CXX)
 if(NOT CMAKE_CXX_COMPILER_CLANG_SCAN_DEPS STREQUAL "${CLANGUP_PREFIX}/bin/clang-scan-deps")
   message(FATAL_ERROR "Unexpected scanner: ${CMAKE_CXX_COMPILER_CLANG_SCAN_DEPS}")
 endif()
-if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
-  if(NOT CMAKE_CXX_STDLIB_MODULES_JSON STREQUAL "${CLANGUP_PREFIX}/lib/libc++.modules.json")
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux" OR REQUIRE_LIBCXX_MODULES)
+  file(REAL_PATH "${CMAKE_CXX_STDLIB_MODULES_JSON}" manifest)
+  if(NOT manifest STREQUAL "${CLANGUP_PREFIX}/lib/libc++.modules.json")
     message(FATAL_ERROR "Unexpected standard library manifest: ${CMAKE_CXX_STDLIB_MODULES_JSON}")
   endif()
 endif()

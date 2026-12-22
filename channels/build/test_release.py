@@ -62,9 +62,18 @@ class ReleaseTest(unittest.TestCase):
                 spec["runtime_requirements"]["min_macos_version"],
                 "14.0" if gcc else "11.0",
             )
-            self.assertEqual(
-                spec["driver"]["cxx_stdlib"]["name"], "libstdc++" if gcc else "system"
-            )
+            driver = spec["driver"]
+            expected = {
+                "default": ("system", "system"),
+                "libcxx": ("libc++", "static"),
+                "gcc": ("libstdc++", "shared"),
+            }
+            name, linkage = expected[channel]
+            self.assertEqual(driver["cxx_stdlib"], {"name": name, "linkage": linkage})
+            self.assertEqual(driver["linker"], "system")
+            if not gcc:
+                self.assertEqual(driver["unwindlib"], "system")
+                self.assertEqual(driver["rtlib"], "compiler-rt")
             patches = spec["source"]["patches"]
             self.assertTrue(patches)
             if not gcc:

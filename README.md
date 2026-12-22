@@ -5,7 +5,7 @@
 - **`clangup`** installs prebuilt, PGO/BOLT-optimized Clang and GCC toolchains (`default`, `libcxx`, `gcc` channels) with consistent C++ runtime ABIs, and manages versioned host installations of `cmake`, `ninja`, and `cmk`.
 - **`cmk`** drives **CMake** projects (Ninja Multi-Config presets, sanitizers, C++20/23 modules, content-addressed external dependencies, in-tree Rust crates, `clang-format`/`clang-tidy`, and IDE presets) — and also scaffolds and checks **Buck2** (`rules_cppm`) C++ module workspaces.
 
-Supported platforms: Linux (`x86_64`, `aarch64`) and macOS (Apple Silicon / `aarch64`). The embedded Buck2 starter currently targets Linux `x86_64`.
+Supported platforms: Linux (`x86_64`, `aarch64`) and macOS (Apple Silicon / `aarch64`). The Clang Buck2 starter supports all three hosts.
 
 ## Installation
 
@@ -28,7 +28,7 @@ go install ./cmd/clangup ./cmd/cmk
 ### 1. Install a toolchain
 
 ```sh
-clangup install libcxx    # bundled static libc++ + LLD on Linux (x86-64-v3); Apple SDK libc++ on macOS
+clangup install libcxx    # static LLVM libc++ with LLD on Linux or the system linker on macOS
 clangup default libcxx
 ```
 

@@ -15,7 +15,7 @@ Suppose a library exposes a C++23 API taking `std::string`. CMake can propagate 
 | Channel | Linux (`x86_64` / `aarch64`) | macOS (`aarch64`) |
 | --- | --- | --- |
 | `default` | System libstdc++, system linker, libgcc | Apple SDK libc++, system linker |
-| `libcxx` | Bundled static libc++, LLD, compiler-rt, libgcc unwinding | Apple SDK libc++, system linker |
+| `libcxx` | Bundled static libc++, LLD, compiler-rt, libgcc unwinding | Bundled static libc++, system libc++abi and linker |
 | `gcc` | GCC with libstdc++ and libgcc | GCC with libstdc++ and libgcc |
 
 All three channels are built with PGO; on Linux, both Clang channels also use ThinLTO, and x86-64 Linux builds are additionally optimized with BOLT.
@@ -34,6 +34,10 @@ Linux packages starting with `gcc@16.2.0-2` link GMP, MPFR and MPC statically
 into GCC. This avoids the `libmpfr.so.4` dependency of the earlier ARM64
 package on hosts such as CentOS Stream 10. The choice of how to link an
 application's libstdc++ and libgcc remains independent.
+
+- On macOS, choose **`libcxx`** from `23.1.8-3` for LLVM libc++ and its standard
+  library modules. The system libc++abi handles exceptions and RTTI across
+  dynamic library boundaries. Choose **`default`** to use the Apple SDK's libc++.
 
 - Choose **`libcxx`** on Linux for a self-contained modern C++ runtime (usable on hosts as old as EL7 while linking only host glibc and `libgcc_s`). On older x86-64 CPUs without `x86-64-v3` (AVX2/BMI2/FMA), use `default` and pass `-stdlib=libc++` if you want the bundled libc++.
 - Choose **`default`** on Linux when linking against system C++ libraries built with libstdc++.

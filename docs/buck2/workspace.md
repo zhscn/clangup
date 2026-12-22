@@ -47,8 +47,11 @@ Use the matching `clang-format` and `clang-tidy` binaries for
 
 Install Xcode or the Command Line Tools and check that `xcrun --show-sdk-path`
 returns the active macOS SDK. Set `llvm_prefix` to a complete LLVM installation
-with the matching scanner and compiler-rt. The template uses the system linker
-and the SDK's libc++.
+with the matching scanner and compiler-rt. The template uses the system linker.
+For `import std;`, set `llvm_prefix` to the installation directory of
+`clangup`'s `libcxx` channel starting with `23.1.8-3`. Its driver selects
+static LLVM libc++ with the system libc++abi. The `default` channel uses
+the SDK's libc++.
 
 Before using `import std;` or `import std.compat;`, run
 `<llvm_prefix>/bin/clang++ -std=c++23 -stdlib=libc++ -print-library-module-manifest-path`.

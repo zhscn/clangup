@@ -102,7 +102,15 @@ case "$STAGE" in
       fi
       bash .github/scripts/verify-cmake-modules.sh "$CLANGUP_CONTAINER_IMAGE" "${module_flags[@]}"
     elif [[ $RUNNER_OS == macOS ]]; then
-      bash channels/build/verify-cmake-modules.sh "$root/work/prefix" \
+      mkdir -p verify/prefix
+      "$tar" --use-compress-program=unzstd -xf out/stage/toolchain.tar.zst -C verify/prefix
+      require_modules=OFF
+      if [[ $CHANNEL == libcxx ]]; then
+        require_modules=ON
+        bash channels/build/verify-macos-libcxx.sh verify/prefix
+      fi
+      bash channels/build/verify-cmake-modules.sh verify/prefix \
+        -DREQUIRE_LIBCXX_MODULES="$require_modules" \
         -DCMAKE_OSX_SYSROOT="$(xcrun --sdk macosx --show-sdk-path)"
     fi
     ;;

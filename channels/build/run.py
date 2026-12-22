@@ -450,8 +450,22 @@ def validate_linux_runtime_layout(prefix: Path) -> Path:
     for name in required_runtimes:
         if not any(runtime_dir.glob(f"libclang_rt.{name}*.a")):
             fail(f"installed compiler-rt library is missing: {name} in {runtime_dir}")
+    validate_libcxx_layout(prefix, system_abi=False)
+    for pattern in ("libc++.so*", "libc++abi.so*"):
+        if any(prefix.rglob(pattern)):
+            fail(f"Linux payload unexpectedly contains shared C++ runtime: {pattern}")
+    return runtime_dir
+
+
+def validate_libcxx_layout(prefix: Path, *, system_abi: bool) -> None:
     target_libdir = prefix / "lib"
-    for name in ("libc++.a", "libc++abi.a", "libc++.modules.json"):
+    if system_abi:
+        for pattern in ("libc++abi.a", "libc++*.dylib"):
+            if any(target_libdir.glob(pattern)):
+                fail(f"macOS payload must use system libc++abi: {pattern}")
+    elif not (target_libdir / "libc++abi.a").is_file():
+        fail("installed static C++ runtime is missing: libc++abi.a")
+    for name in ("libc++.a", "libc++.modules.json"):
         if not (target_libdir / name).is_file():
             fail(f"installed static C++ runtime is missing: {target_libdir / name}")
     for name in ("std.cppm", "std.compat.cppm"):
@@ -461,10 +475,6 @@ def validate_linux_runtime_layout(prefix: Path) -> Path:
     config_site = prefix / "include" / "c++" / "v1" / "__config_site"
     if not config_site.is_file():
         fail(f"installed libc++ configuration is missing: {config_site}")
-    for pattern in ("libc++.so*", "libc++abi.so*"):
-        if any(prefix.rglob(pattern)):
-            fail(f"Linux payload unexpectedly contains shared C++ runtime: {pattern}")
-    return runtime_dir
 
 
 def validate_macos_runtime_layout(prefix: Path) -> Path:
@@ -727,6 +737,9 @@ def smoke(prefix: Path, target: dict[str, Any], work: Path, channel: str) -> Non
         run([str(libcxx_executable)])
     elif target["os"] == "macos":
         validate_macos_runtime_layout(prefix)
+        if channel == "libcxx":
+            validate_libcxx_layout(prefix, system_abi=True)
+            run(["bash", str(ROOT / "build/verify-macos-libcxx.sh"), str(prefix)])
         sdk = subprocess.check_output(
             ["xcrun", "--sdk", "macosx", "--show-sdk-path"], text=True
         ).strip()
