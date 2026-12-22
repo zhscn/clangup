@@ -93,7 +93,7 @@ class Interop:
             cxx_module(name="left",srcs=["left.cppm"],deps=[":base"])
             cxx_module(name="right",srcs=["right.cppm"],deps=[":base"])
             cxx_module_binary(name="app",srcs=["main.cc"],deps=[":left",":right"])
-            cxx_module_binary(name="stdtest",srcs=["std.cc"],deps=[":native","rules_cppm//:std.compat"])
+            cxx_module_binary(name="stdtest",srcs=["std.cc"],deps=[":native"])
         """,
         )
         self.write("gnu/detail.h", "#define FACTOR 1")

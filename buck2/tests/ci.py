@@ -23,7 +23,7 @@ required = {
     "test_standard_module_visibility",
     "test_example",
     "test_module_cache_upload",
-    "test_standard_archive_cache",
+    "test_standard_bmi_outputs",
     "test_prelude_module_api",
     "test_module_link_modes",
     "test_reexported_module_link",

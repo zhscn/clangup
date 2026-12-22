@@ -105,23 +105,30 @@ class Modules:
 
     def test_standard_module_visibility(self):
         self.use_starter()
+
+        def standard_actions():
+            return [a for a in self.actions() if a.startswith("cpp_std ")]
+
+        self.buck2("build", "//app:app")
+        self.assertEqual(standard_actions(), [])
         self.write(
-            "math/math.cppm", "export module math;\nimport std;\nexport int n = 7;"
-        )
-        self.buck2(
-            "build", "//math:math[plan]", error="missing direct dependency for std"
-        )
-        self.replace(
-            "math/BUCK", 'name = "math",', 'name = "math", deps = ["rules_cppm//:std"],'
+            "math/math.cppm",
+            "export module math;\nimport std;\nexport int n = std::max(7, 2);",
         )
         self.write("app/main.cc", "import math;\nint main(){return n;}")
         plan = self.read("//app:app[plan]")["main.cc"]
         self.assertIn("std", plan["indirect"])
+        self.assertEqual(standard_actions(), [])
         self.assert_program("//app:app", 7)
-        self.write("app/main.cc", "import math;\nimport std;\nint main(){return n;}")
-        self.buck2("build", "//app:app[plan]", error="not visible")
-        self.replace("math/BUCK", "deps =", "exported_deps =")
+        self.assertEqual(standard_actions(), ["cpp_std std"])
+        self.write(
+            "app/main.cc", "import math;\nimport std;\nint main(){return std::abs(n);}"
+        )
         self.assert_program("//app:app", 7)
+        self.assertEqual(standard_actions(), [])
+        self.replace("app/main.cc", "import std;", "import std.compat;")
+        self.assert_program("//app:app", 7)
+        self.assertEqual(standard_actions(), ["cpp_std std.compat"])
 
     def test_starter(self):
         self.use_starter()
@@ -173,7 +180,7 @@ class Modules:
             "core/BUCK",
             """
             load("//buck/testing:defs.bzl", "tested_cxx_module")
-            tested_cxx_module(name = "core", srcs = glob(["*.cc", "*.cppm"]), headers = ["local.h"], deps = ["rules_cppm//:std.compat"])
+            tested_cxx_module(name = "core", srcs = glob(["*.cc", "*.cppm"]), headers = ["local.h"])
         """,
         )
         self.write("core/api.cc", "export module core;\nexport int value();")

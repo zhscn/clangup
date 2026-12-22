@@ -173,8 +173,7 @@ The GCC preset honors compilation mode, sanitizers, exceptions, RTTI and inline 
 Both LTO selections use GCC `-flto`, including the release preset.
 LLVM runtime and libc++ hardening selections apply only to Clang.
 
-Declare `rules_cppm//:std` for `import std;` or `rules_cppm//:std.compat` for
-`import std.compat;`. The latter re-exports the former. Check that
+GCC resolves `import std;` and `import std.compat;` automatically. Check that
 `g++ -print-file-name=libstdc++.modules.json` resolves to a manifest
 containing the required sources. The driver builds them with the project's
 C++ flags. Clean after replacing a compiler or system headers in place.

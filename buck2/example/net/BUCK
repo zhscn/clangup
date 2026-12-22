@@ -4,6 +4,6 @@ tested_cxx_module(
     name = "net",
     srcs = glob(["**/*.cppm", "**/*.cc"]),
     headers = glob(["**/*.h", "**/*.hpp"]),
-    deps = ["rules_cppm//:std", "//example/vendor:zlib"],
+    deps = ["//example/vendor:zlib"],
     visibility = ["PUBLIC"],
 )

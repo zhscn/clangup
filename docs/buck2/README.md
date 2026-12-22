@@ -94,8 +94,11 @@ cxx_module_binary(
 )
 ```
 
-For `import std;` add `"rules_cppm//:std"` to the importing target's
-`deps`. For `import std.compat;` use `"rules_cppm//:std.compat"`.
+Write `import std;` or `import std.compat;` directly in C++23 sources.
+The [module planner](modules.md#imports-and-bmi-generation) resolves them
+from the configured toolchain. If your workspace still contains rules_cppm
+v0.5.0, its module rules require the corresponding `rules_cppm//:std` or
+`rules_cppm//:std.compat` entry in `deps`.
 Keep ordinary libraries in `cxx_library` and binaries that use only
 headers in `cxx_binary`. They share the project's C++ toolchain.
 

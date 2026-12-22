@@ -78,9 +78,11 @@ class Remote(Workspace):
         for expected in ("Re", "Cache"):
             if expected == "Cache":
                 self.use_starter()
+            self.replace("app/main.cc", "import math;", "import math;\nimport std.compat;")
             actions = self.executors(*build)
             for category in (
                 "cpp_scan",
+                "cpp_std",
                 "cpp_compile",
                 "archive",
                 "cxx_link_executable",

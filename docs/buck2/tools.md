@@ -142,7 +142,7 @@ In a Buck2 workspace, omitting labels discovers all targets providing `ModuleCom
 `cmk` reads `ModuleCompilationInfo.graph` through BXL (which resolves `select()` and may materialize generated sources, without running module scans or compilation) and applies its [built-in static module checker](../cmake/cxx-modules.md#diagnostic-codes):
 
 - Diagnoses `duplicate-module`, `duplicate-provider`, `missing-provider`, `hidden-provider`, `interface-imports-impl-partition`, `unexported-interface-partition`, and (with `--strict-names`) `module-name-mismatch`.
-- Recognizes `std` and `std.compat` automatically (Clang scanning still checks that the explicit `rules_cppm//:std` / `std.compat` targets are declared).
+- Recognizes `std` and `std.compat` as implicit standard modules.
 - With `--advisory`, reports `review-module-edge`, `review-public-module`, and `review-forwarded-edge` without changing the exit code. Verify header, link, and [re-exported function](linking.md#linking-re-exported-modules) uses before narrowing visibility.
 - Reads source text before preprocessing, so conditional `#if` imports are treated conservatively; build each relevant configuration to verify active conditional imports.
 

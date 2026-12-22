@@ -6,7 +6,8 @@ The Python suite reads the files from the checkout, so you can test a preset
 before rebuilding the CLI.
 The integration suite combines these files with the `rules/` directory
 of a separate rules_cppm checkout. Use an absolute path to that checkout
-in `CMK_RULES_CPPM`. The [architecture guide](https://github.com/zhscn/rules_cppm/blob/main/docs/architecture.md) describes
+in `CMK_RULES_CPPM`. CI resolves the latest stable `vMAJOR.MINOR.PATCH`
+tag once per run and checks out that commit for both compiler jobs. The [architecture guide](https://github.com/zhscn/rules_cppm/blob/main/docs/architecture.md) describes
 the boundary between project policy and the module graph.
 
 ## Decide where a change belongs
@@ -129,6 +130,12 @@ Use `Project.test_module_link_modes` to check static, PIC and shared
 links of one module diamond. `Project.test_pic_unrelated_shared_dep`
 changes the public flags of a sibling library and checks the original
 application's compilation database and the actions Buck2 reran.
+
+Use `Project.test_modifiers` to compare standard BMI paths and Clang
+arguments for hardening, ASan and ThinLTO. With `RULES_CPPM_GCC=1`,
+`Project.test_gcc_standard_module_variants` selects both libstdc++ ABIs
+in a single build and checks the string layout observed by each program.
+The test uses the RTTI modifier to select the ABI flag in its own toolchain.
 
 ## Measure planning cost
 

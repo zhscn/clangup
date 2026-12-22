@@ -159,10 +159,12 @@ unwinding symbols. If necessary, add the library directory with
 
 For `import std` and `import std.compat`, the [standard library action](https://github.com/zhscn/rules_cppm/blob/main/rules/stdlib.py)
 queries Clang with `-print-library-module-manifest-path` and the selected
-module flags. Declare `rules_cppm//:std` or `rules_cppm//:std.compat` as a
-dependency of the importer. Each configured library produces one BMI and
-one PIC object. Choose an installation with a working manifest and module
-sources for the selected standard library.
+module flags. Choose an installation with a working manifest and module
+sources for the selected standard library. The action uses the target
+configuration, so two variants can select different runtimes or hardening
+modes in one build. Put ABI macros such as `_GLIBCXX_USE_CXX11_ABI` in
+the configured toolchain. A target-local definition changes only that
+target and can make its headers disagree with the shared BMI.
 
 ## Toolchain arguments and features
 

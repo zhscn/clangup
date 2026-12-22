@@ -125,8 +125,8 @@ extern "C" char *getenv(const char*);""",
                 "targets", "//bad:bad", error=f"Unsupported module attribute '{attr}'"
             )
 
-    def test_standard_archive_cache(self):
-        self.buck2("build", "rules_cppm//:std.compat")
+    def test_standard_bmi_outputs(self):
+        self.assertEqual(self.output("rules_cppm//:std.compat").name, "std.compat.pcm")
         actions = json.loads(
             self.buck2(
                 "aquery",
@@ -136,15 +136,15 @@ extern "C" char *getenv(const char*);""",
                 "--json",
             )
         )
-        for category, expected in [("archive", "true"), ("cpp_std", "None")]:
-            self.assertEqual(
-                [
-                    a["allow_cache_upload"]
-                    for a in actions.values()
-                    if a["category"] == category
-                ],
-                [expected, expected],
-            )
+        self.assertNotIn("archive", [a["category"] for a in actions.values()])
+        self.assertEqual(
+            [
+                a["allow_cache_upload"]
+                for a in actions.values()
+                if a["category"] == "cpp_std"
+            ],
+            ["None", "None"],
+        )
 
     def test_module_native_link_attributes(self):
         self.write(

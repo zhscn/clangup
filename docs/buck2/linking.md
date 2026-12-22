@@ -29,7 +29,6 @@ Each action needs permission to upload its own output.
 | Module scan and compilation, including BMI output | Target `allow_cache_upload`, then the C++ compiler policy, then the Buck2 default |
 | `std` and `std.compat` compilation | C++ compiler policy, then the Buck2 default |
 | Module library archive | `archive_allow_cache_upload`, default `False` |
-| `std` and `std.compat` archives | Enabled on both standard library targets |
 | Module executable link | `allow_cache_upload`, default `False` |
 
 An explicit `False` overrides an enabled default. For example, to allow
@@ -54,7 +53,7 @@ cxx_module_binary(
 ```
 
 Each switch applies only to that target. For example, enabling archive
-uploads for `math` leaves the archive policy of `rules_cppm//:std` unchanged.
+uploads for `math` leaves the cache policy for standard BMIs unchanged.
 The workspace also needs an [execution platform with cache
 uploads enabled](workspace.md#cache-local-builds).
 

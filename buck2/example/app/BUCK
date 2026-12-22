@@ -4,5 +4,5 @@ cxx_module_binary(
     name = "app",
     srcs = glob(["**/*.cppm", "**/*.cc"]),
     headers = glob(["**/*.h", "**/*.hpp"]),
-    deps = ["rules_cppm//:std", "//example/net:net"],
+    deps = ["//example/net:net"],
 )

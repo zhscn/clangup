@@ -99,7 +99,7 @@ genrule(
             "check/BUCK",
             """
             load("@rules_cppm//:defs.bzl", "cxx_module", "cxx_module_binary")
-            cxx_module(name="value", srcs=["value.cppm"], deps=["rules_cppm//:std"])
+            cxx_module(name="value", srcs=["value.cppm"])
             cxx_module_binary(name="app", srcs=["main.cc"], deps=[":value"])
             """,
         )
@@ -180,7 +180,7 @@ genrule(
             "variants/BUCK",
             """
             load("@rules_cppm//:defs.bzl", "cxx_module", "cxx_module_binary")
-            cxx_module(name="leaf", srcs=["leaf.cppm"], deps=["rules_cppm//:std.compat"])
+            cxx_module(name="leaf", srcs=["leaf.cppm"])
             cxx_module(name="mid", srcs=["mid.cppm"], deps=[":leaf"])
             cxx_module_binary(name="a", srcs=["a.cc"], deps=[":mid"])
             cxx_module_binary(name="b", srcs=["b.cc"], deps=[":mid"])
@@ -434,12 +434,44 @@ genrule(
                         stdlib == "libc++",
                     )
 
+    @unittest.skipUnless(os.environ.get("RULES_CPPM_GCC"), "requires GCC modules")
+    def test_gcc_standard_module_variants(self):
+        self.use_starter("--gcc")
+        self.write(
+            "buck/toolchains/BUCK",
+            """
+            load("@root//buck/gcc_modules:defs.bzl", "gcc_toolchains")
+
+            gcc_toolchains(cxx_flags = select({
+                "root//buck/config:rtti[off]": ["-D_GLIBCXX_USE_CXX11_ABI=0"],
+                "DEFAULT": ["-D_GLIBCXX_USE_CXX11_ABI=1"],
+            }))
+            """,
+        )
+        self.write(
+            "app/main.cc",
+            "import std;\nint main(){return sizeof(std::string) == sizeof(void*);}",
+        )
+        app = "//app:app"
+        self.buck2("build", app, app + "?no_rtti", app + "?release")
+        commands = [
+            args for name, args in self.commands() if name.startswith("cpp_std ")
+        ]
+        self.assertEqual(len(commands), 3, commands)
+        self.assertTrue(all("-fmodule-only" in args for args in commands))
+        self.assertEqual(
+            sum("-D_GLIBCXX_USE_CXX11_ABI=0" in args for args in commands), 1
+        )
+        for flags, old_abi in [((), 0), (("-m", "no_rtti"), 1), (RELEASE, 0), ((), 0)]:
+            self.assert_program(app, old_abi, *flags)
+            self.assertFalse(self.actions())
+
     def test_modifiers(self):
         self.write(
             "client/BUCK",
             """
             load("@rules_cppm//:defs.bzl", "cxx_module_binary")
-            cxx_module_binary(name = "app", srcs=["main.cc"], deps=["rules_cppm//:std.compat"])
+            cxx_module_binary(name = "app", srcs=["main.cc"])
             """,
         )
         self.write(
@@ -593,7 +625,7 @@ genrule(
             "client/BUCK",
             """
             load("@rules_cppm//:defs.bzl", "cxx_module_binary")
-            cxx_module_binary(name="app", srcs=["main.cc"], deps=["rules_cppm//:std"])
+            cxx_module_binary(name="app", srcs=["main.cc"])
         """,
         )
         self.write(

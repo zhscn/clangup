@@ -6,7 +6,28 @@ on:
 permissions:
   contents: read
 jobs:
+  rules:
+    runs-on: ubuntu-24.04
+    outputs:
+      commit: ${{ steps.latest.outputs.commit }}
+    steps:
+      - name: Resolve the latest stable rules_cppm tag
+        id: latest
+        shell: bash
+        run: |
+          git ls-remote --tags --sort=-v:refname https://github.com/zhscn/rules_cppm.git 'refs/tags/v*' |
+            awk '
+              $2 ~ /^refs\/tags\/v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(\^\{\})?$/ {
+                peeled = sub(/\^\{\}$/, "", $2)
+                if (!tag || (tag == $2 && peeled)) { tag = $2; commit = $1 }
+              }
+              END {
+                if (!tag) exit 1
+                print tag, commit
+                print "commit=" commit >> ENVIRON["GITHUB_OUTPUT"]
+              }'
   integration:
+    needs: rules
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     defaults:
@@ -18,7 +39,7 @@ jobs:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           repository: zhscn/rules_cppm
-          ref: v0.5.0
+          ref: ${{ needs.rules.outputs.commit }}
           path: rules_cppm
       - run: echo "CMK_RULES_CPPM=$GITHUB_WORKSPACE/rules_cppm" >> "$GITHUB_ENV"
       - name: Install verified Linux build tools
@@ -59,6 +80,7 @@ jobs:
       - name: Build and test standalone consumers
         run: python3 tests/ci.py
   gcc:
+    needs: rules
     runs-on: ubuntu-24.04
     container: fedora:45
     timeout-minutes: 15
@@ -70,7 +92,7 @@ jobs:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           repository: zhscn/rules_cppm
-          ref: v0.5.0
+          ref: ${{ needs.rules.outputs.commit }}
           path: rules_cppm
       - run: echo "CMK_RULES_CPPM=$GITHUB_WORKSPACE/rules_cppm" >> "$GITHUB_ENV"
       - name: Install DotSlash

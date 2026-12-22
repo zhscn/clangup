@@ -25,13 +25,12 @@ cxx_module(
     name = "net",
     module = "example.net",
     srcs = ["net.cppm", "checksum.cppm", "checksum.cc"],
-    deps = ["rules_cppm//:std"],
 )
 
 cxx_module_binary(
     name = "app",
     srcs = ["main.cc"],
-    deps = [":net", "rules_cppm//:std"],
+    deps = [":net"],
 )
 ```
 
@@ -71,12 +70,17 @@ a second provider into the link without forwarding its module index. The
 planner cannot detect that conflict, and the linker may resolve calls to
 a different implementation from the one described by the imported BMI.
 
-For `import std;` declare `"rules_cppm//:std"`. For `import std.compat;`
-declare `"rules_cppm//:std.compat"`, which also exports the `std` target.
-These libraries use the selected toolchain and configuration. A dependency
-that imports `std` privately brings its required BMI and link inputs along.
+The toolchain supplies `std` and `std.compat`. Use the C++ import directly
+in a `cxx_module` or `cxx_module_binary`. Keep project modules in `deps`
+or `exported_deps` so the planner can enforce their visibility.
 
 ## Imports and BMI generation
+
+A target can import the standard library through another module. Scanning
+identifies these imports before compilation. A build of `[plan]` alone
+requires no standard BMI. Compiling a source that imports `std` builds one
+BMI for its configuration. An import of `std.compat` builds both and reuses
+the same `std`. The runtime supplies the implementation at link time.
 
 A binary module interface (BMI) lets the compiler load the declarations a module
 exports. The [module planner](https://github.com/zhscn/rules_cppm/blob/main/rules/graph.bzl) uses the P1689 `provides` and

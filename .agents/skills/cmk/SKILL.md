@@ -88,6 +88,12 @@ for build actions. Use the project's
 prefix in `.buckconfig.local`. Run `./buck2 run toolchains//:doctor`,
 `./buck2 test //math:math` and `./buck2 run //app:app -m release`.
 
+For Buck2 module targets, write `import std;` or `import std.compat;`
+in the source. Check the vendored `rules_cppm` version first. With v0.5.0,
+add the matching standard target to `deps`. With implicit standard modules,
+keep ABI flags in the C++ toolchain and inspect `cpp_std` actions with
+`./buck2 log what-ran` for each configuration.
+
 The starter defaults to local execution. For a trusted REAPI service, check
 that the project has the root `remote` flag file and `buck/platforms/`.
 From the root, use `./buck2 build @remote //app:app -m release` to prefer

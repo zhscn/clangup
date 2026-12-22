@@ -147,5 +147,7 @@ class Instrumentation:
                 "--list",
             ),
         )
-        self.assertEqual(notes("rules_cppm//:std.compat")[0].name, "std.compat.gcno")
+        self.assertEqual(
+            self.output("rules_cppm//:std.compat", *flags).name, "std.compat.gcm"
+        )
         self.buck2("build", "//mix:prog", "-m", "split_dwarf", error="requires Clang")
