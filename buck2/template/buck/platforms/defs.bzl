@@ -7,7 +7,8 @@ def _impl(ctx):
         label = ctx.label.raw_target(),
         configuration = ctx.attrs.host[PlatformInfo].configuration,
         executor_config = CommandExecutorConfig(
-            local_enabled = False,
+            local_enabled = True,
+            use_limited_hybrid = True,
             remote_enabled = True,
             remote_cache_enabled = True,
             remote_execution_properties = ctx.attrs.properties,

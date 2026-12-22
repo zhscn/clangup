@@ -23,7 +23,10 @@ class Configuration:
             )
             return next(iter(targets.values()))["buck.execution_platform"]
 
-        self.assertEqual(platform("@remote"), "root//buck/platforms:remote")
+        self.assertEqual(
+            platform("-c", "build.execution_platforms=root//buck/platforms:remote"),
+            "root//buck/platforms:remote",
+        )
         self.assertEqual(platform(), "prelude//platforms:default")
 
     def test_toolchain_distribution(self):

@@ -83,6 +83,15 @@ python3 tests/integration.py Project.test_module_cache_upload Project.test_stand
 python3 tests/integration.py Project.test_clang_import_diagnostic Project.test_header_flags_stay_local
 ```
 
+To exercise the [remote preset](workspace.md#remote-execution-and-shared-caching),
+put a freshly built `cmk` and NativeLink 1.10.3 on `PATH`. From `buck2/`
+run `python3 tests/remote.py` with the same environment. The test starts
+a temporary worker and cache on loopback, checks the executor for each
+build stage, then builds in a second workspace to verify cache reuse.
+It also checks editor inputs, local developer tools and the test runner
+on both executors. Use an isolated machine or a trusted environment
+because the temporary service accepts commands from local clients.
+
 The source cell tests use temporary local Git repositories.
 `test_independent_toolchain` imports a library into a workspace with its
 own platforms and Clang flags. It checks the consumer's configuration

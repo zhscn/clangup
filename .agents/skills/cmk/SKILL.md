@@ -90,7 +90,11 @@ prefix in `.buckconfig.local`. Run `./buck2 run toolchains//:doctor`,
 
 The starter defaults to local execution. For a trusted REAPI service, check
 that the project has the root `remote` flag file and `buck/platforms/`.
-Run `./buck2 build @remote //app:app -m release` from the project root.
+From the root, use `./buck2 build @remote //app:app -m release` to prefer
+workers for this invocation. Keep the default platform local. Local-only
+editor actions can run alongside remote builds. After a test build, check
+`test.run` in `./buck2 log what-ran` separately. The test process runs
+locally by default.
 Keep `[buck2_re_client]` settings in `~/.buckconfig.d/remote` or override
 them per checkout in `.buckconfig.local`. See the
 [remote execution guide](https://github.com/zhscn/clangup/blob/main/docs/buck2/workspace.md#remote-execution-and-shared-caching)

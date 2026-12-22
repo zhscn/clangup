@@ -178,6 +178,30 @@ one process from the project root. Buck2 label filters such as
 `gtest`. Executors that require GoogleTest enumeration need a compatible
 runner.
 
+### Run tests on a worker
+
+`./buck2 test @remote //math:math` prefers workers for the build. Prelude
+selects the executor for the test process independently. Keep tests local
+when they need services or files available only on the developer's machine.
+
+For a self-contained test, add this argument to `tested_cxx_module` in
+`math/BUCK` to run the test process on a worker when using the remote
+platform. Declare runtime data in `resources` and ensure the worker can
+run the target binary and load its shared libraries.
+
+```python
+test_kwargs = {
+    "remote_execution": {
+        "capabilities": json.decode(read_root_config("remote", "properties", "{}")),
+        "use_case": "buck2-default",
+    },
+} if read_root_config("build", "execution_platforms") == "root//buck/platforms:remote" else {},
+```
+
+Run the test with and without `@remote`. After each invocation, check
+`./buck2 log what-ran` for `test.run`. The build summary counts compilation
+and link actions separately from test execution.
+
 The [starter](README.md#start-a-project) supports these commands.
 
 ```sh

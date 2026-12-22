@@ -284,14 +284,32 @@ Choosing an LLVM distribution does not enable remote execution.
 ### Remote execution and shared caching
 
 The starter uses Prelude's local platform by default. From the project
-root, add `@remote` to send builds to a trusted REAPI service. The flag
-file sets only `build.execution_platforms = root//buck/platforms:remote`.
-This platform uses the remote cache and executes misses on workers.
-Actions that require local execution can fail.
+root, add `@remote` to a build, run or test command to share a trusted
+REAPI worker pool across worktrees. The flag file selects the project's
+limited hybrid executor and sets `--prefer-remote` for that invocation.
+Eligible actions, including compilation, archiving and linking, prefer
+the worker. Local-only actions such as preparing editor response files
+can still run locally. Buck2 does not race both executors in this mode.
 
 ```sh
 ./buck2 build @remote //app:app -m release
+./buck2 build @remote '//app:app[compilation-database]'
 ./buck2 test @remote //math:math
+./buck2 log what-ran
+```
+
+The test command builds the runner with the selected platform. The
+[test process](modules.md#run-tests-on-a-worker) runs locally by default.
+Check the `test.run` entry separately from build actions. Run `cmk check`,
+`cmk prepare` and `cmk impact` as usual. Each command uses its own invocation.
+
+`cquery` does not accept `--prefer-remote`. To inspect platform selection,
+pass the configuration key directly and use the action log to verify
+where commands actually ran.
+
+```sh
+./buck2 cquery -c build.execution_platforms=root//buck/platforms:remote \
+  //app:app -m release --output-attribute buck.execution_platform
 ```
 
 Set the endpoint once in `~/.buckconfig.d/remote` for all worktrees, or
@@ -309,15 +327,11 @@ Set `instance_name` if required. Explicit `engine_address`,
 `action_cache_address` and `cas_address` override the common address
 for their respective services.
 
-To use remote execution by default in one checkout, add the following
-to `.buckconfig.local`. The optional `[remote]` section supplies worker
-properties as a JSON object of strings. Omit it if the service selects
-workers automatically.
+Keep platform selection in the flag file. If the scheduler needs worker
+properties, provide a JSON object of strings in the same user or checkout
+configuration file.
 
 ```ini
-[build]
-execution_platforms = root//buck/platforms:remote
-
 [remote]
 properties = {"OSFamily": "linux"}
 ```
