@@ -156,7 +156,11 @@ CPP_TEST_CASE("update accepts an empty buffer") {
 The starter enables tests in `debug` and disables them in `release`.
 When enabled, the macro adds a [macro-only header](../../buck2/template/buck/testing/test.h)
 and defines `CPP_TEST` for the module. Each case puts a function pointer
-in the module's ELF section. Include at least one case per tested module.
+in a section dedicated to that module. Mach-O limits section names to 16 bytes,
+so the template derives a short name from the module name on both Mach-O and ELF.
+On macOS the runner needs a contiguous array of pointers. The template disables
+ASan padding for the registration entries while keeping the test functions
+instrumented. Include at least one case per tested module.
 When disabled, the module compiles without the test definitions and Buck2
 skips the test targets.
 

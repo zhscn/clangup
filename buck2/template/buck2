@@ -14,6 +14,30 @@
           "url": "https://github.com/meta/buck2/releases/download/2026-12-15/buck2-x86_64-unknown-linux-gnu.zst"
         }
       ]
+    },
+    "linux-aarch64": {
+      "size": 29013768,
+      "hash": "sha256",
+      "digest": "9be5b9c9b362a78907d9b5b9c824b43c9af3c3bead76e3851c2630b8e60b4d94",
+      "format": "zst",
+      "path": "buck2-aarch64-unknown-linux-gnu",
+      "providers": [
+        {
+          "url": "https://github.com/meta/buck2/releases/download/2026-12-15/buck2-aarch64-unknown-linux-gnu.zst"
+        }
+      ]
+    },
+    "macos-aarch64": {
+      "size": 25364201,
+      "hash": "sha256",
+      "digest": "84378678f0745db798e765652390fe7b6bcf32867d03bd05cafdb520c448c564",
+      "format": "zst",
+      "path": "buck2-aarch64-apple-darwin",
+      "providers": [
+        {
+          "url": "https://github.com/meta/buck2/releases/download/2026-12-15/buck2-aarch64-apple-darwin.zst"
+        }
+      ]
     }
   }
 }

@@ -21,9 +21,10 @@ check the reported directory before changing any labels.
 ## Set up local tools
 
 Install [DotSlash](https://dotslash-cli.com/), Python 3.11+ and the system C
-library development files on x86-64 Linux. Use one LLVM installation for
-`clang++`, `clang-scan-deps`, `llvm-ar`, `llvm-ranlib`, LLD, compiler-rt and
-libc++. Include the standard library module sources and manifest for
+library development files. The launcher selects a native binary for Linux
+(x86-64 or ARM64) or macOS (Apple silicon). Use one LLVM installation for
+`clang++`, `clang-scan-deps`, `llvm-ar`, `llvm-ranlib` and `llvm-nm`.
+On Linux, include LLD, compiler-rt and libc++. Include the standard library module sources and manifest for
 `import std;`. The [Linux workflow](../../.github/workflows/cmk-buck2.yml) lists
 the archives, checksums and extraction layout for Clang 23.1.8.
 The [launcher](../../buck2/template/buck2) uses the Buck2 release dated 2026-12-15.
@@ -42,9 +43,23 @@ The starter includes `.clang-format` and `.clang-tidy` at the project root.
 Use the matching `clang-format` and `clang-tidy` binaries for
 [format and lint checks](tools.md#optional-developer-tools) via `cmk`.
 
+### Using LLVM on macOS
+
+Install Xcode or the Command Line Tools and check that `xcrun --show-sdk-path`
+returns the active macOS SDK. Set `llvm_prefix` to a complete LLVM installation
+with the matching scanner and compiler-rt. The template uses the system linker
+and the SDK's libc++.
+
+Before using `import std;` or `import std.compat;`, run
+`<llvm_prefix>/bin/clang++ -std=c++23 -stdlib=libc++ -print-library-module-manifest-path`.
+If it prints `<NOT PRESENT>`, the driver cannot locate the standard library
+module sources through a manifest. Use standard headers in the global module
+fragment until a matching manifest and sources are available. The starter's
+own named modules work with the SDK headers alone.
+
 ### Using clangup on Linux
 
-One way to supply LLVM on x86-64 Linux is to install the
+One way to supply LLVM on x86-64 or ARM64 Linux is to install the
 [clangup default channel](../toolchains.md#choosing-a-channel).
 The starter selects libc++, LLD, compiler-rt and the libgcc unwinder through
 [project configuration](configuration.md#runtime-selection), so the driver
@@ -197,7 +212,7 @@ compatible with all library BUCK files.
 ## Python bootstrap
 
 The module rules, standard library build and cmk
-checks use Prelude's `toolchains//:python_bootstrap`. The Linux starter
+checks use Prelude's `toolchains//:python_bootstrap`. The starter
 uses `python3` on the execution platform's `PATH`. To select a specific
 installation, edit the existing registration in `buck/toolchains/common.bzl`.
 

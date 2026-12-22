@@ -2,7 +2,7 @@
 
 Use `cxx_module` for a named C++ module and `cxx_module_binary` for
 an executable that imports modules. These rules extend the bundled
-Buck2 Prelude on x86-64 Linux. The compiler discovers imports, and Buck2
+Buck2 Prelude on Linux (x86-64 and ARM64) and macOS (Apple silicon). The compiler discovers imports, and Buck2
 schedules compilation of binary module interfaces (BMIs) and objects.
 Prelude handles ordinary C and C++ sources, header propagation, archives,
 shared libraries and executable links.
@@ -38,6 +38,8 @@ pinned archive. The [launcher](../../buck2/template/buck2) downloads Buck2 and i
 bundled Prelude on first use. The [Linux workflow](../../.github/workflows/cmk-buck2.yml)
 pins a complete toolchain with Clang, clang-scan-deps, LLVM archive tools,
 LLD, compiler-rt and libc++ with its standard module sources.
+
+On macOS, use [LLVM with the Apple SDK](workspace.md#using-llvm-on-macos).
 
 If your local LLVM is outside `/usr`, create `.buckconfig.local` in `demo/` with its
 installation prefix. Replace `/opt/llvm` with the directory containing `bin/`.

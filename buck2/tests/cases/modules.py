@@ -1,7 +1,7 @@
 import subprocess
 from pathlib import Path
 
-from workspace import APP, NET, RELEASE
+from workspace import APP, ASAN, NET, RELEASE
 
 
 class Modules:
@@ -306,6 +306,36 @@ class Modules:
         for option, label in [("--include", "slow"), ("--exclude", "fast")]:
             with self.assertRaisesRegex(AssertionError, "NO TESTS RAN"):
                 self.buck2("test", "//math:math", option, label)
+
+    def test_inline_module_sections(self):
+        self.use_starter()
+        self.write(
+            "long/BUCK",
+            """
+            load("//buck/testing:defs.bzl", "tested_cxx_module")
+            tested_cxx_module(name="base", module="example.long_module.base", srcs=["base.cppm"])
+            tested_cxx_module(name="user", module="example.long_module.user", srcs=["user.cppm"], deps=[":base"])
+            """,
+        )
+        self.write(
+            "long/base.cppm",
+            """
+            export module example.long_module.base;
+            export int value() { return 42; }
+            CPP_TEST_CASE("base only") { CPP_CHECK(false); }
+            """,
+        )
+        self.write(
+            "long/user.cppm",
+            """
+            export module example.long_module.user;
+            import example.long_module.base;
+            CPP_TEST_CASE("user only") { CPP_CHECK(value() == 42); }
+            """,
+        )
+        for flags in ((), ASAN, (*RELEASE, "-m", "tests")):
+            self.buck2("test", "//long:user", *flags)
+            self.buck2("test", "//long:base", *flags, error="failed base only")
 
     def test_inline_test_selection(self):
         self.use_starter()

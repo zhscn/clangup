@@ -134,7 +134,11 @@ it cannot reconfigure a sibling library. Use `exported_deps` to opt into
 The GCC template selects libstdc++, the system linker (BFD), libgcc and
 the libgcc unwinder. Shared BUCK files can use the same runtime constraint
 labels in `select()` for either compiler. The GCC toolchain rejects incompatible
-runtime constraints. The following runtime modifiers apply to Clang.
+runtime constraints. On macOS the native Clang preset uses
+the system linker, compiler-rt and libunwind. It omits the Linux runtime
+bundles and Split DWARF modifiers.
+
+### Clang on Linux
 
 The [starter toolchain](../../buck2/clang/buck/toolchains/defs.bzl)
 selects the C++ runtime for the scanner, standard library modules,

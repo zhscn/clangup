@@ -157,7 +157,16 @@ class Dependencies:
         self.git_cell("calc", repo, rev)
         self.replace("app/BUCK", "//math:math", "calc//math:math")
         self.buck2("run", "//app:app", *RELEASE)
-        self.buck2("test", "calc//math:math", "-m", "debug")
+        # A direct invocation on an external cell has no consuming target
+        # from which to inherit the host platform.
+        self.buck2(
+            "test",
+            "calc//math:math",
+            "--target-platforms",
+            "prelude//platforms:default",
+            "-m",
+            "debug",
+        )
         self.write(
             ".buckconfig", config.replace("[cells]", "[cells]\ncalc = vendor/calc")
         )
@@ -243,7 +252,7 @@ class Dependencies:
             self.assertEqual(imports[0], imports[1])
             exe = self.output(app, *flags)
             link = (exe.parent / (exe.name + ".cxx_link_argsfile")).read_text()
-            self.assertEqual(link.count("/libfmt.a"), 1)
+            self.assertEqual(link.count("/libfmt.a") + link.count("/libfmt.pic.a"), 1)
             query = 'filter("^fmt//", deps(//app:app))'
             self.assertEqual(len(self.buck2("cquery", query, *flags).splitlines()), 1)
 

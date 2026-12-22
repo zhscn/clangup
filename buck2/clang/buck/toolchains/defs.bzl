@@ -22,7 +22,7 @@ def _llvm_tools_impl(ctx):
             archiver = tool("llvm-ar"),
             archiver_type = "gnu",
             linker = tool("clang++"),
-            linker_type = LinkerType("gnu"),
+            linker_type = LinkerType("darwin" if host_info().os.is_macos else "gnu"),
         ),
     ]
 
@@ -84,20 +84,30 @@ def default_toolchains(
         for mode in ["none", "fast", "extensive", "debug"]
     })
     cxx = compile + flags.cxx + runtime + _select("stdlib", {"libc++": hardening})
-    unwind_dir = read_root_config("rules_cppm", "libunwind_dir", "")
-    link = common + runtime + ["-Wl,--gc-sections"] + _select("rtlib", {
-        "compiler-rt": ["--rtlib=compiler-rt"],
-        "libgcc": ["--rtlib=libgcc"],
-    }) + _select("unwindlib", {
-        "libgcc": ["--unwindlib=libgcc"],
-        "libunwind": ["--unwindlib=libunwind"] + (["-L" + unwind_dir] if unwind_dir else []),
-    }) + link_flags
+    if host_info().os.is_macos:
+        config = get_root_cell_name() + "//buck/config:"
+        tools["target_compatible_with"] = [
+            config + "linker[system]",
+            config + "rtlib[compiler-rt]",
+            config + "unwindlib[libunwind]",
+            config + "split_dwarf[off]",
+        ]
+        link = common + runtime + ["-Wl,-dead_strip"] + link_flags
+    else:
+        unwind_dir = read_root_config("rules_cppm", "libunwind_dir", "")
+        # Prelude selects LLD for Clang on Linux.
+        link = _select("linker", {"system": ["-fuse-ld=ld"]}) + common + runtime + ["-Wl,--gc-sections"] + _select("rtlib", {
+            "compiler-rt": ["--rtlib=compiler-rt"],
+            "libgcc": ["--rtlib=libgcc"],
+        }) + _select("unwindlib", {
+            "libgcc": ["--unwindlib=libgcc"],
+            "libunwind": ["--unwindlib=libunwind"] + (["-L" + unwind_dir] if unwind_dir else []),
+        }) + link_flags
     register(
         name = "cxx_base",
         c_flags = compile + compile_flags + c_flags,
         cxx_flags = cxx + compile_flags + cxx_flags,
-        # Both Prelude toolchains select LLD for Clang on Linux.
-        link_flags = _select("linker", {"system": ["-fuse-ld=ld"]}) + link,
+        link_flags = link,
         link_style = link_style,
         link_ordering = link_ordering,
         post_link_flags = post_link_flags,

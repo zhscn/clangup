@@ -81,7 +81,7 @@ python3 tests/integration.py Project.test_prelude_toolchain Project.test_toolcha
 python3 tests/integration.py Project.test_split_dwarf Project.test_clang_coverage
 RULES_CPPM_GCC=1 python3 tests/integration.py Project.test_gcc_coverage
 python3 tests/integration.py Project.test_independent_toolchain Project.test_prelude_module_api
-python3 tests/integration.py Project.test_module_cache_upload Project.test_standard_archive_cache
+python3 tests/integration.py Project.test_module_cache_upload Project.test_standard_bmi_outputs
 python3 tests/integration.py Project.test_clang_import_diagnostic Project.test_header_flags_stay_local
 ```
 

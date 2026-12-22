@@ -1,4 +1,4 @@
-"""Project policy for inline tests in ELF modules."""
+"""Project policy for inline tests in named modules."""
 
 load("@rules_cppm//:defs.bzl", "cxx_module")
 
@@ -6,8 +6,10 @@ _ENABLED = get_root_cell_name() + "//buck/config:tests[on]"
 
 def tested_cxx_module(name, srcs, module = None, deps = [], exported_deps = [], tests = [], preprocessor_flags = [], test_kwargs = {}, **kwargs):
     """Register a Prelude test that exercises the same objects as the library."""
-    section = (module or name).replace("_", "_u").replace(".", "_d")
-    flag = '-DRULES_CPPM_SECTION="rules_cppm_' + section + '"'
+    # Mach-O limits section names to 16 bytes. Isolate registrations from
+    # other tested modules linked into the same runner.
+    section = "t" + sha256(module or name)[:15]
+    flag = '-DRULES_CPPM_SECTION="' + section + '"'
     runner = name + "-test"
     header = get_root_cell_name() + "//buck/testing:test.h"
     cxx_module(
@@ -43,7 +45,10 @@ def tested_cxx_module(name, srcs, module = None, deps = [], exported_deps = [], 
     options["deps"] = [":" + runner + "-lib"] + deps + exported_deps + options.get("deps", [])
     options["compiler_flags"] = [flag] + options.get("compiler_flags", [])
     options["labels"] = options.get("labels", []) + ["buck2_run_from_project_root"]
-    options["linker_flags"] = ["-Wl,-z,nostart-stop-gc"] + options.get("linker_flags", [])
+    options["linker_flags"] = select({
+        "config//os:macos": [],
+        "DEFAULT": ["-Wl,-z,nostart-stop-gc"],
+    }) + options.get("linker_flags", [])
     native.cxx_test(
         name = runner,
         srcs = [get_root_cell_name() + "//buck/testing:main.cc"],

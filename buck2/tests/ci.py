@@ -18,6 +18,7 @@ required = {
     "test_prelude_compdb",
     "test_native_runtime",
     "test_inline_test_labels",
+    "test_inline_module_sections",
     "test_interface_import",
     "test_module_with_native_test",
     "test_standard_module_visibility",

@@ -128,7 +128,7 @@ or Prelude constructors should be tested together with the pinned launcher.
 
 ## GCC backend
 
-On x86-64 Linux, install GCC 16.2 with the matching libstdc++ development
+On x86-64 or ARM64 Linux, install GCC 16.2 with the matching libstdc++ development
 files, GNU binutils and the GCC archive tools. Create a project with
 `cmk new demo --buck2 --gcc`. The starter selects GCC for both
 Prelude and named modules. Run these commands in the generated project.
