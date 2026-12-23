@@ -81,7 +81,7 @@ in clang-format and clang-tidy respectively. Set `Checks`, `WarningsAsErrors`,
 `HeaderFilterRegex` and `ExtraArgs` in `.clang-tidy`. Use `lint.ignore` in
 `cmk.yaml` to narrow Git or directory selections for linting.
 
-In a Git workspace, `cmk fmt --all` and `cmk lint --all` select tracked
+For CMake projects in Git, `cmk fmt --all` and `cmk lint --all` select tracked
 files. Check a new module project before staging with `cmk fmt --check src app tests`
 and `cmk lint src app tests`. Outside Git, `--all` walks the workspace.
 
@@ -125,13 +125,18 @@ labels select Buck2 even beside `cmk.yaml`. Directory arguments check
 the CMake helper conventions. cmk reads `ModuleCompilationInfo.graph`
 through BXL and may run source generators. Use `--strict-names`, `--advisory` and `--json` as needed.
 
-With rules_cppm exposing typed module source nodes, `ModuleCommands` and
-`ModuleTools.dep_processor`,
-use `cmk fmt --diff //app:app`, `cmk lint //app:app -m release` or
-`cmk check --json //...`. These label-based checks are read-only. Pass
-`--fix` to fmt or lint only for authorized edits. `--deps` expands the set
-of checked and potentially edited targets. Lint requires Clang. Use labels
-to select Buck2 sources. Leave `cmk.yaml` out of Buck2-only workspaces.
+In a Buck2 workspace, `cmk fmt`, `cmk lint` and `cmk check` default to
+configured C++ targets under `//...`. BXL includes untracked files owned by
+those targets. Buck2 reuses unchanged results. Use `--all` to rerun checks
+on the same inputs. Lint requires Clang.
+
+Use `cmk check --json` or `cmk fmt --diff` for read-only checks. Bare
+`cmk fmt` edits files in place. With labels, `cmk fmt //app:app` and
+`cmk lint //app:app -m release` are read-only by default. Pass `--fix`
+only for authorized edits. With explicit labels, `--deps` expands the
+selection to dependencies. Explicit paths or Git scopes for `cmk fmt`
+can edit files outside the graph. Leave `cmk.yaml` out of Buck2-only workspaces.
+
 For whole-project indexing in a trusted rules_cppm v0.6.0+ workspace,
 run `cmk compdb //app:app -m release`. It exports the configured graph to
 the workspace root and prints the absolute database path. Use `-o <file>`

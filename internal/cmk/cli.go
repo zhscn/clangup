@@ -456,7 +456,7 @@ func newFmtCommand() *cobra.Command {
 	var options fmtOptions
 	var buck buckSelection
 	options.Jobs = defaultJobs()
-	command := &cobra.Command{Use: "fmt [path... | label...]", Aliases: []string{"f"}, Short: "Format source files with clang-format", Args: cobra.ArbitraryArgs, RunE: func(command *cobra.Command, args []string) error {
+	command := &cobra.Command{Use: "fmt [path... | label...]", Aliases: []string{"f"}, Short: "Format source files with clang-format (Buck2 defaults to configured workspace sources)", Args: cobra.ArbitraryArgs, RunE: func(command *cobra.Command, args []string) error {
 		workspace, err := buck.workspace(command, args, "fmt")
 		if err != nil {
 			return exitErr(2, err)
@@ -464,6 +464,10 @@ func newFmtCommand() *cobra.Command {
 		if workspace != nil {
 			buck.JSON = options.JSON
 			buck.Diff = options.Diff
+			buck.All = options.All
+			if len(args) == 0 && !command.Flags().Changed("fix") {
+				buck.Fix = !options.Check && !options.DryRun && !options.Diff
+			}
 			return buckCheck(workspace, "fmt", args, buck.CheckOptions)
 		}
 		if len(args) > 0 && options.HasAny() {
@@ -475,7 +479,7 @@ func newFmtCommand() *cobra.Command {
 		return cmdFmt(args, options, command.OutOrStdout(), command.ErrOrStderr())
 	}}
 	flags := command.Flags()
-	flags.BoolVarP(&options.All, "all", "a", false, "Format all tracked source files")
+	flags.BoolVarP(&options.All, "all", "a", false, "Recheck every configured Buck2 source, or format all tracked files outside Buck2")
 	flags.BoolVarP(&options.Staged, "staged", "s", false, "Format only staged files")
 	flags.BoolVarP(&options.Unstaged, "unstaged", "u", false, "Format only unstaged files")
 	flags.StringVar(&options.Commit, "commit", "", "Format files changed by one commit")
@@ -500,7 +504,7 @@ func newLintCommand() *cobra.Command {
 	var options lintOptions
 	var buck buckSelection
 	options.Jobs = defaultJobs()
-	command := &cobra.Command{Use: "lint [path... | label...]", Aliases: []string{"l"}, Short: "Lint source files with clang-tidy", Args: cobra.ArbitraryArgs, RunE: func(command *cobra.Command, args []string) error {
+	command := &cobra.Command{Use: "lint [path... | label...]", Aliases: []string{"l"}, Short: "Lint source files with clang-tidy (Buck2 defaults to configured workspace targets)", Args: cobra.ArbitraryArgs, RunE: func(command *cobra.Command, args []string) error {
 		workspace, err := buck.workspace(command, args, "lint")
 		if err != nil {
 			return exitErr(2, err)
@@ -508,6 +512,7 @@ func newLintCommand() *cobra.Command {
 		if workspace != nil {
 			buck.JSON = options.JSON
 			buck.Fix = options.Fix
+			buck.All = options.All
 			return buckCheck(workspace, "lint", args, buck.CheckOptions)
 		}
 		if len(args) > 0 && (options.Interactive || options.HasAny()) {
@@ -522,7 +527,7 @@ func newLintCommand() *cobra.Command {
 	addTreeFlags(flags, &options.treeOptions)
 	registerTreeFlagCompletions(command, &options.treeOptions)
 	flags.BoolVarP(&options.Interactive, "interactive", "i", false, "Select a file from compile_commands.json")
-	flags.BoolVarP(&options.All, "all", "a", false, "Lint all tracked source files")
+	flags.BoolVarP(&options.All, "all", "a", false, "Recheck every configured Buck2 translation unit, or lint all tracked files with CMake")
 	flags.BoolVarP(&options.Staged, "staged", "s", false, "Lint only staged files")
 	flags.BoolVarP(&options.Unstaged, "unstaged", "u", false, "Lint only unstaged files")
 	flags.StringVar(&options.Commit, "commit", "", "Lint files changed by one commit")

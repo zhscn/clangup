@@ -693,7 +693,8 @@ func TestFormatNestedWorkspaceGitPaths(t *testing.T) {
 	bin := t.TempDir()
 	writeFakeClangFormat(t, bin)
 	t.Setenv("PATH", bin+":"+os.Getenv("PATH"))
-	for _, flag := range []string{"--all", "--staged"} {
+	check := func(flag string) {
+		t.Helper()
 		var out, log bytes.Buffer
 		code := Run([]string{"fmt", flag, "--check", "--json", "-v"}, &out, &log, "test")
 		var result fmtJSONReport
@@ -701,4 +702,10 @@ func TestFormatNestedWorkspaceGitPaths(t *testing.T) {
 			t.Fatalf("%s code=%d stdout=%s stderr=%s", flag, code, &out, &log)
 		}
 	}
+	check("--staged")
+	// A CMake marker at the same depth selects Git files for --all.
+	if err := os.WriteFile("cmk.yaml", []byte("version: 1\n"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	check("--all")
 }

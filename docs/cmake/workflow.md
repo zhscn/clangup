@@ -208,7 +208,7 @@ Put lint-only compiler flags in `ExtraArgs` / `ExtraArgsBefore`; keep build-requ
 
 ### `cmk fmt` and `cmk lint`
 
-With no arguments, both commands inspect C/C++ files (`.c`, `.cc`, `.cpp`, `.cxx`, `.h`, `.hpp`, `.cppm`, `.ixx`, …) changed relative to `HEAD`, using the project toolchain's `clang-format` and `clang-tidy`:
+In a CMake workspace, both commands default to C/C++ files (`.c`, `.cc`, `.cpp`, `.cxx`, `.h`, `.hpp`, `.cppm`, `.ixx`, …) changed relative to `HEAD`, using the project toolchain's `clang-format` and `clang-tidy`. [Buck2 workspaces](../buck2/tools.md#optional-developer-tools) select files from the configured build graph.
 
 ```sh
 # Formatting (clang-format)
@@ -239,7 +239,7 @@ Key details:
 
 Use `-b`, `-p`, or `-c` to select a CMake build tree for `cmk prepare`, `cmk modules check`, or `cmk lint`. A file path alone does not force `cmk lint` to use CMake. See [backend selection](../buck2/tools.md#mixed-cmake-and-buck2-workspaces) for path and label handling.
 
-See [Buck2 developer tools](../buck2/tools.md) for Buck2 label-based `fmt`, `lint`, `check`, `prepare`, `impact`, and `modules check`.
+See [Buck2 developer tools](../buck2/tools.md) for Buck2 `fmt`, `lint`, `check`, `prepare`, `impact`, and `modules check`.
 
 ### Project environment (`cmk env` & `cmk shell`)
 

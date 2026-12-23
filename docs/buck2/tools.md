@@ -165,28 +165,51 @@ Replace `root` with the project's cell name.
 
 ## Optional developer tools
 
-Project builds require only Buck2, the local `buck/rules_cppm/` cell, and
-registered toolchains. Installing `cmk` adds cached formatting, linting,
-module validation, compilation databases, and impact queries in a
-trusted workspace — without needing `cmk.yaml`:
+In a trusted Buck2 workspace, `cmk` uses BXL to select C++ inputs from the
+configured targets under `//...`. A new file matched by a `BUCK` glob is
+eligible before `git add`. A tracked file outside those targets stays
+untouched. Use `-m` to choose a configuration or pass labels to narrow the
+selection.
 
 ```sh
+cmk fmt                         # format workspace sources and headers in place
+cmk fmt --diff                  # preview changes
+cmk lint                        # check configured Clang translation units
+cmk check                       # check both, read-only
+cmk check --all                 # rerun both checks for the same inputs
 cmk fmt --diff //app:app //math:math
 cmk lint //app:app --deps -m release
-cmk check //... --json
 cmk prepare --buck2 app/main.cc
 cmk prepare //app:app main.cc -m release
 cmk impact //app:app
 ```
 
+Buck2 reuses results for unchanged inputs. Cached findings still appear in
+the report. Use `--all` on `fmt`, `lint` or `check` to force fresh checks
+across the configured workspace. Use explicit labels with `--deps` to include
+their configured dependencies, which can include locally vendored code.
+
 ### How `cmk` Buck2 checks work
 
-- **Providers required**: The embedded BXL queries Prelude's `CxxCompilationDbInfo` and `rules_cppm`'s `ModuleCompilationInfo` (with typed source nodes and `ModuleCommands`). Lint also requires Clang with `headers_dep_files` and `ModuleTools.dep_processor`.
-- **Combined CI check (`cmk check`)**: Runs both formatting and lint across named module targets and ordinary Prelude C++ targets in one invocation. Buck2 executes one formatting action per handwritten source/header and one lint action per Clang translation unit, using the exact compile command, generated headers, and imported BMIs. Exit code `0` means clean, `1` means findings (including warnings), and `2` means a check could not run. `--json` emits `targets` and `diagnostics`.
-- **Read-only by default & safe `--fix`**: With Buck2 labels, both `cmk fmt` and `cmk lint` are read-only by default. Pass `--fix` to `fmt` or `lint` to apply verified edits to selected local sources and automatically recheck afterward. (With ordinary file paths instead of labels, `cmk fmt` retains its [CMake behavior](../cmake/workflow.md#cmk-fmt-and-cmk-lint) and formats in place.)
-  - `--fix` refuses generated files (`buck-out/`), Git external cells, symlinks, and files outside the selected targets.
-  - `cmk lint --fix` refuses to apply fixes if any diagnostic is a compiler error, skips cross-file fixes touching unselected files, and verifies file SHA-256 digests before atomic replacement.
-  - Use `--deps` with care alongside `--fix` because it expands selection to configured target dependencies (which may include local vendored code).
+BXL reads Prelude's `CxxCompilationDbInfo` and rules_cppm's
+`ModuleCompilationInfo`. Formatting checks handwritten sources and headers.
+Lint runs once per Clang translation unit with its compile command, generated
+headers and imported BMIs. It requires `headers_dep_files` and
+`ModuleTools.dep_processor`.
+
+With no labels, `cmk fmt` writes changes unless you pass `--check`,
+`--dry-run` or `--diff`. With explicit labels, `cmk fmt` defaults to
+read-only. Use `cmk fmt //app:app --fix` or `cmk lint --fix` to apply
+fixes. `cmk check` is always read-only.
+
+Before writing, cmk verifies file digests and excludes generated files,
+Git external cells, symlinks and files outside the selection. It rechecks
+the result after editing. Lint refuses fixes on compiler errors and skips
+cross-file fixes that touch unselected files.
+
+Exit code `0` means clean, `1` means findings (including warnings), and
+`2` means a check could not run. `--json` emits `targets` and `diagnostics`.
+
 - **Clang config tracking**: Place `.clang-format` (or `_clang-format`), `.clang-format-ignore`, and `.clang-tidy` at the workspace root or in subdirectories (nested files can use `BasedOnStyle: InheritParentConfig` or `InheritParentConfig: true`). Set `Checks` explicitly in `.clang-tidy`. `cmk` queries source directories via BXL and fingerprints matching config files across those directories and their ancestors into the `CMK_CLANG_CONFIG` action key, so adding, editing, or deleting a config file invalidates affected checks even in directories without a `BUCK` file.
 - **Executable & embedded BXL cell**: `cmk` resolves Buck2 via `BUCK2`, `<root>/buck2`, or `buck2` on `PATH` (in that order). It packages its embedded BXL scripts into a local Git bundle under `<UserCacheDir>/cmk/bxl/` and attaches it for the invocation as the `cmk_bxl` cell at `.cmk_bxl` (reserve both names for `cmk`). When a local `clang-format` or `clang-tidy` binary changes in place without changing its path, run `./buck2 clean` before trusting cached check reports.
 
@@ -196,7 +219,8 @@ When the backend is ambiguous, `cmk` walks upward to the nearest `.buckconfig`, 
 
 - Select Buck2 with target labels (`//app:app`, `//...`), `-m <modifier>`, `--deps`, or `cmk prepare --buck2 <file>`.
 - For `cmk lint`, a file path alone leaves backend selection to workspace discovery. If Buck2 wins, supply a target label or use `-b`, `-p`, or `-c` to select a CMake build tree.
-- `cmk fmt <path>` formats files in place by default. `cmk modules check <dir>` checks the directory using CMake helper conventions before configuration.
+- Explicit paths and Git selections (`--staged`, `--unstaged`, `--branch`, `--commit`) use the [standalone formatter](../cmake/workflow.md#cmk-fmt-and-cmk-lint). These can edit files outside the Buck2 graph.
+- `cmk modules check <dir>` checks the directory using CMake helper conventions before configuration.
 
 See the [Reference manual](../reference.md#modules-formatting-linting--buck2-bxl-tools) for all flags.
 

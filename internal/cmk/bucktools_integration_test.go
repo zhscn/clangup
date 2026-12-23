@@ -88,6 +88,51 @@ exec python3 "$@"`)
 	common := "buck/toolchains/common.bzl"
 	write(common, strings.Replace(read(common), "system_python_bootstrap_toolchain(", "system_python_bootstrap_toolchain(interpreter = "+strconv.Quote(filepath.Join(root, "bootstrap"))+", ", 1))
 	original := read(".buckconfig")
+	// Ownership and Git state deliberately disagree in both directions.
+	gitRun(t, root, "init", "-q")
+	write("outside.cc", "int    *outside = 0;")
+	gitRun(t, root, "add", "outside.cc")
+	write("app/new.cc", "int    *owned = 0;")
+	write("app/new.h", "int    owned_header();")
+	style := read(".clang-tidy")
+	write(".clang-tidy", "Checks: '-*,modernize-use-nullptr'")
+	diff := run(1, "fmt", "--diff")
+	if !strings.Contains(diff, "app/new.cc") || !strings.Contains(diff, "app/new.h") || strings.Contains(diff, "outside.cc") {
+		t.Fatal(diff)
+	}
+	run(0, "fmt")
+	if read("app/new.cc") != "int *owned = 0;\n" || read("app/new.h") != "int owned_header();\n" {
+		t.Fatal("workspace formatting missed untracked Buck2 inputs")
+	}
+	// Insert before existing glob results. Their own action keys must stay stable.
+	write("app/aaa.cc", "int added();")
+	run(0, "fmt", "--check")
+	if log := whatRan(); strings.Count(log, "cpp_fmt ") != 1 || !strings.Contains(log, "aaa.cc") {
+		t.Fatal(log)
+	}
+	if msg := run(1, "lint"); !strings.Contains(msg, "app/new.cc") || strings.Contains(msg, "outside.cc") {
+		t.Fatal(msg)
+	}
+	run(1, "check")
+	run(1, "check")
+	if log := whatRan(); log != "" {
+		t.Fatalf("unexpected incremental checks: %s", log)
+	}
+	run(1, "check", "--all")
+	if log := whatRan(); !strings.Contains(log, "cpp_fmt ") || !strings.Contains(log, "cpp_tidy ") || strings.Contains(log, "outside.cc") {
+		t.Fatal(log)
+	}
+	run(0, "lint", "--fix")
+	run(0, "fmt", "--all")
+	if read("app/new.cc") != "int *owned = nullptr;\n" || read("outside.cc") != "int    *outside = 0;\n" {
+		t.Fatal("workspace fixes must only change Buck2 inputs")
+	}
+	write(".clang-tidy", strings.TrimSpace(style))
+	for _, name := range []string{"app/aaa.cc", "app/new.cc", "app/new.h"} {
+		if err := os.Remove(name); err != nil {
+			t.Fatal(err)
+		}
+	}
 	write("index/BUCK", `load("@rules_cppm//:defs.bzl", "cxx_module_binary")
 genrule(name="header", out="value.h", cmd="echo '#define VALUE 4' > $OUT")
 genrule(name="source", out="main.cc", srcs=["main.in"], cmd="cp $SRCS $OUT")

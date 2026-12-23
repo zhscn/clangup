@@ -44,20 +44,22 @@ def _check(ctx):
     units = []
     if ctx.attrs.kind == "fmt":
         formatter = cmd_args(tools.root, format = "{}/bin/clang-format")
-        for i, src in enumerate(files):
-            report = ctx.actions.declare_output("fmt/{}.json".format(i), has_content_based_path = True)
+        # Source identity stays stable when a glob inserts another file earlier in the list.
+        for src in files:
+            key = sha256(str(src))
+            report = ctx.actions.declare_output("fmt/{}.json".format(key), has_content_based_path = True)
             ctx.actions.run(
                 cmd_args(driver, "fmt", formatter, src, report.as_output()),
                 env = {"CMK_CLANG_CONFIG": ctx.attrs.config},
                 category = "cpp_fmt",
-                identifier = str(i) + " " + src.short_path,
+                identifier = key[:12] + " " + src.short_path,
                 local_only = True,
             )
             units.append(report)
     else:
         settings = {}
         outputs = {}
-        for i, entry in enumerate(database.info.values()):
+        for entry in database.info.values():
             if entry.is_header or not entry.src.is_source:
                 continue
             cc = entry.cxx_compile_cmd
@@ -66,7 +68,7 @@ def _check(ctx):
             if not cc.headers_dep_files:
                 fail("{}: clang-tidy needs header dependency tracking".format(target.label))
             path = entry.src.short_path
-            prefix = "lint/" + str(i)
+            prefix = "lint/" + sha256(str(entry.src))
             report = ctx.actions.declare_output(prefix + ".report", has_content_based_path = True)
             opts = struct(
                 base = prefix, driver = driver, tidy = cmd_args(tools.root, format = "{}/bin/clang-tidy"),

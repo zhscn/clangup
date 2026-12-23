@@ -75,6 +75,9 @@ cmk lint --branch                 # run clang-tidy on branch changes
 cmk doctor                        # inspect toolchain, build tools, trees, modules, and store
 
 # Buck2 developer checks (cmk BXL)
+cmk fmt                           # format sources and headers in the configured graph
+cmk check                         # incremental format and lint checks, read-only
+cmk check --all                   # rerun checks for every configured C++ target
 cmk modules check //app:app       # validate module visibility, imports, and re-exports
 cmk fmt --diff //app:app          # read-only format check on Buck2 targets
 cmk lint //app:app -m release     # clang-tidy using configured Buck2 commands & BMIs

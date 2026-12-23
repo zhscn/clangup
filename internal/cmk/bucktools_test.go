@@ -56,8 +56,14 @@ echo '{"root//app:app (debug)":"report.json"}'
 	if err != nil || !strings.Contains(string(data), "cmk_bxl//:check.bxl:fmt -m release -m asan -- --deps true --target //app:app") {
 		t.Fatal(err, string(data))
 	}
-	for _, args := range [][]string{{"lint", "-b", "build", "//app:app"}, {"fmt", "--staged", "//app:app"}, {"check", "//...", "a.cc"}, {"lint", "--deps"}, {"check", "//app:app[plan]"}} {
+	for _, args := range [][]string{{"lint", "-b", "build", "//app:app"}, {"fmt", "--staged", "//app:app"}, {"check", "//...", "a.cc"}, {"lint", "--deps"}, {"fmt", "--all", "//..."}, {"check", "//app:app[plan]"}} {
 		run(2, args...)
+	}
+	// A modifier explicitly selects Buck2 even beside cmk.yaml.
+	run(1, "lint", "-m", "release")
+	data, err = os.ReadFile("../args")
+	if err != nil || !strings.Contains(string(data), "check.bxl:lint -m release -- --target //...") {
+		t.Fatal(err, string(data))
 	}
 	write("../commands.json", "[]")
 	db := filepath.Join(root, "compile_commands.json")

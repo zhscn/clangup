@@ -345,7 +345,7 @@ Exports are collected in dependency name order before project, preset, and CLI a
 
 - `0`: success (including `cmk modules check` with advisory-only findings)
 - `1`: check, lint, or format findings, or a general error such as an unknown flag or a missing `cmk.yaml` for `cmk config`
-- `2`: commands that distinguish findings from execution failures use this code when a check cannot run (for example, `cmk lint` in a Buck2 workspace without a target label)
+- `2`: commands that distinguish findings from execution failures use this code when a check cannot run (for example, `cmk lint` on a Buck2 target configured with GCC)
 - `128 + signal`: child killed by forwarded `SIGINT`/`SIGTERM`/`SIGHUP`
 - Child's own exit code: passed through by `cmk run` and `cmk shell -- <cmd...>`
 
@@ -390,11 +390,13 @@ Exports are collected in dependency name order before project, preset, and CLI a
 - **`cmk compdb <label...> [-m|--modifier <name>]... [--source-only] [-o|--output <file>]`** — Export a [Buck2 compilation database](buck2/tools.md#index-a-configured-project) for the configured dependency graph and print its absolute path. The default file is `compile_commands.json` in the workspace root. Use `--source-only` to materialize sources and headers while skipping module scans and BMI builds.
 - **`cmk prepare [source...]`** (CMake/Ninja) or **`cmk prepare [--buck2] <path> | cmk prepare <label> <source> [-m <modifier>]...`** (Buck2) — Materialize generated Rust headers, Ninja `.modmap`/BMIs, or a Buck2 single-TU `compile_commands.json`.
 - **`cmk fmt [path...] [-a|--all | -s|--staged | -u|--unstaged | --commit <rev> | --branch[=<base>]] [-j|--jobs <n>] [-d|--dry-run | --check] [--diff] [--json] [-v|--verbose]`** (`f`) — Format C/C++ files in place with `clang-format` (honors `.clang-format-ignore`).
-- **`cmk fmt <label...> [-m <modifier>]... [--deps] [--diff | --check | --dry-run | --fix] [--json]`** (`f`) — Run read-only (default) or `--fix` formatting on Buck2 targets via BXL.
+- **`cmk fmt [label... | -a|--all] [-m <modifier>]... [--deps] [--diff | --check | --dry-run | --fix] [--json]`** (`f`) — Format configured Buck2 sources in place. Explicit labels default to read-only unless you pass `--fix`.
 - **`cmk lint [path...] [-b|-p|-c] [-i|--interactive | -a|--all | -s|--staged | -u|--unstaged | --commit <rev> | --branch[=<base>]] [-j|--jobs <n>] [--fix] [-W|--warnings-as-errors] [--json] [-v|--verbose]`** (`l`) — Run `clang-tidy` on CMake translation units (deduplicating header diagnostics; parallel `--export-fixes` + `clang-apply-replacements` when `--fix` & `jobs > 1`).
-- **`cmk lint <label...> [-m <modifier>]... [--deps] [--fix] [--json]`** (`l`) — Run `clang-tidy` on Buck2 targets using configured commands, generated headers, and BMIs.
-- **`cmk check <label...> [-m <modifier>]... [--deps] [--json]`** — Combined read-only Buck2 formatting and lint check (`targets` + `diagnostics` JSON).
+- **`cmk lint [label... | -a|--all] [-m <modifier>]... [--deps] [--fix] [--json]`** (`l`) — Run `clang-tidy` on Buck2 targets using configured commands, generated headers, and BMIs.
+- **`cmk check [label... | -a|--all] [-m <modifier>]... [--deps] [--json]`** — Combined read-only Buck2 formatting and lint check (`targets` + `diagnostics` JSON).
 - **`cmk impact <label> [-m <modifier>]...`** — Print the configured Buck2 module import graph and reverse `importers` map as JSON.
+
+In a [Buck2 workspace](buck2/tools.md#optional-developer-tools), `fmt`, `lint` and `check` default to configured C++ targets under `//...` and reuse cached results. `--all` reruns checks for the same selection. Use `--deps` with explicit labels. Paths and explicit Git scopes for `fmt` use the standalone formatter.
 
 #### Environment, diagnostics & meta
 

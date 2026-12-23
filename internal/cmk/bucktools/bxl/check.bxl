@@ -46,7 +46,7 @@ def _reports(ctx, kind):
                 ])]
                 requests.append((source_check, {
                     "kind": name, "target": result.as_dependency(), "tools": tools,
-                    "config": sha256(json.encode(inputs)),
+                    "config": sha256(json.encode(inputs) + ctx.cli_args.refresh),
                 }))
     results = ctx.resolve(actions, actions.anon_targets(requests).promise)
     outputs = [result[DefaultInfo].default_outputs[0] for result in results]
@@ -78,6 +78,7 @@ def _args():
     return {
         "target": cli_args.list(cli_args.target_expr()),
         "config": cli_args.list(cli_args.string(), default = []),
+        "refresh": cli_args.string(default = ""),
         "deps": cli_args.bool(default = False),
     }
 

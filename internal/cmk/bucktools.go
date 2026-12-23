@@ -20,7 +20,12 @@ func addBuckChecks(cmd *cobra.Command, opts *buckSelection) {
 
 func buckCheck(workspace *bucktools.Workspace, kind string, targets []string, opts bucktools.CheckOptions) error {
 	if len(targets) == 0 {
-		return exitErr(2, fmt.Errorf("provide a Buck2 label or //..."))
+		if opts.Deps {
+			return exitErr(2, fmt.Errorf("--deps requires an explicit Buck2 label"))
+		}
+		targets = []string{"//..."}
+	} else if opts.All {
+		return exitErr(2, fmt.Errorf("pass Buck2 labels or --all"))
 	}
 	found, err := workspace.Check(kind, targets, opts)
 	if err != nil {
@@ -34,7 +39,7 @@ func buckCheck(workspace *bucktools.Workspace, kind string, targets []string, op
 
 func newBuckCheckCommand() *cobra.Command {
 	var opts buckSelection
-	cmd := &cobra.Command{Use: "check <label...>", Short: "Check formatting and lint for Buck2 targets", RunE: func(cmd *cobra.Command, args []string) error {
+	cmd := &cobra.Command{Use: "check [label...]", Short: "Check formatting and lint for Buck2 targets (default //...)", RunE: func(cmd *cobra.Command, args []string) error {
 		workspace, err := opts.workspace(cmd, args, "all")
 		if err != nil {
 			return exitErr(2, err)
@@ -42,6 +47,7 @@ func newBuckCheckCommand() *cobra.Command {
 		return buckCheck(workspace, "all", args, opts.CheckOptions)
 	}}
 	addBuckChecks(cmd, &opts)
+	cmd.Flags().BoolVarP(&opts.All, "all", "a", false, "Rerun all Buck2 formatting and lint checks")
 	cmd.Flags().BoolVar(&opts.JSON, "json", false, "Emit machine-readable JSON output")
 	return cmd
 }

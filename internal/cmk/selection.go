@@ -45,10 +45,13 @@ func (b buckSelection) workspace(cmd *cobra.Command, args []string, tool string)
 	if !explicit {
 		switch tool {
 		case "fmt":
-			if b.Fix {
-				return nil, fmt.Errorf("--fix requires a Buck2 label; paths are formatted in place")
+			// Paths and explicit Git selections use the standalone formatter.
+			if len(args) > 0 || flags.Changed("staged") || flags.Changed("unstaged") || flags.Changed("commit") || flags.Changed("branch") {
+				if b.Fix {
+					return nil, fmt.Errorf("--fix requires a Buck2 label or workspace scope; paths are formatted in place")
+				}
+				return nil, nil
 			}
-			return nil, nil
 		case "modules":
 			if len(args) > 0 {
 				return nil, nil
@@ -57,18 +60,21 @@ func (b buckSelection) workspace(cmd *cobra.Command, args []string, tool string)
 	}
 	root, err := findBuckRoot(explicit)
 	if err != nil || root == "" {
+		if err == nil && tool == "fmt" && b.Fix {
+			return nil, fmt.Errorf("--fix requires a Buck2 workspace")
+		}
 		return nil, err
 	}
-	if !explicit && tool == "lint" {
+	if !explicit && tool == "lint" && len(args) > 0 {
 		return nil, fmt.Errorf("Buck2 lint requires a target label, e.g. cmk lint //app:app or cmk lint //...")
 	}
 
 	var allowed []string
 	switch tool {
 	case "fmt":
-		allowed = []string{"deps", "json", "fix", "diff", "check", "dry-run"}
+		allowed = []string{"deps", "json", "fix", "diff", "check", "dry-run", "all"}
 	case "lint", "all":
-		allowed = []string{"deps", "json", "fix"}
+		allowed = []string{"deps", "json", "fix", "all"}
 	case "modules":
 		allowed = []string{"advisory", "strict-names", "module", "json"}
 	case "compdb":

@@ -1,6 +1,7 @@
 package bucktools
 
 import (
+	"crypto/rand"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -80,10 +81,10 @@ func (o Workspace) artifact(path string) (string, error) {
 // CheckOptions controls the requested checks and their output. Source queries
 // share the workspace configuration but never apply fixes.
 type CheckOptions struct {
-	Deps, Fix, Diff, JSON bool
+	All, Deps, Fix, Diff, JSON bool
 }
 
-func (o Workspace) reports(config, kind string, targets []string, deps bool) ([]checkReport, error) {
+func (o Workspace) reports(config, kind string, targets []string, deps bool, refresh string) ([]checkReport, error) {
 	var args []string
 	if deps {
 		args = append(args, "--deps", "true")
@@ -100,6 +101,9 @@ func (o Workspace) reports(config, kind string, targets []string, deps bool) ([]
 		return nil, err
 	}
 	args = append(args, extra...)
+	if refresh != "" {
+		args = append(args, "--refresh", refresh)
+	}
 	var paths map[string]string
 	if err := o.bxl(config, "check.bxl:"+kind, args, &paths); err != nil {
 		return nil, err
@@ -128,7 +132,12 @@ func (o Workspace) Check(kind string, targets []string, opts CheckOptions) (bool
 	if err != nil {
 		return false, err
 	}
-	reports, err := o.reports(config, kind, targets, opts.Deps)
+	// A full check gets fresh action keys. Reuse them when verifying fixes.
+	var refresh string
+	if opts.All {
+		refresh = rand.Text()
+	}
+	reports, err := o.reports(config, kind, targets, opts.Deps, refresh)
 	if err != nil {
 		return false, err
 	}
@@ -141,7 +150,7 @@ func (o Workspace) Check(kind string, targets []string, opts CheckOptions) (bool
 			for _, path := range changed {
 				fmt.Fprintln(o.Err, "Updated", path)
 			}
-			reports, err = o.reports(config, kind, targets, opts.Deps)
+			reports, err = o.reports(config, kind, targets, opts.Deps, refresh)
 			if err != nil {
 				return false, err
 			}
