@@ -17,7 +17,7 @@ Use this index to find the right guide for your workflow.
 | Guide | What it covers |
 | --- | --- |
 | [Daily CMake workflow](cmake/workflow.md) | Scaffolding with `cmk new`/`init`, adopting existing or foreign CMake trees, presets vs. multi-config sanitizers, automatic reconfiguration, `build`/`run`/`test`/`install`/`tu`, `fmt`/`lint`, `ccache`, `env`/`shell`, `cmk.user.yaml`, and IDE setup. |
-| [C++20 and C++23 modules](cmake/cxx-modules.md) | `import std;` with CMake 4.5+, skipping unused partition BMIs with `4.5.1-clangup.1`, directory-based targets via `CmkModules.cmake`, static layout & dependency graph checks (`cmk modules check`), `cmk prepare`, and exporting modular libraries. |
+| [C++20 and C++23 modules](cmake/cxx-modules.md) | `import std;` with CMake 4.5+, skipping unused partition BMIs with `4.5.2-clangup.1`, directory-based targets via `CmkModules.cmake`, static layout & dependency graph checks (`cmk modules check`), `cmk prepare`, and exporting modular libraries. |
 | [External dependency store & recipes](cmake/dependencies.md) | Choosing between `FetchContent` and `cmk` recipes, content-addressed caching, patches, `.cmk-exports`, `pkg-config`, prerequisite ordering (`needs`), `cmk dev` local checkout overlays, and `cmk clean`. |
 | [In-tree Rust crates](cmake/rust.md) | Cargo workspace aggregation, bidirectional CXX calls from modules, generated headers, cross-language ThinLTO and static archive extraction. |
 
@@ -54,7 +54,7 @@ Use this index to find the right guide for your workflow.
 | [Building toolchain channels](../channels/README.md) | Release inputs (`channels/releases.json`), multi-target channel CI workflows, deleting superseded releases, and package assembly. |
 | [Building Clang channels](../channels/llvm/README.md) | `default` and `libcxx` driver defaults, Clang 23.1.8 C++ module patches, IR PGO, ThinLTO, and Linux x86-64 BOLT optimization. |
 | [Building GCC](../channels/gcc/README.md) | GCC 16.2 profiled bootstrap on Linux and Apple Silicon, local builds, and build checkpoints. |
-| [Building managed tools](../tools/README.md) | Building and publishing patched CMake (`4.5.1-clangup.1`) and Ninja (`1.13.2`) releases to R2. |
+| [Building managed tools](../tools/README.md) | Building and publishing patched CMake (`4.5.2-clangup.1`) and Ninja (`1.13.2`) releases to R2. |
 | [Docker builder image](../docker/clangup-builder/README.md) | EL7 (`linux/amd64`) and EL8 (`linux/arm64`) base build environment image. |
 | [Docker bootstrap seed image](../docker/clangup-seed/README.md) | Bootstrap GCC and Clang seed image (`version.env`) used to build all Linux channels from an empty bucket. |
 | [Embedded Buck2 template](../buck2/README.md) | Maintainer overview of `buck2/template/`, `buck2/gcc/`, `buck2/example/`, `buck2/tests/`, and `buck2/embed.go`. |

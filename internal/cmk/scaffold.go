@@ -580,7 +580,7 @@ func renderCmkYAML(plan initPlan) string {
 	if !plan.NewTemplate {
 		prefix += "# "
 	}
-	b.WriteString(prefix + "version: \"4.5.1\"  # Use \"4.5.1-clangup.1\" for the patched build.\n")
+	b.WriteString(prefix + "version: \"4.5.1\"  # Use \"4.5.2-clangup.1\" for the patched build.\n")
 	b.WriteString(prefix + "ninja: \"1.13.2\"\n")
 	b.WriteString("  compile-commands: default\n")
 	if plan.Launcher != "" {

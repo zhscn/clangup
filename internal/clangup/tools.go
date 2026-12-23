@@ -15,7 +15,7 @@ func newToolCommand() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:     "tool",
 		Short:   "Manage CMake, Ninja, and cmk for this host",
-		Example: "  clangup tool install cmake@4.5.1-clangup.1\n  clangup tool path ninja@1.13.2",
+		Example: "  clangup tool install cmake@4.5.2-clangup.1\n  clangup tool path ninja@1.13.2",
 		PersistentPreRunE: func(cmd *cobra.Command, args []string) error {
 			if err := validateOutputFormat(format); err != nil {
 				return invalidRequest(err)

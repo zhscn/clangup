@@ -181,9 +181,9 @@ it with the output of `cmk modules cmake` before replacing it.
 Use quoted `cmake.version` and `cmake.ninja` to manage CMake (including
 `ctest`) and Ninja. cmk pins downloads by platform in `cmk.lock` and uses
 the corresponding tools from `PATH` when their version fields are omitted.
-A numeric CMake version selects Kitware. Use `"4.5.1-clangup.1"` to opt into
+A numeric CMake version selects Kitware. Use `"4.5.2-clangup.1"` to opt into
 the clangup build that skips unused private implementation partition BMIs
-on Unix with Clang and Ninja. CMake itself reports `4.5.1`.
+on Unix with Clang and Ninja. CMake itself reports `4.5.2`.
 For Ninja generators, cmk sets `CMAKE_MAKE_PROGRAM` to the managed Ninja unless
 overridden. Commit updated pins after `cmk config` or `cmk update cmake ninja`
 before running with `--locked`. Use `cmk doctor` to inspect tool resolution.

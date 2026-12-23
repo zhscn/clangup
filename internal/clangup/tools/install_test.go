@@ -17,7 +17,7 @@ import (
 func TestExactVersions(t *testing.T) {
 	t.Setenv("CLANGUP_TOOLS_DIR", filepath.Join(t.TempDir(), "uncreated"))
 	for _, test := range []struct{ name, version string }{
-		{"cmk", "0.9.0"}, {"ninja", "1.13.2"}, {"cmake", "4.5.1"}, {"cmake", "4.5.1-clangup.1"},
+		{"cmk", "0.9.0"}, {"ninja", "1.13.2"}, {"cmake", "4.5.2"}, {"cmake", "4.5.2-clangup.1"},
 	} {
 		if err := Validate(test.name, test.version); err != nil {
 			t.Fatal(err)

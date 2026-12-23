@@ -132,7 +132,7 @@ Maps host platforms to `clangup` selectors (`<channel>` or `<channel>@<version>-
 
 | Field | Type | Default | Description |
 | --- | --- | --- | --- |
-| `version` | `string` | `""` | Numeric versions (e.g. `"4.5.1"`) select Kitware releases. A `-clangup.N` suffix (e.g. `"4.5.1-clangup.1"`) selects the [patched CMake package](cmake/cxx-modules.md#pair-interfaces-with-implementation-partitions) from `tools/cmake/`. Both report `4.5.1`. Pinned per platform in `cmk.lock`. When omitted, uses `cmake`/`ctest` from `PATH`. |
+| `version` | `string` | `""` | Numeric versions (e.g. `"4.5.2"`) select Kitware releases. A `-clangup.N` suffix (e.g. `"4.5.2-clangup.1"`) selects the [patched CMake package](cmake/cxx-modules.md#pair-interfaces-with-implementation-partitions) from `tools/cmake/`. Both report `4.5.2`. Pinned per platform in `cmk.lock`. When omitted, uses `cmake`/`ctest` from `PATH`. |
 | `ninja` | `string` | `""` | Managed Ninja version (dotted numbers, e.g. `"1.13.2"`) downloaded from `clangup` R2 (`tools/ninja/`) and pinned per platform in `cmk.lock`. Automatically injected as `CMAKE_MAKE_PROGRAM` for Ninja generators unless overridden. When omitted, uses `ninja` from `PATH`. |
 | `generator` | `string` | `"Ninja Multi-Config"` | CMake generator shared by every preset. Multi-config detection matches generators containing `Multi-Config`, starting with `Visual Studio`, or equal to `Xcode`. |
 | `default-preset` | `string` | `"default"` (or sole preset) | Preset selected when `-p/--preset` and `-b/--build` are omitted. Required when multiple presets exist without one named `default`. |

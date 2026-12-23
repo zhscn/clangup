@@ -35,7 +35,7 @@
           "type": "string",
           "pattern": "^([0-9]+(\\.[0-9]+)*|[0-9]+(\\.[0-9]+){2}-clangup\\.[1-9][0-9]*)$",
           "description": "Numeric versions select Kitware releases. A -clangup.N suffix selects the patched clangup build. When omitted, cmk uses cmake from PATH.",
-          "examples": ["4.5.1", "4.5.1-clangup.1"]
+          "examples": ["4.5.2", "4.5.2-clangup.1"]
         },
         "ninja": {
           "type": "string",

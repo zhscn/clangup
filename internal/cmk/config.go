@@ -311,7 +311,7 @@ func validateConfig(cfg *Config, root string) error {
 		}
 	}
 	if cfg.Configure.Version != "" && tools.Validate("cmake", cfg.Configure.Version) != nil {
-		return fmt.Errorf("cmake.version: invalid version %q (expected a version like 4.5.1 or 4.5.1-clangup.1)", cfg.Configure.Version)
+		return fmt.Errorf("cmake.version: invalid version %q (expected a version like 4.5.2 or 4.5.2-clangup.1)", cfg.Configure.Version)
 	}
 	if cfg.Configure.Ninja != "" && tools.Validate("ninja", cfg.Configure.Ninja) != nil {
 		return fmt.Errorf("cmake.ninja: invalid version %q (expected dotted numbers like 1.13.2)", cfg.Configure.Ninja)

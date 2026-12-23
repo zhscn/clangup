@@ -87,21 +87,21 @@ Use `clangup tool install <name>@<version>` to install versioned copies of `cmak
 ```sh
 clangup tool install cmk@0.10.0
 clangup tool install cmake@4.5.1
-clangup tool install cmake@4.5.1-clangup.1
+clangup tool install cmake@4.5.2-clangup.1
 clangup tool install ninja@1.13.2
 
 clangup tool list
-"$(clangup tool path cmake@4.5.1-clangup.1)" --version
+"$(clangup tool path cmake@4.5.2-clangup.1)" --version
 clangup tool resolve ninja@1.13.2 --format json
 clangup tool uninstall cmake@4.5.1
 ```
 
-Each selector must name an exact published package. For `cmk`, pass a numeric release version (without a leading `v`); download [prerelease binaries](releases.md#try-a-prerelease) directly from GitHub Releases. A package version can differ from the binary's `--version` output (for example, `4.5.1-clangup.1` reports `4.5.1`).
+Each selector must name an exact published package. For `cmk`, pass a numeric release version (without a leading `v`); download [prerelease binaries](releases.md#try-a-prerelease) directly from GitHub Releases. A package version can differ from the binary's `--version` output (for example, `4.5.2-clangup.1` reports `4.5.2`).
 
 | Tool | Example selector | Distribution |
 | --- | --- | --- |
 | `cmake` | `cmake@4.5.1` | Upstream Kitware release (includes `ctest`) |
-| `cmake` | `cmake@4.5.1-clangup.1` | [Patched CMake](cmake/cxx-modules.md#pair-interfaces-with-implementation-partitions) and `ctest` from clangup R2 (skips unused partition BMIs) |
+| `cmake` | `cmake@4.5.2-clangup.1` | [Patched CMake](cmake/cxx-modules.md#pair-interfaces-with-implementation-partitions) and `ctest` from clangup R2 (skips unused partition BMIs) |
 | `ninja` | `ninja@1.13.2` | Ninja from clangup R2 with statically linked libc++ on Linux |
 | `cmk` | `cmk@0.10.0` | `cmk` binary from the corresponding GitHub Release |
 

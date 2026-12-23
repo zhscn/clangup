@@ -114,16 +114,16 @@ export namespace net { struct Address { unsigned port; }; }
 
 A plain `module net;` implicitly imports the primary interface and therefore depends on every interface partition it re-exports. With `module net:http.client.impl;`, editing `:address` can rebuild the primary interface and its consumers without recompiling `client.cc`.
 
-Upstream CMake 4.5.1 builds a binary module interface (BMI) for every implementation partition even when nothing imports it. To skip unused BMIs, select the patched clangup CMake package in `cmk.yaml` and run `cmk config` to update `cmk.lock`:
+Upstream CMake 4.5.2 builds a binary module interface (BMI) for every implementation partition even when nothing imports it. To skip unused BMIs, select the patched clangup CMake package in `cmk.yaml` and run `cmk config` to update `cmk.lock`:
 
 ```yaml
 cmake:
-  version: "4.5.1-clangup.1"
+  version: "4.5.2-clangup.1"
 ```
 
 With LLVM Clang's GNU driver on Unix and either Ninja generator, the patched CMake inspects the target's scanned imports before deciding which private implementation partitions need BMIs. It still compiles `client.cc` to an object and tracks its imports; if another unit later imports `:http.client.impl`, the next build generates its BMI automatically. Keep the partition in the private `CXX_MODULES` file set in both cases.
 
-The `-clangup.1` suffix identifies the package in `cmk` and `clangup tool`; CMake itself reports version `4.5.1`, so keep a normal numeric version in `cmake_minimum_required()`. Set `cmake.version: "4.5.1"` to use Kitware's upstream release instead.
+The `-clangup.1` suffix identifies the package in `cmk` and `clangup tool`; CMake itself reports version `4.5.2`, so keep a normal numeric version in `cmake_minimum_required()`. Set `cmake.version: "4.5.2"` to use Kitware's upstream release instead.
 
 Use separate named modules (such as `net.http`) when consumers need independent imports — dots in a module name do not grant access to another module's partitions. `CmkModules.cmake` can build multiple named modules in one target.
 
@@ -352,5 +352,5 @@ Consumers link `BitCount::BitCount` via `find_package(BitCount REQUIRED)` as usu
 
 - [Linux libc++ module manifest](../internals/linux-libcxx-module-manifest.md) — How `clangup`'s Linux `libcxx` and `default` channels pair static libc++ with `libc++.modules.json`.
 - [In-tree Rust crates](rust.md#3-using-a-rust-crate-from-a-c-module) — Calling Rust FFI headers from a C++ module without ABI mismatches.
-- [Patched CMake tool pipeline](../../tools/README.md) — How `4.5.1-clangup.1` is built and verified.
+- [Patched CMake tool pipeline](../../tools/README.md) — How `4.5.2-clangup.1` is built and verified.
 - [Reference manual](../reference.md#2-toolchain-injection-and-staleness-model) — Exact scanner injection rules and `cmk modules` CLI flags.

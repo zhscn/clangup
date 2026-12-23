@@ -343,11 +343,11 @@ func TestConfigToolVersionValidation(t *testing.T) {
 	if err := validateConfig(cfg, t.TempDir()); err != nil {
 		t.Fatalf("valid versions rejected: %v", err)
 	}
-	cfg.Configure.Version = "4.5.1-clangup.1"
+	cfg.Configure.Version = "4.5.2-clangup.1"
 	if err := validateConfig(cfg, t.TempDir()); err != nil {
 		t.Fatal(err)
 	}
-	for _, v := range []string{"4.5.1-clangup", "4.5-clangup.1", "4.5.1-clangup.0", "4.5.1-clangup.1/.."} {
+	for _, v := range []string{"4.5.2-clangup", "4.5-clangup.1", "4.5.2-clangup.0", "4.5.2-clangup.1/.."} {
 		cfg.Configure.Version = v
 		if err := validateConfig(cfg, t.TempDir()); err == nil {
 			t.Errorf("accepted %q", v)
@@ -356,12 +356,12 @@ func TestConfigToolVersionValidation(t *testing.T) {
 }
 
 func TestClangupCMakePackage(t *testing.T) {
-	const version = "4.5.1-clangup.1"
+	const version = "4.5.2-clangup.1"
 	t.Setenv("CLANGUP_TOOLS_DIR", t.TempDir())
 	t.Setenv("CLANGUP_CMAKE_DOWNLOAD_BASE", "invalid://kitware")
 	archive, sha := makeTarZst(t, map[string]string{
-		"bin/cmake": "#!/bin/sh\necho cmake version 4.5.1\n",
-		"bin/ctest": "#!/bin/sh\necho ctest version 4.5.1\n",
+		"bin/cmake": "#!/bin/sh\necho cmake version 4.5.2\n",
+		"bin/ctest": "#!/bin/sh\necho ctest version 4.5.2\n",
 	})
 	base := "tools/cmake/" + version
 	key := base + "/targets/" + hostTarget() + "/cmake.tar.zst"
@@ -390,7 +390,7 @@ func TestClangupCMakePackage(t *testing.T) {
 	if !fileExists(bt.CMakeBin) || !fileExists(bt.CTestBin) || !strings.Contains(bt.CMakeBin, version) {
 		t.Fatalf("wrong package: %+v", bt)
 	}
-	cfg.Configure.Version = "4.5.1"
+	cfg.Configure.Version = "4.5.2"
 	if err := verifyLockedTools(cfg, lock); err == nil {
 		t.Fatal("private package satisfied an upstream lock request")
 	}
