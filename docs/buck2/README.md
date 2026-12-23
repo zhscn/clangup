@@ -19,7 +19,7 @@ cmk copies the launcher, configuration, toolchains and example sources from
 the [shared template cache](../../templates/README.md#distribution). It
 fetches the latest stable `rules_cppm` release (`v0.5.0+`) via Git
 into `buck/rules_cppm/`, and initializes a Git repository. To pin the rules,
-use `--buck2=v0.5.0`. For GCC 16 add `--gcc`.
+use `--buck2=v0.7.0`. For GCC 16 add `--gcc`.
 
 ```sh
 cmk new demo --buck2
@@ -27,8 +27,10 @@ cd demo
 ```
 
 Commit the generated files together. The workspace builds with Buck2 alone.
-Use [cmk](tools.md#optional-developer-tools) for optional formatting,
-lint and IDE queries.
+With Clang and `rules_cppm` v0.7.0 or newer, run
+[`cmk check --syntax`](tools.md#clang-syntax-and-semantic-checks) for quick
+compiler feedback. Use [cmk](tools.md#optional-developer-tools) for incremental
+formatting, lint and IDE queries.
 
 Build actions use Prelude's [Python bootstrap toolchain](workspace.md#python-bootstrap),
 which defaults to `python3` on the execution platform. You also need the system C library

@@ -84,7 +84,7 @@ type CheckOptions struct {
 	All, Deps, Fix, Diff, JSON bool
 }
 
-func (o Workspace) reports(config, kind string, targets []string, deps bool, refresh string) ([]checkReport, error) {
+func checkArgs(targets []string, deps bool) []string {
 	var args []string
 	if deps {
 		args = append(args, "--deps", "true")
@@ -92,6 +92,11 @@ func (o Workspace) reports(config, kind string, targets []string, deps bool, ref
 	for _, target := range targets {
 		args = append(args, "--target", target)
 	}
+	return args
+}
+
+func (o Workspace) reports(config, kind string, targets []string, deps bool, refresh string) ([]checkReport, error) {
+	args := checkArgs(targets, deps)
 	var dirs []string
 	if err := o.bxl(config, "check.bxl:dirs", args, &dirs); err != nil {
 		return nil, err
@@ -131,6 +136,16 @@ func (o Workspace) Check(kind string, targets []string, opts CheckOptions) (bool
 	config, err := o.config()
 	if err != nil {
 		return false, err
+	}
+	if kind == "syntax" {
+		var failures []string
+		if err := o.bxl(config, "syntax.bxl:check", checkArgs(targets, opts.Deps), &failures); err != nil {
+			return false, err
+		}
+		if len(failures) > 0 {
+			fmt.Fprintln(o.Err, "Syntax checks failed for", strings.Join(failures, ", "))
+		}
+		return len(failures) != 0, nil
 	}
 	// A full check gets fresh action keys. Reuse them when verifying fixes.
 	var refresh string

@@ -37,16 +37,30 @@ func buckCheck(workspace *bucktools.Workspace, kind string, targets []string, op
 	return nil
 }
 
-func newBuckCheckCommand() *cobra.Command {
+func newCheckCommand() *cobra.Command {
 	var opts buckSelection
-	cmd := &cobra.Command{Use: "check [label...]", Short: "Check formatting and lint for Buck2 targets (default //...)", RunE: func(cmd *cobra.Command, args []string) error {
-		workspace, err := opts.workspace(cmd, args, "all")
+	var syntax bool
+	var variant variantOptions
+	cmd := &cobra.Command{Use: "check [label... | --syntax [path... | label...]]", Short: "Check Buck2 formatting and lint, or run Clang semantic checks with --syntax", RunE: func(cmd *cobra.Command, args []string) error {
+		kind := "all"
+		if syntax {
+			if opts.All || opts.JSON {
+				return exitErr(2, fmt.Errorf("--syntax cannot be combined with --all or --json"))
+			}
+			kind = "syntax"
+		}
+		workspace, err := opts.workspace(cmd, args, kind)
 		if err != nil {
 			return exitErr(2, err)
 		}
-		return buckCheck(workspace, "all", args, opts.CheckOptions)
+		if workspace == nil {
+			return exitErr(2, cmdSyntax(args, variant, cmd.ErrOrStderr()))
+		}
+		return buckCheck(workspace, kind, args, opts.CheckOptions)
 	}}
+	addVariantFlags(cmd, &variant)
 	addBuckChecks(cmd, &opts)
+	cmd.Flags().BoolVar(&syntax, "syntax", false, "Run Clang syntax and semantic checks for the selected configuration")
 	cmd.Flags().BoolVarP(&opts.All, "all", "a", false, "Rerun all Buck2 formatting and lint checks")
 	cmd.Flags().BoolVar(&opts.JSON, "json", false, "Emit machine-readable JSON output")
 	return cmd

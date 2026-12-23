@@ -73,6 +73,8 @@ func (b buckSelection) workspace(cmd *cobra.Command, args []string, tool string)
 	switch tool {
 	case "fmt":
 		allowed = []string{"deps", "json", "fix", "diff", "check", "dry-run", "all"}
+	case "syntax":
+		allowed = []string{"syntax", "deps"}
 	case "lint", "all":
 		allowed = []string{"deps", "json", "fix", "all"}
 	case "modules":

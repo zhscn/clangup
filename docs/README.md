@@ -34,7 +34,7 @@ Use this index to find the right guide for your workflow.
 | [External dependencies](buck2/dependencies.md) | Loading `rules_cppm` Git cells, sharing transitive dependencies and `[cell_aliases]`, `http_archive`, `git_fetch`, `extract_archive`, `genrule` patches, system libraries, and prebuilt SDKs. |
 | [Linking and deployment](buck2/linking.md) | Static/PIC/shared link styles, local cache upload policies, linking re-exported modules, Linux `RUNPATH` and `runtime_dependency_handling`, staging SDK deliveries, ABI compatibility, and GNU BFD nuances. |
 | [Debug information and coverage](buck2/instrumentation.md) | Clang Split DWARF (`[dwp]`), Clang source-based coverage (`llvm-profdata` / `llvm-cov`), and GCC `gcov` (`[gcno]`). |
-| [Developer tools & `cmk` BXL checks](buck2/tools.md) | Single-TU builds, compilation databases, `cmk fmt`/`lint`/`check`/`prepare`/`impact`/`modules check` via embedded BXL, mixed CMake+Buck2 workspace selection, and explaining rebuilds. |
+| [Developer tools & `cmk` BXL checks](buck2/tools.md) | Single-TU builds, compilation databases, Clang semantic checks (`cmk check --syntax`), `cmk fmt`/`lint`/`check`/`prepare`/`impact`/`modules check` via embedded BXL, mixed CMake+Buck2 workspace selection, and explaining rebuilds. |
 | [Interoperability and extensions](buck2/extensions.md) | Prelude interoperability, [advanced Rust linking](buck2/extensions.md#advanced-rust-linking), Rust and C++ entry points, Starlark module wrappers and the GCC 16 backend (`--gcc`). |
 | [Developing the Buck2 template](buck2/development.md) | Architecture boundaries, repository entry points, running the integration suite (`buck2/tests/ci.py`), compiler compatibility probes, and planning benchmarks. |
 

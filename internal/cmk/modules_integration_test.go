@@ -378,3 +378,56 @@ target_link_libraries(app PRIVATE core)
 		t.Fatalf("code=%d stdout=%s stderr=%s", code, &out, &log)
 	}
 }
+
+func TestIntegrationSyntax(t *testing.T) {
+	requireModuleTools(t)
+	for _, tool := range []string{"clang-check", "clang-scan-deps"} {
+		if _, err := exec.LookPath(tool); err != nil {
+			t.Skipf("%s not on PATH", tool)
+		}
+	}
+	t.Chdir(t.TempDir())
+	write := func(path, data string) {
+		t.Helper()
+		if err := os.WriteFile(path, []byte(data+"\n"), 0644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write("CMakeLists.txt", `cmake_minimum_required(VERSION 3.28)
+project(syntax LANGUAGES CXX)
+set(CMAKE_CXX_STANDARD 20)
+add_library(math STATIC)
+target_sources(math PUBLIC FILE_SET CXX_MODULES FILES math.cppm)
+add_executable(app main.cc)
+target_link_libraries(app PRIVATE math)
+target_compile_definitions(app PRIVATE "$<$<CONFIG:Debug>:SELECTED>")`)
+	write("math.cppm", "export module math;\nexport int square(int x) { return x*x; }")
+	write("main.cc", "import math;\n#ifndef SELECTED\n#error wrong config\n#endif\nint main() { return square(2) - 4; }")
+	write("unlisted.cc", "#error not a build input")
+	t.Setenv("CXX", "clang++")
+	configure := exec.Command("cmake", "-G", "Ninja Multi-Config", "-S", ".", "-B", "build", "-DCMAKE_EXPORT_COMPILE_COMMANDS=ON")
+	if data, err := configure.CombinedOutput(); err != nil {
+		t.Fatalf("configure: %s", data)
+	}
+	check := func(want int, args ...string) string {
+		t.Helper()
+		var log bytes.Buffer
+		if code := Run(append([]string{"check", "--syntax", "-b", "build", "-c", "Debug"}, args...), &log, &log, "test"); code != want {
+			t.Fatalf("check %v: got %d, want %d\n%s", args, code, want, &log)
+		}
+		return log.String()
+	}
+	check(0)
+	if !fileExists("build/CMakeFiles/math.dir/Debug/math.pcm") || fileExists("build/CMakeFiles/app.dir/Debug/main.cc.o") || fileExists("build/Debug/app") {
+		t.Fatal("expected the imported BMI and no application object or executable")
+	}
+	if out, err := exec.Command("cmake", "--build", "build", "--config", "Debug").CombinedOutput(); err != nil {
+		t.Fatalf("build after syntax check: %s", out)
+	}
+	check(2, "unlisted.cc")
+	write("main.cc", "import math;\nint main() { return square(\"invalid\"); }")
+	check(0, "math.cppm")
+	if out := check(1, "."); !strings.Contains(out, "main.cc:2:") {
+		t.Fatal(out)
+	}
+}

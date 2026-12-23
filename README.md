@@ -70,12 +70,14 @@ cmk build app -j8                 # build targets in the default configuration (
 cmk build -c Release              # switch configuration without reconfiguring CMake
 cmk run app -- --port 8080        # build and run with arguments
 cmk tu src/parser.cc              # compile a single translation unit without linking
+cmk check --syntax -c Debug       # check CMake translation units with clang-check
 cmk fmt --staged                  # format staged C/C++ files with clang-format
 cmk lint --branch                 # run clang-tidy on branch changes
 cmk doctor                        # inspect toolchain, build tools, trees, modules, and store
 
 # Buck2 developer checks (cmk BXL)
 cmk fmt                           # format sources and headers in the configured graph
+cmk check --syntax //app:app      # run native Clang [check] actions
 cmk check                         # incremental format and lint checks, read-only
 cmk check --all                   # rerun checks for every configured C++ target
 cmk modules check //app:app       # validate module visibility, imports, and re-exports

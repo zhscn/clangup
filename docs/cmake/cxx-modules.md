@@ -323,7 +323,7 @@ cmk prepare -c Debug src/main.cc
 ```
 
 - Requires `Ninja` or `Ninja Multi-Config`. Unmanaged trees must export `compile_commands.json`.
-- `cmk lint` runs preparation automatically.
+- `cmk lint` and [`cmk check --syntax`](workflow.md#cmk-check---syntax) prepare their inputs automatically.
 - For tools that build their own BMIs from source (such as `clice`), the mirrored root `compile_commands.json` retains precompile commands for `std`, `std.compat`, and installed modules whenever no ordinary compile command exists for those sources.
 
 ## 5. Installing and exporting libraries with C++ modules

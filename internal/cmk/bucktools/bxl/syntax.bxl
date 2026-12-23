@@ -1,0 +1,33 @@
+"""Request the configured C++ rules' native syntax diagnostics."""
+
+load("@prelude//cxx:comp_db.bzl", "CxxCompilationDbInfo")
+load("@prelude//utils:utils.bzl", "flatten")
+
+def _check(ctx):
+    targets = ctx.configured_targets(flatten(ctx.cli_args.target), modifiers = ctx.modifiers)
+    if ctx.cli_args.deps:
+        targets = ctx.cquery().deps(targets, -1, "target_deps()")
+    checks = []
+    analysis = ctx.analysis(targets)
+    for node in targets:
+        label = node.label
+        providers = analysis[label.with_sub_target()].providers()
+        database = providers.get(CxxCompilationDbInfo)
+        if not database or not any([not entry.is_header for entry in database.info.values()]):
+            continue
+        if "check" not in providers[DefaultInfo].sub_targets:
+            fail("{} has no [check] subtarget. Use Clang and module rules with [check] support.".format(label))
+        checks.append(label.with_sub_target(["check"]))
+    if not checks:
+        fail("No C++ translation units for the selected targets")
+    results = ctx.build(checks)
+    # Buck2 prints the compiler diagnostics while executing the checks.
+    ctx.output.print_json([str(label) for label, result in results.items() if list(result.failures())])
+
+check = bxl_main(
+    impl = _check,
+    cli_args = {
+        "target": cli_args.list(cli_args.target_expr()),
+        "deps": cli_args.bool(default = False),
+    },
+)

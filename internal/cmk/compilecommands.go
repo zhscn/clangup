@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -333,10 +334,26 @@ func matchesOutputConfig(out, directory, config string) bool {
 	return false
 }
 
+func (t *buildTree) ensureToolingDatabase(log io.Writer) (string, string, error) {
+	path := filepath.Join(t.dir, "compile_commands.json")
+	if _, err := os.Stat(path); os.IsNotExist(err) {
+		fmt.Fprintf(log, "compile_commands.json missing in %s — running `cmake` to generate it.\n", t.dir)
+		if err := t.regenerate("-DCMAKE_EXPORT_COMPILE_COMMANDS=ON"); err != nil {
+			return "", "", err
+		}
+		if !fileExists(path) {
+			return "", "", fmt.Errorf("compile_commands.json still missing after refresh; ensure CMAKE_EXPORT_COMPILE_COMMANDS=ON in %s", t.dir)
+		}
+	} else if err != nil {
+		return "", "", err
+	}
+	return t.toolingDatabase()
+}
+
 // toolingDatabase returns a directory containing exactly the compile
-// commands for the configuration clang-tidy should inspect. Single-config
+// commands for the configuration Clang tools should inspect. Single-config
 // builds use CMake's database directly. Multi-config builds get a stable,
-// filtered database under the build tree so clang-tidy does not run once for
+// filtered database under the build tree so tools do not run once for
 // every configuration recorded for a translation unit.
 func (t *buildTree) toolingDatabase() (string, string, error) {
 	buildDir := t.dir

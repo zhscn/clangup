@@ -65,9 +65,10 @@ db=$(cmk prepare //app:app main.cc -m release)
 
 `cmk prepare` prints the absolute path to the generated single-entry
 `compile_commands.json`. The selected target and modifiers determine the
-command even for shared or generated sources. To run a syntax-only check,
-execute its `arguments` in the recorded directory with `-c` replaced by
-`-fsyntax-only`. Use the [recursive database](#index-a-configured-project)
+command even for shared or generated sources. To check one file with Clang,
+run [the native check](#clang-syntax-and-semantic-checks) for that configuration,
+for example `./buck2 build '//app:app[check][main.cc]' -m release`.
+Use the [recursive database](#index-a-configured-project)
 for whole-project indexing.
 
 ## Index a configured project
@@ -189,6 +190,31 @@ the report. Use `--all` on `fmt`, `lint` or `check` to force fresh checks
 across the configured workspace. Use explicit labels with `--deps` to include
 their configured dependencies, which can include locally vendored code.
 
+### Clang syntax and semantic checks
+
+Use `cmk check --syntax` for compiler feedback while editing. It selects
+C++ targets in the active configuration and requests their native `[check]`
+subtargets. Each Clang action checks types, templates and other language
+rules with `-fsyntax-only`. Buck2 reuses successful checks across invocations.
+
+```sh
+cmk check --syntax
+cmk check --syntax //app:app --deps -m release
+./buck2 build '//app:app[check]'
+./buck2 build '//app:app[check][main.cc]'
+```
+
+A target check covers its own translation units. Add `--deps` to check the
+implementations of its dependencies too. Imported BMIs are always prepared
+as needed. Generating a project BMI also produces its provider's object.
+Run a full build to verify code generation and linking.
+
+Module targets require `rules_cppm` v0.7.0 or newer for `[check]`.
+Inspect the available subtargets with `./buck2 audit subtargets //app:app`. If an eligible target
+lacks this subtarget, cmk reports the target and stops. Syntax checks use
+compiler diagnostics. The `--all` and `--json` flags apply to the combined
+formatting and lint check.
+
 ### How `cmk` Buck2 checks work
 
 BXL reads Prelude's `CxxCompilationDbInfo` and rules_cppm's
@@ -218,8 +244,8 @@ Exit code `0` means clean, `1` means findings (including warnings), and
 When the backend is ambiguous, `cmk` walks upward to the nearest `.buckconfig`, `cmk.yaml`, or `CMakeCache.txt`. CMake takes precedence on a tie.
 
 - Select Buck2 with target labels (`//app:app`, `//...`), `-m <modifier>`, `--deps`, or `cmk prepare --buck2 <file>`.
-- For `cmk lint`, a file path alone leaves backend selection to workspace discovery. If Buck2 wins, supply a target label or use `-b`, `-p`, or `-c` to select a CMake build tree.
-- Explicit paths and Git selections (`--staged`, `--unstaged`, `--branch`, `--commit`) use the [standalone formatter](../cmake/workflow.md#cmk-fmt-and-cmk-lint). These can edit files outside the Buck2 graph.
+- For `cmk lint` and `cmk check --syntax`, a file path alone leaves backend selection to workspace discovery. If Buck2 wins, supply a target label or use `-b`, `-p`, or `-c` to select a CMake build tree.
+- For `cmk fmt`, explicit paths and Git selections (`--staged`, `--unstaged`, `--branch`, `--commit`) use the [standalone formatter](../cmake/workflow.md#cmk-fmt-and-cmk-lint). These can edit files outside the Buck2 graph.
 - `cmk modules check <dir>` checks the directory using CMake helper conventions before configuration.
 
 See the [Reference manual](../reference.md#modules-formatting-linting--buck2-bxl-tools) for all flags.

@@ -30,6 +30,10 @@ fi
 test "$1" = bxl && test "$2" = --config-file && test -f "$3" || exit 1
 if [ "$4" = cmk_bxl//:check.bxl:dirs ]; then echo "[]"; exit 0; fi
 echo "$*" > args
+if [ "$4" = cmk_bxl//:syntax.bxl:check ]; then
+ echo '[]'
+ exit 0
+fi
 if [ "$4" = cmk_bxl//:ide.bxl:compdb ]; then
  echo '{"path":"commands.json"}'
  exit 0
@@ -64,6 +68,14 @@ echo '{"root//app:app (debug)":"report.json"}'
 	data, err = os.ReadFile("../args")
 	if err != nil || !strings.Contains(string(data), "check.bxl:lint -m release -- --target //...") {
 		t.Fatal(err, string(data))
+	}
+	run(0, "check", "--syntax", "-m", "release", "--deps", "//app:app")
+	data, err = os.ReadFile("../args")
+	if err != nil || !strings.Contains(string(data), "syntax.bxl:check -m release -- --deps true --target //app:app") {
+		t.Fatal(err, string(data))
+	}
+	for _, args := range [][]string{{"--syntax", "--json"}, {"--syntax", "--all"}, {"--syntax", "--deps"}, {"--syntax", "-b", "build", "//app:app"}, {"--syntax", "-m", "debug", "file.cc"}, {"-b", "build"}} {
+		run(2, append([]string{"check"}, args...)...)
 	}
 	write("../commands.json", "[]")
 	db := filepath.Join(root, "compile_commands.json")

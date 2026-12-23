@@ -73,6 +73,12 @@ input.
 
 ## Existing APIs and build diagnostics
 
+For Clang semantic checks, run `cmk check --syntax` with the build's configuration.
+With CMake, `cmk check --syntax -c Debug src/` selects translation units from the
+compilation database. With Buck2 and rules_cppm v0.7.0 or newer, use
+`cmk check --syntax //app:app --deps` to check the application and its dependencies.
+Both prepare imported BMIs. Build the application to verify linking.
+
 - To preserve header consumers, include the original header in the global module fragment
   and selectively re-export names with `export using` after the module declaration. Check
   overloads, templates, operators, macros, and header configuration. Moving declarations

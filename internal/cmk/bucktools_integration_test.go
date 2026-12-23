@@ -88,6 +88,34 @@ exec python3 "$@"`)
 	common := "buck/toolchains/common.bzl"
 	write(common, strings.Replace(read(common), "system_python_bootstrap_toolchain(", "system_python_bootstrap_toolchain(interpreter = "+strconv.Quote(filepath.Join(root, "bootstrap"))+", ", 1))
 	original := read(".buckconfig")
+	// Older pinned module releases lack [check]. Diagnose them explicitly.
+	out, err := exec.Command("./buck2", "audit", "subtargets", "//app:app").CombinedOutput()
+	if err != nil {
+		t.Fatalf("audit subtargets: %s", out)
+	}
+	hasSyntax := strings.Contains(string(out), "[check]")
+	if !hasSyntax {
+		var log bytes.Buffer
+		if code := Run([]string{"check", "--syntax"}, &log, &log, "test"); code != 2 || !strings.Contains(log.String(), "no [check]") {
+			t.Fatalf("missing [check]: %d %s", code, &log)
+		}
+	} else {
+		run(0, "check", "--syntax")
+		if log := whatRan(); !strings.Contains(log, "check root//app:app main.cc") || !strings.Contains(log, "check root//math:math math.cppm") ||
+			strings.Contains(log, "cpp_compile root//app:app") || strings.Contains(log, "cxx_link") || strings.Contains(log, "cpp_tidy") || strings.Contains(log, "cpp_fmt") {
+			t.Fatal(log)
+		}
+		run(0, "check", "--syntax")
+		if log := whatRan(); log != "" {
+			t.Fatal(log)
+		}
+		write("math/helper.cc", "module math;\nint f() { return \"oops\"; }")
+		run(0, "check", "--syntax", "//app:app")
+		run(1, "check", "--syntax", "//app:app", "--deps")
+		if err := os.Remove("math/helper.cc"); err != nil {
+			t.Fatal(err)
+		}
+	}
 	// Ownership and Git state deliberately disagree in both directions.
 	gitRun(t, root, "init", "-q")
 	write("outside.cc", "int    *outside = 0;")
@@ -309,13 +337,20 @@ cxx_module(name="api", srcs=["api.cppm", ":part"], preprocessor_flags=["-DSELECT
 	write("math/math.cppm", "export module math;\nexport constexpr int square(int n) { return n * n; }")
 	write("app/main.cc", "import math;\nstatic_assert(square(3) == 9);\nint main() {}")
 	run(0, "lint", "//app:app")
+	if hasSyntax {
+		run(0, "check", "--syntax", "//app:app")
+	}
 	write("math/math.cppm", "export module math;\nexport constexpr int square(int n) { return n + n; }")
+	if hasSyntax {
+		run(1, "check", "--syntax", "//app:app")
+	}
 	if !strings.Contains(run(1, "lint", "//app:app"), "static assertion failed") {
 		t.Fatal("changed BMI not checked")
 	}
 	write("native/BUCK", `cxx_library(name="lib", srcs=["lib.cc"], headers=["lib.h"], preprocessor_flags=["-DVALUE=42"])`)
 	write("native/lib.cc", "#include \"lib.h\"\nint f() { return VALUE; }")
 	write("native/lib.h", "int     f();")
+	run(0, "check", "--syntax", "//native:lib")
 	checkCommand(run(0, "prepare", "//native:lib", "lib.cc"), "-DVALUE=42")
 	raw := run(1, "check", "--json", "//native:lib")
 	if !json.Valid([]byte(raw)) || !strings.Contains(raw, "native/lib.h") {

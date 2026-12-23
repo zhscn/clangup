@@ -393,10 +393,12 @@ Exports are collected in dependency name order before project, preset, and CLI a
 - **`cmk fmt [label... | -a|--all] [-m <modifier>]... [--deps] [--diff | --check | --dry-run | --fix] [--json]`** (`f`) — Format configured Buck2 sources in place. Explicit labels default to read-only unless you pass `--fix`.
 - **`cmk lint [path...] [-b|-p|-c] [-i|--interactive | -a|--all | -s|--staged | -u|--unstaged | --commit <rev> | --branch[=<base>]] [-j|--jobs <n>] [--fix] [-W|--warnings-as-errors] [--json] [-v|--verbose]`** (`l`) — Run `clang-tidy` on CMake translation units (deduplicating header diagnostics; parallel `--export-fixes` + `clang-apply-replacements` when `--fix` & `jobs > 1`).
 - **`cmk lint [label... | -a|--all] [-m <modifier>]... [--deps] [--fix] [--json]`** (`l`) — Run `clang-tidy` on Buck2 targets using configured commands, generated headers, and BMIs.
+- **`cmk check --syntax [path...] [-b <dir> | -p <preset>] [-c <config>] [-j <n>] [-v] [--locked | --no-config]`** — Run [CMake semantic checks](cmake/workflow.md#cmk-check---syntax) with `clang-check` for the selected translation units.
+- **`cmk check --syntax [label...] [-m <modifier>]... [--deps]`** — Request [Buck2 Clang checks](buck2/tools.md#clang-syntax-and-semantic-checks) under `//...` or for the named targets. Use `--deps` with labels to check dependency sources.
 - **`cmk check [label... | -a|--all] [-m <modifier>]... [--deps] [--json]`** — Combined read-only Buck2 formatting and lint check (`targets` + `diagnostics` JSON).
 - **`cmk impact <label> [-m <modifier>]...`** — Print the configured Buck2 module import graph and reverse `importers` map as JSON.
 
-In a [Buck2 workspace](buck2/tools.md#optional-developer-tools), `fmt`, `lint` and `check` default to configured C++ targets under `//...` and reuse cached results. `--all` reruns checks for the same selection. Use `--deps` with explicit labels. Paths and explicit Git scopes for `fmt` use the standalone formatter.
+In a [Buck2 workspace](buck2/tools.md#optional-developer-tools), `fmt`, `lint` and the combined `check` default to configured C++ targets under `//...` and reuse cached results. `--all` reruns checks for the same selection. Use `--deps` with explicit labels. Paths and explicit Git scopes for `fmt` use the standalone formatter.
 
 #### Environment, diagnostics & meta
 

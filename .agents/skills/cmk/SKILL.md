@@ -63,6 +63,11 @@ needs Git access to the selected rules_cppm tag.
   A single ambiguous argument prompts for an object target; ambiguity with
   multiple arguments is an error. With no arguments, select interactively.
   This builds the selected objects without linking.
+- Run `cmk check --syntax` for Clang semantic checks on the selected CMake
+  configuration. Pass source files or directories to narrow the compilation
+  database, for example `cmk check --syntax -c Debug src/`. Use the matching
+  LLVM `clang-check`. Ninja prepares imported BMIs. cmk checks each selected
+  translation unit on every run. Verify linking with `cmk build`.
 - Scope `cmk fmt` and `cmk lint` to relevant files or `--staged`/`--branch`
   selections supported by the command. Lint uses the build tree's
   `compile_commands.json` and attempts to generate it when missing.
@@ -89,7 +94,7 @@ and `cmk lint src app tests`. Outside Git, `--all` walks the workspace.
 
 Use `cmk new demo --buck2` in a new directory outside other Buck2 workspaces.
 cmk copies the Buck2 template and uses Git to fetch the latest stable
-rules_cppm cell into `buck/rules_cppm/`. Use `--buck2=v0.5.0` for a fixed
+rules_cppm cell into `buck/rules_cppm/`. Use `--buck2=v0.7.0` for a fixed
 tag. Add `--gcc` for GCC 16. The Clang and GCC templates use Python 3.11+
 for build actions. Use the project's
 `./buck2` for builds and tests. Check DotSlash on PATH and the local LLVM
@@ -129,6 +134,13 @@ In a Buck2 workspace, `cmk fmt`, `cmk lint` and `cmk check` default to
 configured C++ targets under `//...`. BXL includes untracked files owned by
 those targets. Buck2 reuses unchanged results. Use `--all` to rerun checks
 on the same inputs. Lint requires Clang.
+
+For compiler feedback, run `cmk check --syntax` or
+`cmk check --syntax //app:app --deps -m release`. These request native
+Clang `[check]` subtargets and reuse Buck2 action results. Module targets
+require `rules_cppm` v0.7.0 or newer. Inspect
+`./buck2 audit subtargets //app:app` if the vendored module rules lack
+`[check]`. Keep `--all` and `--json` for formatting and lint.
 
 Use `cmk check --json` or `cmk fmt --diff` for read-only checks. Bare
 `cmk fmt` edits files in place. With labels, `cmk fmt //app:app` and
@@ -198,7 +210,7 @@ it with the output of `cmk modules cmake` before replacing it.
 - On Ninja, `cmk prepare -c Debug app/main.cc` builds module dependencies
   and generated Rust headers for tooling. Omit paths for the whole
   configuration. A foreign tree needs `compile_commands.json`.
-  `cmk lint` prepares its own inputs.
+  `cmk lint` and `cmk check --syntax` prepare their own inputs.
 
 ## Configuration
 

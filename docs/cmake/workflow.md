@@ -206,6 +206,25 @@ HeaderFilterRegex: '(^|/)(src|include)/'
 
 Put lint-only compiler flags in `ExtraArgs` / `ExtraArgsBefore`; keep build-required flags in CMake.
 
+### `cmk check --syntax`
+
+Use the matching LLVM `clang-check` to check syntax and types before linking.
+By default cmk selects the C/C++ translation units in the active configuration's
+compilation database. Files and directories narrow that selection. Pass
+`-b`, `-p` or `-c` to choose a CMake tree or configuration in a mixed workspace.
+
+```sh
+cmk check --syntax
+cmk check --syntax -c Debug src/ app/main.cc
+cmk check --syntax -b build -j 4
+```
+
+cmk uses the same configuration filtering and dependency preparation as
+`cmk lint`. For modules, use Ninja or Ninja Multi-Config. Ninja reuses
+module maps and imported BMIs, which can require compiling provider
+objects. Each invocation runs `clang-check` again on the selected files.
+Run `cmk build` to verify code generation and linking.
+
 ### `cmk fmt` and `cmk lint`
 
 In a CMake workspace, both commands default to C/C++ files (`.c`, `.cc`, `.cpp`, `.cxx`, `.h`, `.hpp`, `.cppm`, `.ixx`, …) changed relative to `HEAD`, using the project toolchain's `clang-format` and `clang-tidy`. [Buck2 workspaces](../buck2/tools.md#optional-developer-tools) select files from the configured build graph.

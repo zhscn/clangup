@@ -101,23 +101,8 @@ func cmdLint(explicitPaths []string, options lintOptions, out, errOut io.Writer)
 	if err != nil {
 		return exitErr(2, err)
 	}
-	p, dir := tree.p, tree.dir
-	cdbPath := filepath.Join(dir, "compile_commands.json")
-	if _, err := os.Stat(cdbPath); err != nil {
-		if !os.IsNotExist(err) {
-			return exitErr(2, err)
-		}
-		fmt.Fprintf(errOut, "compile_commands.json missing in %s — running `cmake` to generate it.\n", dir)
-		// In a foreign tree the export is simply off; turning it on is the
-		// one change cmk makes, and it leaves the rest of the cache alone.
-		if err := tree.regenerate("-DCMAKE_EXPORT_COMPILE_COMMANDS=ON"); err != nil {
-			return exitErr(2, err)
-		}
-		if _, err := os.Stat(cdbPath); err != nil {
-			return exitErr(2, fmt.Errorf("compile_commands.json still missing after refresh; ensure CMAKE_EXPORT_COMPILE_COMMANDS=ON in %s", dir))
-		}
-	}
-	lintDBDir, selectedConfig, err := tree.toolingDatabase()
+	p := tree.p
+	lintDBDir, selectedConfig, err := tree.ensureToolingDatabase(errOut)
 	if err != nil {
 		return exitErr(2, err)
 	}
