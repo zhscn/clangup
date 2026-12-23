@@ -96,7 +96,7 @@ paths above assume execution and reporting on the same host.
 ## Existing workspaces
 
 The module rules consume Prelude's configured `CxxToolchainInfo`. The
-[template adapter](../../buck2/template/buck/toolchains/common.bzl) supplies the fields
+[template adapter](../../templates/buck2/common/buck/toolchains/common.bzl) supplies the fields
 missing from the basic system and archive toolchains.
 
 - For single DWARF, set `split_debug_mode` to `SplitDebugMode("single")`,

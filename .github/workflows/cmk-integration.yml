@@ -52,6 +52,8 @@ jobs:
           fi
       - name: Run the quickstart
         working-directory: ${{ runner.temp }}
+        env:
+          CMK_TEMPLATE_DIR: ${{ github.workspace }}/templates
         run: |
           cmk new hello -y --toolchain libcxx --launcher none --asan
           cd hello

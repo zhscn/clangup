@@ -23,7 +23,7 @@ Use this index to find the right guide for your workflow.
 
 ## 3. Buck2 C++ module projects (`rules_cppm`)
 
-`cmk new <name> --buck2` scaffolds a standalone Buck2 workspace combining this repository's embedded presets/toolchains with a pinned [`rules_cppm`](https://github.com/zhscn/rules_cppm) release.
+`cmk new <name> --buck2` scaffolds a standalone Buck2 workspace combining [project presets and toolchains](../templates/README.md) with a pinned [`rules_cppm`](https://github.com/zhscn/rules_cppm) release.
 
 | Guide | What it covers |
 | --- | --- |
@@ -57,4 +57,4 @@ Use this index to find the right guide for your workflow.
 | [Building managed tools](../tools/README.md) | Building and publishing patched CMake (`4.5.2-clangup.1`) and Ninja (`1.13.2`) releases to R2. |
 | [Docker builder image](../docker/clangup-builder/README.md) | EL7 (`linux/amd64`) and EL8 (`linux/arm64`) base build environment image. |
 | [Docker bootstrap seed image](../docker/clangup-seed/README.md) | Bootstrap GCC and Clang seed image (`version.env`) used to build all Linux channels from an empty bucket. |
-| [Embedded Buck2 template](../buck2/README.md) | Maintainer overview of `buck2/template/`, `buck2/gcc/`, `buck2/example/`, `buck2/tests/`, and `buck2/embed.go`. |
+| [Project templates](../templates/README.md) | CMake and Buck2 layouts, local testing, R2 publication and the 24-hour index cache. |

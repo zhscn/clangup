@@ -9,7 +9,8 @@ import (
 	"regexp"
 	"strings"
 
-	"github.com/zhscn/clangup/internal/cmk/buckproject"
+	"github.com/zhscn/clangup/internal/clangup/templates"
+	"github.com/zhscn/clangup/internal/cmk/project"
 )
 
 const rulesRepo = "https://github.com/zhscn/rules_cppm.git"
@@ -63,6 +64,10 @@ func newBuckProject(dir, version string, gcc bool, stderr io.Writer) error {
 	if err != nil {
 		return err
 	}
+	root, err := templates.Ensure(stderr)
+	if err != nil {
+		return err
+	}
 	tmp, err := os.MkdirTemp("", "cmk-rules-")
 	if err != nil {
 		return err
@@ -71,7 +76,7 @@ func newBuckProject(dir, version string, gcc bool, stderr io.Writer) error {
 	if err := gitCheckout(tmp, rulesRepo, tag, commit); err != nil {
 		return err
 	}
-	if err := buckproject.Create(dest, tmp, gcc); err != nil {
+	if err := project.Buck(dest, root, tmp, gcc); err != nil {
 		return fmt.Errorf("creating Buck2 project with rules_cppm %s: %w", tag, err)
 	}
 	if err := exec.Command("git", "init", "-q", dest).Run(); err != nil {

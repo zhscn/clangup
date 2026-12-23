@@ -1,0 +1,55 @@
+name: Project templates
+on:
+  push:
+    branches: [main]
+    paths:
+      - templates/**
+      - .github/workflows/templates.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  id-token: write
+
+concurrency: templates-v1
+
+jobs:
+  publish:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6
+        with:
+          go-version-file: go.mod
+      - name: Pack tracked templates and test the extracted archive
+        run: |
+          git archive --mtime=@0 HEAD:templates | zstd -q -o "$RUNNER_TEMP/templates.tar.zst"
+          export CMK_TEMPLATE_DIR="$RUNNER_TEMP/templates"
+          mkdir "$CMK_TEMPLATE_DIR"
+          tar -xf "$RUNNER_TEMP/templates.tar.zst" -C "$CMK_TEMPLATE_DIR"
+          go test -count=1 ./internal/clangup/templates ./internal/cmk -run 'Test(Templates|New|LauncherPlatforms)'
+      - name: Publish the tested tree and verify public downloads
+        env:
+          UPLOAD_ENDPOINT: ${{ vars.CLANGUP_UPLOAD_ENDPOINT }}
+        run: |
+          git fetch --depth=1 origin main
+          if [[ "$(git rev-parse HEAD:templates)" != "$(git rev-parse FETCH_HEAD:templates)" ]]; then
+            echo "A newer template tree has reached main. Skipping this publication."
+            exit 0
+          fi
+          cd "$RUNNER_TEMP"
+          digest=$(sha256sum templates.tar.zst | cut -d' ' -f1)
+          token=$(curl -fsS -H "Authorization: bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=clangup-r2-uploader" | jq -er .value)
+          echo "::add-mask::$token"
+          curl -fsS --retry 4 -H "Authorization: Bearer $token" -H "X-Template-SHA256: $digest" \
+            --data-binary @templates.tar.zst "${UPLOAD_ENDPOINT%/}/v1/templates:publish"
+          base=https://dl.clangup.dev/templates/v1
+          curl -fsS --retry 4 "$base/latest.json?rev=$GITHUB_SHA" |
+            jq -e --arg sha "$digest" '.sha256 == $sha and .commit == env.GITHUB_SHA'
+          curl -fsS --retry 4 "$base/$digest.tar.zst" -o published.tar.zst
+          cmp templates.tar.zst published.tar.zst

@@ -108,7 +108,7 @@ func SetDefault(prefix string) error {
 	if err != nil {
 		return err
 	}
-	return writeFileAtomic(path, append(contents, '\n'))
+	return WriteFileAtomic(path, append(contents, '\n'))
 }
 
 func ClearDefault() error {

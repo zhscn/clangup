@@ -12,6 +12,22 @@ import (
 	"github.com/zhscn/clangup/internal/clangup/toolchain"
 )
 
+// Run scaffold tests against the checkout or the unpacked CI release candidate.
+func TestMain(m *testing.M) {
+	root := os.Getenv("CMK_TEMPLATE_DIR")
+	if root == "" {
+		root = "../../templates"
+	}
+	abs, err := filepath.Abs(root)
+	if err != nil {
+		panic(err)
+	}
+	if err := os.Setenv("CMK_TEMPLATE_DIR", abs); err != nil {
+		panic(err)
+	}
+	os.Exit(m.Run())
+}
+
 func stubInitDetection(t *testing.T, toolchains []clangup.InstalledToolchain, launcher string) {
 	t.Helper()
 	prevToolchains := clangupHostToolchains

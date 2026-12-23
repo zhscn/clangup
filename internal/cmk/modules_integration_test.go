@@ -11,7 +11,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/zhscn/clangup/internal/cmk/cmakeproject"
 	"github.com/zhscn/clangup/internal/cmk/fileapi"
 )
 
@@ -124,6 +123,10 @@ func TestIntegrationNewModulesScaffoldLifecycle(t *testing.T) {
 		}
 	}
 
+	originalTest, err := os.ReadFile("tests/greet_test.cc")
+	if err != nil {
+		t.Fatal(err)
+	}
 	write("src/detail/secret.cppm", "module hello_mod:detail.secret;\nint secret_offset() { return 40; }\n")
 	write("src/math.cppm", "export module hello_mod:math;\nexport namespace hello_mod { int answer(); }\n")
 	write("src/math.cc", "module hello_mod:math.impl;\nimport :math;\nimport :detail.secret;\nnamespace hello_mod { int answer() { return secret_offset() + 2; } }\n")
@@ -165,7 +168,7 @@ func TestIntegrationNewModulesScaffoldLifecycle(t *testing.T) {
 	runCMK("modules", "check", "--strict-names")
 
 	// Removing a partition updates the library's file set on the next build.
-	write("tests/greet_test.cc", cmakeproject.Files("hello-mod", "hello_mod", "", nil)["tests/greet_test.cc"])
+	write("tests/greet_test.cc", string(originalTest))
 	write("src/hello_mod.cppm", "export module hello_mod;\nexport import :greet;\n")
 	for _, path := range []string{"src/math.cppm", "src/math.cc", "src/detail/secret.cppm"} {
 		if err := os.Remove(filepath.Join(proj, path)); err != nil {

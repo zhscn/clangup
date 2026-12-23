@@ -44,6 +44,8 @@ cmk run -c Asan
 cmk test
 ```
 
+On first use, `cmk new` downloads the [CMake and Buck2 templates](templates/README.md) from R2. The shared index stays fresh for 24 hours. Buck2 projects also fetch the selected rules via Git.
+
 New CMake projects pin CMake `4.5.1` and Ninja `1.13.2` in `cmk.yaml`. The first configure downloads and verifies both tools and records their SHA-256 digests in `cmk.lock` (commit both files). Pass `--modules` to scaffold a C++23 named module library, application, and CTest suite.
 
 For an existing CMake repository, generate `cmk.yaml` with `cmk init`, or run `cmk build`, `run`, `test`, `tu`, `fmt`, and `lint` directly against an already-configured build tree without `cmk.yaml`.
@@ -110,7 +112,7 @@ Browse the full [Documentation Index](docs/README.md), or jump directly to a top
 - **[Release policy](docs/releases.md)** — 1.x public interface guarantees, trying prereleases, checksum/attestation verification, and release publishing.
 - **[Linux libc++ module manifest](docs/internals/linux-libcxx-module-manifest.md)** — How `clangup` pairs static libc++ with its `libc++.modules.json` manifest on Linux.
 - **[Build configurations across C++ dependencies](docs/internals/cxx-build-configurations.md)** — Design notes comparing multi-configuration dependency graphs across Bazel, Cargo, CMake 4.5, `cmk`, and Buck2.
-- **Maintainer guides**: [Building toolchain channels](channels/README.md) · [Patched CMake & Ninja tools](tools/README.md) · [Docker builder & seed images](docker/clangup-seed/README.md) · [Embedded Buck2 template](buck2/README.md).
+- **Maintainer guides**: [Building toolchain channels](channels/README.md) · [Patched CMake & Ninja tools](tools/README.md) · [Docker builder & seed images](docker/clangup-seed/README.md) · [Project templates](templates/README.md) · [Buck2 examples and tests](buck2/README.md).
 
 ## License
 

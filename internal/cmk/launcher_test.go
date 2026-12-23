@@ -1,14 +1,16 @@
-package buck2
+package cmk
 
 import (
 	"bytes"
 	"encoding/json"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 )
 
 func TestLauncherPlatforms(t *testing.T) {
-	data, err := Files.ReadFile("template/buck2")
+	data, err := os.ReadFile(filepath.Join(os.Getenv("CMK_TEMPLATE_DIR"), "buck2/common/buck2"))
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -55,17 +55,17 @@ jobs:
           unpack https://dl.clangup.dev/releases/default/23.1.8-2/targets/x86_64-unknown-linux-gnu/toolchain.tar.zst 37615282f35e67c6d9c40d1162468702b21f7dbb21529aa78d327f186b811275 "$tools/llvm" 0
           echo "$tools/bin" >> "$GITHUB_PATH"
           echo "LLVM_PREFIX=$tools/llvm" >> "$GITHUB_ENV"
-          echo "BUCK2=$PWD/template/buck2" >> "$GITHUB_ENV"
+          echo "BUCK2=$GITHUB_WORKSPACE/templates/buck2/common/buck2" >> "$GITHUB_ENV"
       - name: Check the template tools
         run: |
-          ./template/buck2 --version
+          ../templates/buck2/common/buck2 --version
           "$LLVM_PREFIX/bin/clang++" --version
           "$LLVM_PREFIX/bin/clang-scan-deps" --version
 
       - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6
         with:
           go-version-file: go.mod
-      - name: Exercise the embedded starter and BXL tools
+      - name: Exercise the project starter and BXL tools
         working-directory: .
         run: go test -tags integration ./internal/cmk -run 'Test(NewBuckProject|BuckToolsIntegration)' -count=1
       - name: Verify remote execution and cache reuse
@@ -104,5 +104,5 @@ jobs:
         working-directory: buck2
         run: |
           g++ --version
-          ./template/buck2 --version
-          RULES_CPPM_GCC=1 BUCK2="$PWD/template/buck2" python3 tests/integration.py -k test_gcc
+          ../templates/buck2/common/buck2 --version
+          RULES_CPPM_GCC=1 BUCK2="$GITHUB_WORKSPACE/templates/buck2/common/buck2" python3 tests/integration.py -k test_gcc

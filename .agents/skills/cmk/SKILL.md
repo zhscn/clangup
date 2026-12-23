@@ -17,6 +17,12 @@ use the docs from the revision being edited.
 
 ## Project operations
 
+`cmk new` uses the shared template cache in `$CLANGUP_HOME/templates/v1/`.
+The first run downloads from R2. The index stays fresh for 24 hours.
+If a refresh fails offline, cmk warns and reuses the installed tree.
+Use `CMK_TEMPLATE_DIR` for a trusted local template tree. Buck2 also
+needs Git access to the selected rules_cppm tag.
+
 - Use `cmk new <name> -y` for a new project or `cmk init` to adopt an existing
   project when requested. In scripts, pass the executable target explicitly,
   as in `cmk run myapp -- --help`. Multiple executables trigger a picker
@@ -80,7 +86,7 @@ and `cmk lint src app tests`. Outside Git, `--all` walks the workspace.
 ## Buck2 projects
 
 Use `cmk new demo --buck2` in a new directory outside other Buck2 workspaces.
-cmk embeds the Buck2 project files and uses Git to copy the latest stable
+cmk copies the Buck2 template and uses Git to fetch the latest stable
 rules_cppm cell into `buck/rules_cppm/`. Use `--buck2=v0.5.0` for a fixed
 tag. Add `--gcc` for GCC 16. The Clang and GCC templates use Python 3.11+
 for build actions. Use the project's
@@ -280,13 +286,12 @@ that share dependencies.
 
 ## Developing cmk
 
-Maintain Buck2 presets, toolchains and inline tests in the repository's
-[Buck2 template](https://github.com/zhscn/clangup/tree/main/buck2).
-Edit `buck2/template/` for the base project and `buck2/gcc/` for GCC overrides.
-Update `buck2/embed.go` when adding a new top-level template input. The
-[template tests](https://github.com/zhscn/clangup/blob/main/docs/buck2/development.md#run-the-test-suite)
-read these directories directly. Rebuild cmk to test the embedded files with
-`cmk new demo --buck2` and `cmk new gnu --buck2 --gcc`.
+Maintain CMake and Buck2 starters under
+[templates/](https://github.com/zhscn/clangup/tree/main/templates).
+Each backend combines `common/` with a preset. Set
+`CMK_TEMPLATE_DIR="$PWD/templates"` at the repository root to try local
+changes with `cmk new`. The [template tests](https://github.com/zhscn/clangup/blob/main/docs/buck2/development.md#run-the-test-suite)
+use the checkout. The main branch publishes templates independently of CLI releases.
 
 Run development commands from the root of the clangup repository. The
 implementation lives in `internal/cmk` and the entry point in `cmd/cmk`.

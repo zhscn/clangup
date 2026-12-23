@@ -130,7 +130,7 @@ with a module. Buck2 follows this attribute when you run `buck2 test`.
 Prelude compiles the sources of a `cxx_test` as ordinary C++. A test TU
 that imports a named module needs a module-aware compile step.
 
-For a private function, the [starter macro](../../buck2/template/buck/testing/defs.bzl)
+For a private function, the [starter macro](../../templates/buck2/common/buck/testing/defs.bzl)
 keeps the test in the same translation unit. The [checksum implementation](../../buck2/example/net/checksum.cc)
 can call `update` directly without exposing it or importing the partition.
 
@@ -154,7 +154,7 @@ CPP_TEST_CASE("update accepts an empty buffer") {
 ```
 
 The starter enables tests in `debug` and disables them in `release`.
-When enabled, the macro adds a [macro-only header](../../buck2/template/buck/testing/test.h)
+When enabled, the macro adds a [macro-only header](../../templates/buck2/common/buck/testing/test.h)
 and defines `CPP_TEST` for the module. Each case puts a function pointer
 in a section dedicated to that module. Mach-O limits section names to 16 bytes,
 so the template derives a short name from the module name on both Mach-O and ELF.
@@ -182,7 +182,7 @@ The test consumes the module archive and inherits `exported_linker_flags`
 and `exported_post_linker_flags`. Keep options specific to the library's own
 link on the module and options specific to the test link in `test_kwargs`.
 
-The [runner](../../buck2/template/buck/testing/main.cc) executes all registered cases in
+The [runner](../../templates/buck2/common/buck/testing/main.cc) executes all registered cases in
 one process from the project root. Buck2 label filters such as
 `--include fast` select the entire target. Prelude reports the target as
 `gtest`. Executors that require GoogleTest enumeration need a compatible

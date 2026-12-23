@@ -17,8 +17,9 @@ import (
 	"go.yaml.in/yaml/v3"
 
 	"github.com/zhscn/clangup/internal/clangup"
+	"github.com/zhscn/clangup/internal/clangup/templates"
 	"github.com/zhscn/clangup/internal/clangup/toolchain"
-	"github.com/zhscn/clangup/internal/cmk/cmakeproject"
+	"github.com/zhscn/clangup/internal/cmk/project"
 )
 
 var (
@@ -916,15 +917,12 @@ func runNew(name string, options newOptions, in io.Reader, errOut io.Writer, int
 	if options.Modules {
 		moduleName = sanitizeModuleIdentifier(projectName)
 	}
-	files := cmakeproject.Files(projectName, moduleName, rendered, cmkModulesCMake)
-	for rel, content := range files {
-		path := filepath.Join(dir, rel)
-		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-			return err
-		}
-		if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
-			return err
-		}
+	root, err := templates.Ensure(errOut)
+	if err != nil {
+		return err
+	}
+	if err := project.CMake(dir, root, projectName, moduleName, rendered, cmkModulesCMake); err != nil {
+		return fmt.Errorf("creating CMake project: %w", err)
 	}
 	if err := exec.Command("git", "init", "-q", dir).Run(); err != nil {
 		fmt.Fprintln(errOut, "cmk: warning: git init failed:", err)

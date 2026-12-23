@@ -18,6 +18,7 @@ type Format int
 const (
 	Toolchain      Format = iota // tar.zst with the full compiler installation
 	Tool                         // tar.zst with a bin directory
+	Templates                    // tar.zst with plain project files
 	TarGzStripRoot               // tar.gz with an extra top-level directory
 )
 
@@ -40,7 +41,7 @@ func ExtractReader(file io.Reader, destination string, format Format) error {
 
 	var stream io.Reader
 	switch format {
-	case Toolchain, Tool:
+	case Toolchain, Tool, Templates:
 		decoder, err := zstd.NewReader(file)
 		if err != nil {
 			return err
@@ -61,6 +62,8 @@ func ExtractReader(file io.Reader, destination string, format Format) error {
 	entries, remaining := 100_000, int64(2<<30)
 	if format == Toolchain {
 		entries, remaining = 1_000_000, 20<<30
+	} else if format == Templates {
+		entries, remaining = 4096, 16<<20
 	}
 	tr := tar.NewReader(stream)
 	for {
@@ -82,6 +85,9 @@ func ExtractReader(file io.Reader, destination string, format Format) error {
 		name, err := entryName(header.Name, format)
 		if err != nil {
 			return err
+		}
+		if format == Templates && header.Typeflag != tar.TypeDir && header.Typeflag != tar.TypeReg && header.Typeflag != tar.TypeRegA {
+			return fmt.Errorf("unsupported template entry %q", name)
 		}
 		if header.Typeflag == tar.TypeDir {
 			if name != "." {

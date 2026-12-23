@@ -25,6 +25,8 @@ cmk test
 cmk run -c Asan
 ```
 
+The first `cmk new` downloads the [project templates](../../templates/README.md) from R2. The index is cached for 24 hours. If a refresh cannot reach R2, cmk can reuse an installed template. To create a project offline on a new machine, set `CMK_TEMPLATE_DIR` to a local copy of the template tree. `cmk init` only generates configuration and needs no template download.
+
 New projects pin `cmake.version: "4.5.1"` and `cmake.ninja: "1.13.2"` in `cmk.yaml`. The first configure downloads missing tools, verifies their SHA-256 digests, and records them per platform in `cmk.lock`. Commit both `cmk.yaml` and `cmk.lock`. Remove either version field to use that tool from `PATH`.
 
 For non-interactive scripts, pass `-y` and explicit flags. Use `--configs` to combine any of `asan`, `ubsan`, `tsan`, `fuzz`, `hardening` (applies libc++ `_LIBCPP_HARDENING_MODE_{DEBUG,FAST}` or libstdc++ `_GLIBCXX_ASSERTIONS` based on the toolchain), or `none`:

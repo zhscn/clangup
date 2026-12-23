@@ -13,11 +13,11 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/zhscn/clangup/internal/cmk/buckproject"
+	"github.com/zhscn/clangup/internal/cmk/project"
 )
 
 // Exercise the same external cell a standalone consumer loads. The checkout
-// supplies the rules. The project template comes from the cmk binary.
+// supplies the rules. The template supplies the workspace.
 func TestBuckToolsIntegration(t *testing.T) {
 	rules := os.Getenv("CMK_RULES_CPPM")
 	if rules == "" {
@@ -25,7 +25,7 @@ func TestBuckToolsIntegration(t *testing.T) {
 	}
 	work := t.TempDir()
 	root := filepath.Join(work, "demo")
-	if err := buckproject.Create(root, rules, false); err != nil {
+	if err := project.Buck(root, os.Getenv("CMK_TEMPLATE_DIR"), rules, false); err != nil {
 		t.Fatal(err)
 	}
 	t.Chdir(root)

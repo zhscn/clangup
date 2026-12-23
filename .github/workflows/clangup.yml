@@ -18,6 +18,7 @@ on:
       - cmd/**
       - internal/**
       - buck2/**
+      - templates/**
       - channels/**
       - go.mod
       - go.sum
@@ -40,6 +41,7 @@ on:
       - cmd/**
       - internal/**
       - buck2/**
+      - templates/**
       - channels/**
       - go.mod
       - go.sum

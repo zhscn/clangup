@@ -15,8 +15,9 @@ For individual tasks, jump to the [guides](#guides).
 ## Start a project
 
 Run cmk outside any existing Buck2 workspace and choose a new directory.
-The cmk binary embeds the launcher, configuration, toolchains, and example
-sources, fetches the latest stable `rules_cppm` release (`v0.5.0+`) via Git
+cmk copies the launcher, configuration, toolchains and example sources from
+the [shared template cache](../../templates/README.md#distribution). It
+fetches the latest stable `rules_cppm` release (`v0.5.0+`) via Git
 into `buck/rules_cppm/`, and initializes a Git repository. To pin the rules,
 use `--buck2=v0.5.0`. For GCC 16 add `--gcc`.
 
@@ -34,7 +35,7 @@ which defaults to `python3` on the execution platform. You also need the system 
 development files, [DotSlash](https://dotslash-cli.com/) on `PATH` and a
 matching LLVM installation. Use a local installation or
 [let Buck2 supply LLVM](workspace.md#let-buck2-supply-llvm) from a
-pinned archive. The [launcher](../../buck2/template/buck2) downloads Buck2 and its
+pinned archive. The [launcher](../../templates/buck2/common/buck2) downloads Buck2 and its
 bundled Prelude on first use. The [Linux workflow](../../.github/workflows/cmk-buck2.yml)
 pins a complete toolchain with Clang, clang-scan-deps, LLVM archive tools,
 LLD, compiler-rt and libc++ with its standard module sources.
@@ -65,7 +66,7 @@ build fails, see [workspace setup](workspace.md#check-a-configured-toolchain).
 
 ## How the targets fit together
 
-In `math/BUCK`, the [project testing macro](../../buck2/template/buck/testing/defs.bzl) combines
+In `math/BUCK`, the [project testing macro](../../templates/buck2/common/buck/testing/defs.bzl) combines
 `cxx_module` with a Prelude `cxx_test`. The project selects files with `glob()`.
 The module rule uses the target name as the module name. For a library with no inline
 tests, load `cxx_module` directly from `@rules_cppm//:defs.bzl`.
@@ -117,8 +118,8 @@ both the import scan and the compiled code.
 
 Add files under either package to extend its target. A nested `BUCK`
 starts a new package. The starter keeps presets and constraints in
-[buck/config/](../../buck2/template/buck/config/) and maps them to flags in
-[buck/toolchains/](../../buck2/template/buck/toolchains/). Updating the [rule cell](workspace.md#update-the-local-rule-cell)
+[buck/config/](../../templates/buck2/common/buck/config/) and maps them to flags in
+[buck/toolchains/](../../templates/buck2/common/buck/toolchains/). Updating the [rule cell](workspace.md#update-the-local-rule-cell)
 leaves those project choices intact. The starter enables inline tests in
 Debug and disables them in Release. Release uses ThinLTO with Clang and
 [`-flto` with GCC](extensions.md#gcc-backend).

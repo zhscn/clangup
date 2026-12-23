@@ -46,7 +46,7 @@ system_rust_toolchain(
 )
 ```
 
-The [pinned launcher](../../buck2/template/buck2) bundles a Prelude that
+The [pinned launcher](../../templates/buck2/common/buck2) bundles a Prelude that
 can use a stable rustc with its matching target standard library. Prelude
 sets [`RUSTC_BOOTSTRAP=1`](https://doc.rust-lang.org/unstable-book/compiler-environment-variables/RUSTC_BOOTSTRAP.html)
 on compiler actions to enable unstable options and internal attributes.
@@ -139,7 +139,7 @@ Prelude and named modules. Run these commands in the generated project.
 ./buck2 build //app:app -m asan
 ```
 
-For an existing starter, merge the [GCC preset](../../buck2/gcc/buck/)
+For an existing starter, merge the [GCC preset](../../templates/buck2/gcc/buck/)
 into `buck/`. Keep the runtime defaults in `config/backend.bzl` together with
 the matching registration in `toolchains/BUCK` and `toolchains/defs.bzl`.
 To select another installation, edit `buck/toolchains/BUCK`.
@@ -204,5 +204,5 @@ Use the [integration environment](development.md#run-the-test-suite) in
 `buck2` to test the GCC template.
 
 ```sh
-RULES_CPPM_GCC=1 BUCK2="$PWD/template/buck2" python3 tests/integration.py -k test_gcc
+RULES_CPPM_GCC=1 BUCK2="$PWD/../templates/buck2/common/buck2" python3 tests/integration.py -k test_gcc
 ```

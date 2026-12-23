@@ -1,10 +1,11 @@
 # Developing the Buck2 template
 
-Edit the [shared workspace](../../buck2/template/) and the selected
-[Clang](../../buck2/clang/) or [GCC](../../buck2/gcc/) preset
-directly. [Go embed](../../buck2/embed.go) packages both when you build cmk.
-The Python suite reads the files from the checkout, so you can test a preset
-before rebuilding the CLI.
+Edit the [shared workspace](../../templates/buck2/common/) and the selected
+[Clang](../../templates/buck2/clang/) or [GCC](../../templates/buck2/gcc/) preset
+directly. The Python suite reads the checkout. Set
+`CMK_TEMPLATE_DIR="$PWD/templates"` at the repository root when trying local
+edits with `cmk new`. See [template distribution](../../templates/README.md#distribution)
+for publication and caching.
 The integration suite combines these files with the `rules/` directory
 of a separate rules_cppm checkout. Use an absolute path to that checkout
 in `CMK_RULES_CPPM`. CI resolves the latest stable `vMAJOR.MINOR.PATCH`
@@ -35,13 +36,13 @@ suite below.
 
 | Area | Entry points |
 | --- | --- |
-| Project creation and public API | [Starter](../../internal/cmk/buckproject/create.go), [target definitions](https://github.com/zhscn/rules_cppm/blob/main/rules/defs.bzl) |
+| Project creation and public API | [Starter](../../internal/cmk/project/create.go), [target definitions](https://github.com/zhscn/rules_cppm/blob/main/rules/defs.bzl) |
 | Compile requirements and published outputs | [outputs](https://github.com/zhscn/rules_cppm/blob/main/rules/outputs.bzl), [providers](https://github.com/zhscn/rules_cppm/blob/main/rules/providers.bzl), [Prelude interop](https://github.com/zhscn/rules_cppm/blob/main/rules/native.bzl) |
-| Configuration and compiler arguments | [Aliases](../../buck2/template/buck/config/defs.bzl), [toolchain](../../buck2/clang/buck/toolchains/defs.bzl), [module tools](https://github.com/zhscn/rules_cppm/blob/main/rules/toolchain.bzl) |
+| Configuration and compiler arguments | [Aliases](../../templates/buck2/common/buck/config/defs.bzl), [toolchain](../../templates/buck2/clang/buck/toolchains/defs.bzl), [module tools](https://github.com/zhscn/rules_cppm/blob/main/rules/toolchain.bzl) |
 | Modules and links | [Scanning and compilation](https://github.com/zhscn/rules_cppm/blob/main/rules/compile.bzl), [graph](https://github.com/zhscn/rules_cppm/blob/main/rules/graph.bzl), [planning](https://github.com/zhscn/rules_cppm/blob/main/rules/modules.bzl), [standard modules](https://github.com/zhscn/rules_cppm/blob/main/rules/stdlib.bzl) |
-| Inline tests | [Project macro](../../buck2/template/buck/testing/defs.bzl), [registration](../../buck2/template/buck/testing/test.h), [runner](../../buck2/template/buck/testing/main.cc) |
+| Inline tests | [Project macro](../../templates/buck2/common/buck/testing/defs.bzl), [registration](../../templates/buck2/common/buck/testing/test.h), [runner](../../templates/buck2/common/buck/testing/main.cc) |
 | Dependencies | [Prelude source examples and prebuilt SDKs](dependencies.md) |
-| GCC backend | [Toolchain](../../buck2/gcc/buck/toolchains/defs.bzl), [Mapper](https://github.com/zhscn/rules_cppm/blob/main/rules/artifacts.bzl), [Standard library](https://github.com/zhscn/rules_cppm/blob/main/rules/stdlib.py) |
+| GCC backend | [Toolchain](../../templates/buck2/gcc/buck/toolchains/defs.bzl), [Mapper](https://github.com/zhscn/rules_cppm/blob/main/rules/artifacts.bzl), [Standard library](https://github.com/zhscn/rules_cppm/blob/main/rules/stdlib.py) |
 
 ## Run the test suite
 
@@ -55,7 +56,7 @@ llvm-dwarfdump, llvm-profdata and llvm-cov. Use the matching gcov for GCC tests.
 
 ```sh
 export CMK_RULES_CPPM=/path/to/rules_cppm
-export BUCK2="$PWD/buck2/template/buck2"
+export BUCK2="$PWD/templates/buck2/common/buck2"
 export LLVM_PREFIX=/opt/llvm
 go test -tags integration ./internal/cmk -run 'Test(NewBuckProject|BuckToolsIntegration)'
 cd buck2

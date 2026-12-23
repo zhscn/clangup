@@ -26,9 +26,15 @@ var objectKeyPattern = regexp.MustCompile(`^[A-Za-z0-9._~-]+(?:/[A-Za-z0-9._~-]+
 // integrity errors. Only the former can indicate a superseded release.
 var ErrNotFound = errors.New("404 Not Found")
 
+// ErrUnavailable identifies temporary server failures for callers with an offline cache.
+var ErrUnavailable = errors.New("repository unavailable")
+
 func responseError(location string, response *http.Response) error {
 	if response.StatusCode == http.StatusNotFound {
 		return fmt.Errorf("GET %s: %w", location, ErrNotFound)
+	}
+	if response.StatusCode >= 500 || response.StatusCode == http.StatusTooManyRequests {
+		return fmt.Errorf("GET %s: %s: %w", location, response.Status, ErrUnavailable)
 	}
 	return fmt.Errorf("GET %s: %s", location, response.Status)
 }
@@ -109,7 +115,7 @@ func (client *Client) SyncIndex() (*Index, error) {
 	if err != nil {
 		return nil, err
 	}
-	if err := writeFileAtomic(path, append(contents, '\n')); err != nil {
+	if err := WriteFileAtomic(path, append(contents, '\n')); err != nil {
 		return nil, err
 	}
 	return &index, nil
@@ -319,7 +325,7 @@ func fileIdentity(path string) (string, int64, error) {
 
 func FileIdentity(path string) (string, int64, error) { return fileIdentity(path) }
 
-func writeFileAtomic(path string, contents []byte) error {
+func WriteFileAtomic(path string, contents []byte) error {
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		return err
 	}
