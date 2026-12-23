@@ -18,8 +18,12 @@ on:
       seed_identity:
         type: string
         required: true
+      profile_run_id:
+        type: string
+        default: ''
 
 permissions:
+  actions: read
   contents: read
   packages: read
 
@@ -32,6 +36,7 @@ env:
 
 jobs:
   instrumented:
+    if: inputs.profile_run_id == ''
     runs-on: ${{ inputs.runner }}
     timeout-minutes: ${{ inputs.runner == 'ubuntu-24.04-arm' && 480 || 360 }}
     steps:
@@ -63,6 +68,9 @@ jobs:
 
   final:
     needs: profile
+    if: >-
+      !cancelled() && (needs.profile.result == 'success' ||
+      (inputs.profile_run_id != '' && needs.profile.result == 'skipped'))
     runs-on: ${{ inputs.runner }}
     timeout-minutes: ${{ inputs.runner == 'ubuntu-24.04-arm' && 480 || 360 }}
     steps:
@@ -71,10 +79,14 @@ jobs:
         with:
           name: ${{ inputs.channel }}-profile-Debug-${{ inputs.target }}
           path: out/profile-Debug
+          github-token: ${{ inputs.profile_run_id != '' && github.token || '' }}
+          run-id: ${{ inputs.profile_run_id || github.run_id }}
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           name: ${{ inputs.channel }}-profile-Release-${{ inputs.target }}
           path: out/profile-Release
+          github-token: ${{ inputs.profile_run_id != '' && github.token || '' }}
+          run-id: ${{ inputs.profile_run_id || github.run_id }}
       - uses: ./.github/actions/llvm-stage
         with:
           stage: final

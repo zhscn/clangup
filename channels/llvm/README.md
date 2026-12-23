@@ -25,6 +25,10 @@ uses the installed Clang to build libc++. It keeps ABI objects out of
 The relocatable `clang++.cfg` uses `-B` to locate the module manifest and
 `-L` to select the corresponding library. The SDK supplies `-lc++abi`.
 
+When invoking the packaged Clang directly, pass
+`-isysroot "$(xcrun --sdk macosx --show-sdk-path)"` so it can find the
+system headers and library stubs for the selected Xcode installation.
+
 After unpacking the archive, the workflow [checks the linked libraries](../build/verify-macos-libcxx.sh),
 passes a string across the SDK boundary and catches exceptions thrown in
 each direction. The [CMake probe](../build/verify-cmake-modules.sh) requires
@@ -55,18 +59,21 @@ redeclaration case with full and reduced BMIs under a timeout.
 ## Running a release
 
 Run **default channel** or **libcxx channel** on `main` to publish three targets.
-Leave `reuse_run_id` empty for a full build. If both Linux packages completed
-and macOS needs another build, enter the original run ID while its artifacts
-are available. This skips Linux compilation and BOLT sampling. All macOS
-stages run again with Xcode 27.2 so the same compiler produces and consumes
-the profiles.
+Leave `reuse_run_id` empty for a full build. To retry macOS after both Linux
+packages have finished, enter the ID of the original completed run of the
+same channel on `main` while its artifacts are available.
 
-The workflow accepts packages from a completed run of the same channel
-dispatched on `main`. Before rebuilding macOS, the workflow compares the
-Linux build scripts and seed version, checks the source and patch hashes against the
-[current release inputs](../README.md), and verifies each archive and
-manifest. The CI build records retain the original commit for each
-imported package.
+The workflow compares the stage scripts and seed version, checks the source
+and patch hashes against the [current release inputs](../README.md), and
+verifies both Linux archives and manifests. It skips Linux compilation and
+BOLT sampling and retains the original commit in each package's build record.
+
+The macOS `final` job can start directly from the original run's Debug and
+Release PGO profiles. The shared stage action pins Xcode 27.2 for training
+and compilation. If either profile is missing or expired, or the macOS
+training inputs have changed, the workflow builds an instrumented compiler
+and trains both profiles again. The final build always runs the runtime
+and module checks before publication.
 
 ## Profile-guided optimization
 

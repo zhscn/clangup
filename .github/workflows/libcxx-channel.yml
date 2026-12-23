@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       reuse_run_id:
-        description: "Use Linux packages from this main run and rebuild macOS only (blank builds all targets)"
+        description: "Reuse Linux packages and compatible macOS PGO profiles from this main run (blank builds all targets)"
         type: string
         required: false
 

@@ -3,6 +3,7 @@ set -euo pipefail
 
 prefix=$(cd "${1:?missing toolchain prefix}" && pwd -P)
 compiler="$prefix/bin/clang++"
+sdk=$(xcrun --sdk macosx --show-sdk-path)
 manifest=$("$compiler" -std=c++23 -print-library-module-manifest-path)
 if [[ ! "$manifest" -ef "$prefix/lib/libc++.modules.json" ]]; then
     echo "Unexpected libc++ module manifest: $manifest" >&2
@@ -45,9 +46,9 @@ int main() {
 }
 CPP
 
-# Exercise both directions across a real Apple SDK library boundary.
-xcrun clang++ -std=c++20 -dynamiclib library.cc -o libsdk.dylib
-"$compiler" -std=c++20 client.cc ./libsdk.dylib -o client
+# The standalone LLVM driver needs the SDK for system headers and library stubs.
+xcrun clang++ -isysroot "$sdk" -std=c++20 -dynamiclib library.cc -o libsdk.dylib
+"$compiler" -isysroot "$sdk" -std=c++20 client.cc ./libsdk.dylib -o client
 deps=$(otool -L client)
 if [[ $deps != *"/usr/lib/libc++abi.dylib"* || $deps == *"/usr/lib/libc++."* ]]; then
     echo "Expected static libc++ and system libc++abi: $deps" >&2
