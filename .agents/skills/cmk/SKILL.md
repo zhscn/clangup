@@ -18,7 +18,9 @@ use the docs from the revision being edited.
 ## Project operations
 
 `cmk new` uses the shared template cache in `$CLANGUP_HOME/templates/v1/`.
-The first run downloads from R2. The index stays fresh for 24 hours.
+The first run downloads from R2. The index stays fresh for 24 hours by default.
+Set `CMK_TEMPLATE_TTL` to a duration such as `30m` or `48h`, or use `0` to
+refresh the index on every creation. An unchanged digest reuses the installed files.
 If a refresh fails offline, cmk warns and reuses the installed tree.
 Use `CMK_TEMPLATE_DIR` for a trusted local template tree. Buck2 also
 needs Git access to the selected rules_cppm tag.

@@ -474,7 +474,8 @@ Removed releases listed under `channels.<channel>.deleted` report `release_delet
 
 | Variable | Default | Purpose |
 | --- | --- | --- |
-| `CMK_TEMPLATE_DIR` | Unset | Use a local [template tree](../templates/README.md) for `cmk new`. By default cmk checks the R2 index at most once per 24 hours after a successful refresh and uses verified files in `$CLANGUP_HOME/templates/v1/`. Buck2 still fetches `rules_cppm` via Git. |
+| `CMK_TEMPLATE_DIR` | Unset | Use a local [template tree](../templates/README.md) for `cmk new`. This bypasses the R2 template cache. Buck2 still fetches `rules_cppm` via Git. |
+| `CMK_TEMPLATE_TTL` | `24h` | Lifetime of the template index in `$CLANGUP_HOME/templates/v1/`. Use a non-negative Go duration such as `30m` or `48h`. Set `0` to check R2 on every `cmk new`. An unchanged digest reuses the installed files. |
 | `CMK_STORE_DIR` | `$XDG_DATA_HOME/cmk/store` or `~/.local/share/cmk/store` | Content-addressed dependency store (`<name>-<stamp16>`), `.locks/`, and mutable `dev/` entries |
 | `CMK_CACHE_DIR` | `$XDG_CACHE_HOME/cmk` or `~/.cache/cmk` | Shared cache root (downloaded dependency archives live under `downloads/`; Buck2 BXL git bundles live under `<UserCacheDir>/cmk/bxl/`) |
 | `CMK_DEFAULT_JOBS` | `max(NumCPU - 1, 1)` | Default parallelism when `-j/--jobs` is omitted |

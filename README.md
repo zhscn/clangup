@@ -44,7 +44,7 @@ cmk run -c Asan
 cmk test
 ```
 
-On first use, `cmk new` downloads the [CMake and Buck2 templates](templates/README.md) from R2. The shared index stays fresh for 24 hours. Buck2 projects also fetch the selected rules via Git.
+On first use, `cmk new` downloads the [CMake and Buck2 templates](templates/README.md) from R2. The shared index stays fresh for 24 hours by default (`CMK_TEMPLATE_TTL`). Buck2 projects also fetch the selected rules via Git.
 
 New CMake projects pin CMake `4.5.1` and Ninja `1.13.2` in `cmk.yaml`. The first configure downloads and verifies both tools and records their SHA-256 digests in `cmk.lock` (commit both files). Pass `--modules` to scaffold a C++23 named module library, application, and CTest suite.
 

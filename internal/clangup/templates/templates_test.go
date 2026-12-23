@@ -51,6 +51,7 @@ func bundle(t *testing.T, extra *tar.Header) []byte {
 }
 
 func TestTemplatesCache(t *testing.T) {
+	t.Setenv("CMK_TEMPLATE_TTL", "")
 	dir := t.TempDir()
 	path := filepath.Join(dir, "latest.json")
 	data := bundle(t, nil)
@@ -160,9 +161,11 @@ func TestTemplatesCache(t *testing.T) {
 }
 
 func TestTemplatesRefresh(t *testing.T) {
+	t.Setenv("CMK_TEMPLATE_TTL", "48h")
 	dir := t.TempDir()
 	var current atomic.Value
-	current.Store(bundle(t, nil))
+	original := bundle(t, nil)
+	current.Store(original)
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		data := current.Load().([]byte)
 		if r.URL.Path == "/latest.json" {
@@ -177,10 +180,15 @@ func TestTemplatesRefresh(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := os.Chtimes(filepath.Join(dir, "latest.json"), time.Unix(0, 0), time.Unix(0, 0)); err != nil {
+	at := time.Now().Add(-25 * time.Hour)
+	if err := os.Chtimes(filepath.Join(dir, "latest.json"), at, at); err != nil {
 		t.Fatal(err)
 	}
 	current.Store(bundle(t, &tar.Header{Name: "cmake/common/bad", Typeflag: tar.TypeSymlink, Linkname: ".gitignore"}))
+	if root, err := load(); err != nil || root != first {
+		t.Fatalf("48h cache = %q, %v", root, err)
+	}
+	t.Setenv("CMK_TEMPLATE_TTL", "30m")
 	if _, err := load(); err == nil {
 		t.Fatal("accepted symlink")
 	}
@@ -195,10 +203,27 @@ func TestTemplatesRefresh(t *testing.T) {
 	if err := check(first); err != nil {
 		t.Fatal(err)
 	}
+	t.Setenv("CMK_TEMPLATE_TTL", "0")
+	current.Store(original)
+	if root, err := load(); err != nil || root != first {
+		t.Fatalf("forced refresh = %q, %v", root, err)
+	}
+}
+
+func TestTemplatesInvalidTTL(t *testing.T) {
+	t.Setenv("CMK_TEMPLATE_DIR", "")
+	t.Setenv("CLANGUP_HOME", t.TempDir())
+	for _, value := range []string{"-1h", "12", "invalid"} {
+		t.Setenv("CMK_TEMPLATE_TTL", value)
+		if _, err := Ensure(io.Discard); err == nil || !strings.Contains(err.Error(), "CMK_TEMPLATE_TTL") {
+			t.Fatalf("CMK_TEMPLATE_TTL=%q: %v", value, err)
+		}
+	}
 }
 
 func TestTemplatesLocalOverride(t *testing.T) {
 	dir := t.TempDir()
+	t.Setenv("CMK_TEMPLATE_TTL", "ignored")
 	t.Setenv("CMK_TEMPLATE_DIR", dir)
 	t.Setenv("CLANGUP_HOME", dir)
 	root, err := Ensure(io.Discard)

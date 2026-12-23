@@ -18,7 +18,7 @@ import (
 )
 
 const baseURL = "https://dl.clangup.dev/templates/v1/"
-const lifetime = 24 * time.Hour
+const defaultTTL = 24 * time.Hour
 
 type index struct {
 	SHA256 string `json:"sha256"`
@@ -47,13 +47,21 @@ func Ensure(stderr io.Writer) (string, error) {
 }
 
 func ensure(client *toolchain.Client, base, dir string, stderr io.Writer) (string, error) {
+	ttl := defaultTTL
+	if value := os.Getenv("CMK_TEMPLATE_TTL"); value != "" {
+		duration, err := time.ParseDuration(value)
+		if err != nil || duration < 0 {
+			return "", fmt.Errorf("invalid CMK_TEMPLATE_TTL %q, expected a non-negative duration such as 30m, 24h or 0", value)
+		}
+		ttl = duration
+	}
 	lock, _, err := filelock.Acquire(filepath.Join(dir, ".lock"), true)
 	if err != nil {
 		return "", err
 	}
 	defer lock.Close()
 	path := filepath.Join(dir, "latest.json")
-	cached, fresh := readIndex(path)
+	cached, fresh := readIndex(path, ttl)
 	if fresh {
 		return install(client, base, dir, cached.SHA256)
 	}
@@ -94,7 +102,7 @@ func ensure(client *toolchain.Client, base, dir string, stderr io.Writer) (strin
 	return root, nil
 }
 
-func readIndex(path string) (index, bool) {
+func readIndex(path string, ttl time.Duration) (index, bool) {
 	data, err := os.ReadFile(path)
 	var cached index
 	if err != nil || json.Unmarshal(data, &cached) != nil || !digestPattern.MatchString(cached.SHA256) {
@@ -105,7 +113,7 @@ func readIndex(path string) (index, bool) {
 		return cached, false
 	}
 	age := time.Since(info.ModTime())
-	return cached, age >= 0 && age < lifetime
+	return cached, age >= 0 && age < ttl
 }
 
 func install(client *toolchain.Client, base, dir, digest string) (string, error) {

@@ -52,8 +52,10 @@ placeholders compatible with existing v1 clients.
 
 The [clangup installer](../internal/clangup/templates/templates.go) stores
 the index and verified trees under `$CLANGUP_HOME/templates/v1/`.
-It checks the index on first use and again on the first creation at least
-24 hours after a successful refresh. An unchanged digest reuses the tree.
+By default, the first `cmk new` after 24 hours refreshes the index.
+Set `CMK_TEMPLATE_TTL` to a non-negative Go duration such as `30m` or `48h`
+to change this interval. Use `CMK_TEMPLATE_TTL=0 cmk new demo` to check
+R2 immediately. An unchanged digest reuses the installed tree.
 If the service is unreachable, cmk warns and uses the previous installation
 when available. A failed refresh leaves the index timestamp unchanged.
 A checksum mismatch stops creation.
