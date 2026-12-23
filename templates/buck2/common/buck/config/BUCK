@@ -21,5 +21,4 @@ constraint(
 
 constraint(name = "exceptions", default = "on", values = ["on", "off"], visibility = ["PUBLIC"])
 constraint(name = "rtti", default = "on", values = ["on", "off"], visibility = ["PUBLIC"])
-constraint(name = "tests", default = "on", values = ["on", "off"], visibility = ["PUBLIC"])
 constraint(name = "coverage", default = "off", values = ["on", "off"], visibility = ["PUBLIC"])

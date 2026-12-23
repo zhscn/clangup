@@ -153,8 +153,8 @@ set `runtime_dependency_handling = "symlink"` on the Prelude C++ toolchain.
 This gives `cxx_binary`, `cxx_module_binary` and `cxx_test` the same default.
 Pass `None` to `default_toolchains` or `gcc_toolchains` to keep the base
 toolchain policy. A target can override the setting with its own
-`runtime_dependency_handling` attribute. For inline tests, set it in
-`test_kwargs`.
+`runtime_dependency_handling` attribute. For a module test, set it on the
+`cxx_module_binary` that builds the test executable.
 
 For deployment, inspect
 `readelf -d` on the executable and each shared library. Preserve the

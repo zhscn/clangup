@@ -80,7 +80,7 @@ func TestNewBuckProjectVersions(t *testing.T) {
 			"remote", "buck/platforms/BUCK", "buck/platforms/defs.bzl",
 			"buck/config/BUCK", "buck/config/backend.bzl", "buck/config/defs.bzl",
 			"buck/toolchains/defs.bzl", "math/math.cppm", "app/main.cc",
-			"buck/testing/main.cc", "buck/toolchains/common.bzl",
+			"math/square.cc", "math/test.cc", "vendor/gtest/BUCK", "buck/toolchains/common.bzl",
 		} {
 			info, err := os.Stat(filepath.Join(tc.dir, file))
 			if err != nil || (file == "buck2" && info.Mode()&0111 == 0) {

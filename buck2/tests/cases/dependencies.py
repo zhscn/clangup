@@ -171,7 +171,7 @@ class Dependencies:
             ".buckconfig", config.replace("[cells]", "[cells]\ncalc = vendor/calc")
         )
         shutil.copytree(repo, self.work / "vendor/calc")
-        self.replace("vendor/calc/math/math.cppm", "return n * n;", "return n * n + 1;")
+        self.replace("vendor/calc/math/square.cc", "return x * y;", "return x * y + 1;")
         self.assert_program("//app:app", 1, *RELEASE)
 
     def test_source_cell_diamond(self):

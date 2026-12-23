@@ -94,26 +94,24 @@ class Remote(Workspace):
         self.assertEqual(actions.get("cpp_compile"), {"Re"}, actions)
 
         self.assertEqual(
-            self.executors("test", "@remote", "//math:math")["test.run"], {"Local"}
+            self.executors("test", "@remote", "//math:integration")["test.run"], {"Local"}
         )
         self.replace(
             "math/BUCK",
-            'name = "math",',
-            """name = "math",
-    test_kwargs = {
-        "remote_execution": {
-            "capabilities": json.decode(read_root_config("remote", "properties", "{}")),
-            "use_case": "buck2-default",
-        },
-    } if read_root_config("build", "execution_platforms") == "root//buck/platforms:remote" else {},""",
+            'name = "integration",',
+            """name = "integration",
+    remote_execution = {
+        "capabilities": json.decode(read_root_config("remote", "properties", "{}")),
+        "use_case": "buck2-default",
+    } if read_root_config("build", "execution_platforms") == "root//buck/platforms:remote" else None,""",
         )
         self.assertEqual(
-            self.executors("test", "@remote", "//math:math")["test.run"], {"Re"}
+            self.executors("test", "@remote", "//math:integration")["test.run"], {"Re"}
         )
 
         actions = self.executors("build", "//app:app")
         self.assertEqual(actions.get("cpp_compile"), {"Local"}, actions)
-        self.assertEqual(self.executors("test", "//math:math")["test.run"], {"Local"})
+        self.assertEqual(self.executors("test", "//math:integration")["test.run"], {"Local"})
         for command in ("check", "impact"):
             subprocess.run(
                 ["cmk", command, "//app:app"],

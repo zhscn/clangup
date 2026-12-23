@@ -1,9 +1,10 @@
-load("//buck/testing:defs.bzl", "tested_cxx_module")
+load("@rules_cppm//:defs.bzl", "cxx_module")
 
-tested_cxx_module(
+cxx_module(
     name = "net",
     srcs = glob(["**/*.cppm", "**/*.cc"]),
     headers = glob(["**/*.h", "**/*.hpp"]),
     deps = ["//example/vendor:zlib"],
+    tests = ["//example/app:check"],
     visibility = ["PUBLIC"],
 )

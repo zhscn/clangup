@@ -67,10 +67,10 @@ class Linking:
         self.write("math/data.txt", "42")
         self.replace(
             "math/BUCK",
-            "tested_cxx_module(",
+            "cxx_module(",
             """
 cxx_flags(name="common", compiler_flags=["-DSHARED=1"])
-tested_cxx_module(
+cxx_module(
     flags=[":common"],
     lang_compiler_flags={"cxx": ["-DLANG=1"]},
     lang_preprocessor_flags={"cxx": ["-DPP=1"]},
@@ -81,25 +81,30 @@ tested_cxx_module(
     post_linker_flags=["-lm"],
     local_linker_flags=["-lm"],
     exported_post_linker_flags=["-lm"],
-    test_kwargs={"env": {"CHECK": "yes"}, "args": ["--smoke"], "contacts": ["dev"],
-                 "remote_execution": "disabled", "supports_test_execution_caching": False,
-                 "network_access": "all", "test_rule_timeout_ms": 30000, "run_test_separately": True},
 """,
         )
         self.replace(
             "math/math.cppm",
             "export module math;",
-            """export module math;
-static_assert(SHARED && LANG && PP);
-extern "C" char *getenv(const char*);""",
+            "export module math;\nstatic_assert(SHARED && LANG && PP);",
         )
-        self.replace("math/math.cppm", "== 9", '== 9 && getenv("CHECK") != nullptr')
+        self.replace(
+            "math/BUCK",
+            'name = "integration",',
+            'name = "integration", env = {"CHECK": "yes"},',
+        )
+        self.replace(
+            "math/test.cc",
+            "import math;",
+            'import math;\nextern "C" char *getenv(const char*);',
+        )
+        self.replace("math/test.cc", "!= 9", '!= 9 || getenv("CHECK") == nullptr')
         self.replace(
             "app/BUCK",
             "cxx_module_binary(",
             'cxx_module_binary(binary_linker_flags=["-lm"], post_linker_flags=["-Wl,--defsym=after_deps=42"],',
         )
-        self.buck2("test", "//math:math")
+        self.buck2("test", "//math:integration")
         self.buck2("run", "//app:app")
         self.assertIn(
             "after_deps",
@@ -377,13 +382,15 @@ extern "C" char *getenv(const char*);""",
             providers = self.buck2("audit", "providers", target, "--list")
             for name in [
                 "DistInfo",
-                "LinkCommandDebugOutputInfo"
-                if target == "//app:app"
-                else "ExternalRunnerTestInfo",
+                "LinkCommandDebugOutputInfo",
                 "CxxCompilationDbInfo",
                 "RunInfo",
             ]:
                 self.assertIn(" - " + name, providers)
+        self.assertIn(
+            "ExternalRunnerTestInfo",
+            self.buck2("audit", "providers", "//math:integration", "--list"),
+        )
         self.replace(
             "math/BUCK",
             'name = "math",',
@@ -423,12 +430,12 @@ extern "C" char *getenv(const char*);""",
         self.assertIn("$ORIGIN", paths("//app:app"))
         self.buck2("run", "//app:app")
 
-    def test_inline_link_flags(self):
+    def test_module_link_flags(self):
         self.write(
             "subject/BUCK",
             """
-            load("//buck/testing:defs.bzl", "tested_cxx_module")
-            tested_cxx_module(
+            load("@rules_cppm//:defs.bzl", "cxx_module", "cxx_module_binary")
+            cxx_module(
                 name="subject", srcs=["subject.cppm"], preferred_linkage="shared",
                 target_compatible_with=["root//buck/config:compilation_mode[dbg]"],
                 local_linker_flags=["-Wl,--defsym=library_only=1"],
@@ -436,24 +443,22 @@ extern "C" char *getenv(const char*);""",
                 exported_post_linker_flags=["-Wl,--defsym=exported_post=1"],
                 linker_flags=["-Wl,--defsym=common_flag=1"],
                 post_linker_flags=["-Wl,--defsym=common_post=1"],
-                test_kwargs={
-                    "linker_flags": ["-Wl,--defsym=test_flag=1"],
-                    "binary_linker_flags": ["-Wl,--defsym=test_binary=1"],
-                },
+            )
+            cxx_module_binary(
+                name="subject-test", srcs=["test.cc"], deps=[":subject"],
+                linker_flags=["-Wl,--defsym=test_flag=1"],
+                binary_linker_flags=["-Wl,--defsym=test_binary=1"],
             )
             """,
         )
         self.write(
             "subject/subject.cppm",
-            """
-            export module subject;
-            export int value() { return 42; }
-            #ifdef CPP_TEST
-            CPP_TEST_CASE("value") { CPP_CHECK(value() == 42); }
-            #endif
-            """,
+            "export module subject;\nexport int value() { return 42; }",
         )
-        self.buck2("test", "//subject:subject")
+        self.write(
+            "subject/test.cc", "import subject;\nint main() { return value() != 42; }"
+        )
+        self.assert_program("//subject:subject-test", 0)
         for label, runner in [
             ("//subject:subject[shared]", False),
             ("//subject:subject-test", True),
@@ -472,47 +477,47 @@ extern "C" char *getenv(const char*);""",
         self.replace("subject/BUCK", "target_compatible_with", "compatible_with")
         self.buck2("targets", "//subject:subject", error="Use target_compatible_with")
 
-    def test_inline_exported_library(self):
+    def test_module_exported_library(self):
         self.replace(
             "math/BUCK",
             'name = "math",',
             'name = "math", exported_linker_flags = ["-lz"],',
         )
         self.replace(
-            "math/math.cppm",
-            "export module math;",
-            'export module math;\nextern "C" const char *zlibVersion();',
+            "math/square.cc",
+            "module math:square.impl;",
+            'module math:square.impl;\nextern "C" const char *zlibVersion();',
         )
         self.replace(
-            "math/math.cppm", "return n * n;", "return zlibVersion() ? n * n : 0;"
+            "math/square.cc", "return x * y;", "return zlibVersion() ? x * y : 0;"
         )
         self.assert_program("//app:app", 0)
-        self.buck2("test", "//math:math")
+        self.buck2("test", "//math:integration")
 
-    def test_shared_inline_link(self):
+    def test_shared_module_consumer(self):
         self.use_starter()
         self.write(
             "ops/BUCK",
             'cxx_library(name="ops", srcs=["square.cc"], preferred_linkage="shared", visibility=["PUBLIC"])',
         )
         self.write("ops/square.cc", "int multiply(int x) { return x * x; }")
+        self.replace("math/BUCK", "deps = select(", 'deps = ["//ops:ops"] + select(')
         self.replace(
-            "math/math.cppm",
-            "export int square(int n) { return n * n; }",
-            'extern "C++" int multiply(int);\nexport int square(int n) { return multiply(n); }',
+            "math/square.cc",
+            "int square(int n) { return multiply(n, n); }",
+            'extern "C++" int multiply(int);\nint square(int n) { return multiply(n); }',
         )
         self.replace(
             "math/BUCK",
             'name = "math",',
             # The executable's RUNPATH only applies to its direct dependencies.
-            'name = "math", preferred_linkage = "shared", deps = ["//ops:ops"], '
+            'name = "math", preferred_linkage = "shared", '
             'linker_flags = ["-Wl,-rpath,$ORIGIN"],',
         )
         self.buck2("run", "//app:app")
-        self.buck2("test", "//math:math")
-        self.assert_units([], [])
-        self.replace("math/math.cppm", "== 9", "== 8")
-        self.buck2("test", "//math:math", error="check failed")
+        self.buck2("test", "//math:integration")
+        self.replace("math/test.cc", "!= 9", "!= 8")
+        self.buck2("test", "//math:integration", error="1 TESTS FAILED")
 
     def test_link_only_module(self):
         self.write(

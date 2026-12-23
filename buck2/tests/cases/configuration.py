@@ -272,15 +272,16 @@ genrule(
             ("fastbuild", []),
             ("release", ["-O2", "-DNDEBUG"]),
         ]:
-            (entry,) = self.read("//math:math[compilation-database]", "-m", modifier)
-            for option in ("-g", "-O2", "-DNDEBUG"):
-                self.assertEqual(option in entry["arguments"], option in flags)
+            entries = self.read("//math:math[compilation-database]", "-m", modifier)
+            for entry in entries:
+                for option in ("-g", "-O2", "-DNDEBUG"):
+                    self.assertEqual(option in entry["arguments"], option in flags)
         self.write("native/BUCK", 'cxx_library(name="lib", srcs=["a.c", "b.cc"])')
         self.write("native/a.c", "int a(void) { return 1; }")
         self.write("native/b.cc", "int b() { return 2; }")
         for target in ("//native:lib", "//math:math"):
             entries = self.read(target + "[compilation-database]", *RELEASE)
-            self.assertEqual(len(entries), 2 if target == "//native:lib" else 1)
+            self.assertEqual(len(entries), 2)
             for entry in entries:
                 options = [arg for arg in entry["arguments"] if arg.startswith("-O")]
                 last = "-O0" if entry["file"].endswith(".c") else "-O3"
@@ -382,7 +383,7 @@ genrule(
         self.assertEqual(configured(lib), configured(app, *RELEASE))
         self.buck2("build", lib, app)
         self.assertEqual(
-            sum(a.startswith("cpp_compile root//math:math ") for a in self.actions()), 2
+            sum(a.startswith("cpp_compile root//math:math ") for a in self.actions()), 4
         )
         self.assertIn("-DNDEBUG", command(lib))
         self.assertNotIn("-DNDEBUG", command(app))
@@ -587,7 +588,6 @@ genrule(
         # An existing workspace supplies only its toolchains and a project platform.
         # A library's PACKAGE must leave these choices to the consuming workspace.
         self.use_starter()
-        self.replace("math/BUCK", "//buck/testing:", "@root//buck/testing:")
         library = self.work
         revision = self.git_commit(library, "math library")
         self.use_starter()
@@ -599,11 +599,6 @@ genrule(
         )
         self.replace("app/BUCK", "//math:math", "calc//math:math")
         (self.work / "PACKAGE").unlink()
-        self.replace(
-            "buck/testing/defs.bzl",
-            'get_root_cell_name() + "//buck/config:tests[on]"',
-            '"toolchains//:stage[edit]"',
-        )
         shutil.rmtree(self.work / "buck/config")
         (self.work / "buck/toolchains/defs.bzl").unlink()
         self.write(
@@ -635,25 +630,18 @@ genrule(
             module_toolchain(name="modules", prefix=prefix, visibility=["PUBLIC"])
             """,
         )
-        app, lib = "//app:app", "calc//math:math"
+        app, test = "//app:app", "calc//math:integration"
         ship = ("--target-platforms", "toolchains//:ship")
         for flags in ((), ship):
             self.buck2("run", app, *flags)
             db = self.compdb(app, *flags)
-            self.assertEqual(len(db), 2)
+            self.assertEqual(len(db), 3)
             for entry in db:
                 args = self.arguments(entry)
                 self.assertEqual("-DSHIP" in args, bool(flags))
-                self.assertEqual(
-                    "-DCPP_TEST=1" in args,
-                    not flags and entry["file"].endswith("math.cppm"),
-                )
+                self.assertNotIn("-DENABLE_TEST=1", args)
                 self.assertFalse(any("_LIBCPP_HARDENING_MODE" in arg for arg in args))
-        self.buck2("test", lib)
-        with self.assertRaisesRegex(AssertionError, "NO TESTS RAN"):
-            self.buck2("test", lib, *ship)
-        self.replace("buck/testing/defs.bzl", "stage[edit]", "stage[ship]")
-        self.buck2("test", lib, *ship)
+            self.buck2("test", test, *flags)
 
     def test_prelude_toolchain(self):
         # Supply flags only to Prelude. Consumers must read its configured provider.

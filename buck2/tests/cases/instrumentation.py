@@ -12,12 +12,12 @@ class Instrumentation:
         self.write(
             "mix/BUCK",
             """
-            load("@rules_cppm//:defs.bzl", "cxx_module_binary")
-            load("//buck/testing:defs.bzl", "tested_cxx_module")
+            load("@rules_cppm//:defs.bzl", "cxx_module", "cxx_module_binary")
             cxx_library(name="native", srcs=["native.cc"], exported_headers=["native.h"])
-            tested_cxx_module(name="math", srcs=["math.cppm"], deps=[":native"],
+            cxx_module(name="math", tests=[":check"], srcs=["math.cppm"], deps=[":native"],
                        archive_contents="normal")
             cxx_module_binary(name="prog", srcs=["main.cc"], deps=[":math"])
+            sh_test(name="check", test=":prog")
             """,
         )
         self.write("mix/native.cc", "int twice(int x){return 2*x;}")
@@ -30,9 +30,6 @@ class Instrumentation:
             #include <mix/native.h>
             export module math;
             export int value(int x){return twice(x)+1;}
-            #ifdef CPP_TEST
-            CPP_TEST_CASE("value"){CPP_CHECK(value(3)==7);}
-            #endif
             """,
         )
 
@@ -57,7 +54,6 @@ class Instrumentation:
         for source in ("main.cc", "native.cc", "math.cppm"):
             self.assertIn("mix/" + source, info)
             self.assertIn(source + ".o", inputs)
-        self.assertIn("mix/math.cppm", debug("//mix:math-test[dwp]"))
         self.assertIn("mix/math.cppm", debug("//mix:math[shared][dwp]"))
         self.replace("mix/BUCK", 'name="prog",', 'name="prog", link_style="shared",')
         self.assertIn(
@@ -79,7 +75,9 @@ class Instrumentation:
     def test_clang_coverage(self):
         self.use_starter()
         self.mixed_sources()
-        self.replace("mix/BUCK", 'name="math",', 'name="math", link_style="shared",')
+        self.replace(
+            "mix/BUCK", 'name="native",', 'name="native", preferred_linkage="shared",'
+        )
         flags = ("-m", "coverage")
         self.buck2(
             "test",
@@ -92,7 +90,7 @@ class Instrumentation:
         raw = list(self.work.glob("*.profraw"))
         self.assertGreaterEqual(len(raw), 2)
         self.llvm_output("profdata", "merge", "-sparse", *raw, "-o", "merged.profdata")
-        exe = self.output("//mix:math-test", *flags)
+        exe = self.output("//mix:prog", *flags)
         lib = self.output("//mix:native[shared]", *flags)
         report = self.llvm_output(
             "cov", "show", exe, "-object", lib, "-instr-profile=merged.profdata"

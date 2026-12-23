@@ -42,12 +42,16 @@ separate instrumented shared libraries and concurrent processes.
 
 ```sh
 profiles=$(mktemp -d)
-./buck2 test //math:math -m debug -m coverage -- \
+./buck2 test //math:integration -m debug -m coverage -- \
   --env "LLVM_PROFILE_FILE=$profiles/%m-%p.profraw"
 runner=$(./buck2 build '//math:math-test' -m debug -m coverage --show-full-simple-output)
 llvm-profdata merge -sparse "$profiles"/*.profraw -o "$profiles/all.profdata"
-llvm-cov show "$runner" -instr-profile="$profiles/all.profdata" math/math.cppm
+llvm-cov show "$runner" -instr-profile="$profiles/all.profdata" math/square.cc
 ```
+
+For partition unit tests, run `//math:unit` and use the executable from
+`./buck2 build //math:unit -m debug -m coverage --show-full-simple-output`
+with a fresh profile directory.
 
 For a shared dependency, build the matching `[shared]` subtarget with the
 same modifiers and pass `-object /path/to/lib.so` to `llvm-cov` for each
@@ -62,8 +66,9 @@ The GCC template enables `--coverage` on compilation and linking.
 Buck2 tracks the compiler's `.gcno` notes alongside module objects.
 A module library's `[gcno]` lists its own notes. A `cxx_module_binary`
 lists notes from the linked graph, including native dependencies. For
-inline tests, collect notes from the module under test. The Prelude
-`cxx_test` does not supply the module rules' manifest.
+the integration test, collect notes from `//math:math-test[gcno]`.
+For the unit test, build `'//math:math[gcno]'` with `-m debug -m coverage`.
+Both tests share the module's notes in this configuration.
 Building this subtarget also materializes the files in its list.
 
 Test execution writes `.gcda` counters. Use `GCOV_PREFIX` to collect
@@ -74,8 +79,8 @@ object variants.
 
 ```bash
 counts=$(mktemp -d)
-./buck2 test //math:math -m debug -m coverage -- --env "GCOV_PREFIX=$counts"
-notes=$(./buck2 build '//math:math[gcno]' -m debug -m coverage --show-full-simple-output)
+./buck2 test //math:integration -m debug -m coverage -- --env "GCOV_PREFIX=$counts"
+notes=$(./buck2 build '//math:math-test[gcno]' -m debug -m coverage --show-full-simple-output)
 mapfile -t files < "$notes"
 for note in "${files[@]}"; do
     staged="$counts/$PWD/$note"
@@ -89,7 +94,7 @@ done
 For either compiler, use `-m no_coverage` to turn instrumentation off.
 A cached test result may skip writing new counters. For coverage jobs
 ensure the tests run, for example by setting
-`test_kwargs = {"supports_test_execution_caching": False}` on inline tests.
+`supports_test_execution_caching = False` on `sh_test` or `cxx_test`.
 Remote runners need their own collection of runtime profiles. The local
 paths above assume execution and reporting on the same host.
 

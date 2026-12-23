@@ -6,3 +6,9 @@ cxx_module_binary(
     headers = glob(["**/*.h", "**/*.hpp"]),
     deps = ["//example/net:net"],
 )
+
+sh_test(
+    name = "check",
+    test = ":app",
+    visibility = ["//example/net:net"],
+)

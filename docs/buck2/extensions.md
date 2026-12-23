@@ -169,7 +169,7 @@ link order so both branches of a diamond precede their common archive.
 When updating an existing project, copy the preset or set
 `link_ordering = "topological"` on its `system_cxx_toolchain`.
 
-The GCC preset honors compilation mode, sanitizers, exceptions, RTTI and inline tests.
+The GCC preset honors compilation mode, sanitizers, exceptions and RTTI.
 Use `-m full_lto` for GCC `-flto`. The release preset enables it by default.
 LLVM runtime and libc++ hardening selections apply only to Clang.
 

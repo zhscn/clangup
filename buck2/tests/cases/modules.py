@@ -15,18 +15,15 @@ class Modules:
         self.assertEqual(self.buck2("run", APP).strip(), "cbf43926")
         self.buck2("test", NET)
         self.assert_units([], [])
-        self.buck2("test", NET, *RELEASE, "-m", "tests")
-        self.replace("example/net/checksum.cc", "== 0xcbf43926UL", "== 0")
-        self.buck2("test", NET, error="check failed")
+        self.buck2("test", NET, *RELEASE)
+        self.replace("example/net/checksum.cc", "return update(0,", "return update(1,")
+        self.buck2("test", NET, error="1 TESTS FAILED")
         changed = self.actions()
         self.assertEqual(
             [x for x in changed if x.startswith("cpp_compile ")],
             ["cpp_compile root//example/net:net checksum.cc"],
         )
-        self.assertEqual(self.buck2("run", APP).strip(), "cbf43926")
-        for flags in (RELEASE, ("-m", "no_tests")):
-            entries = self.read(NET + "[compilation-database]", *flags)
-            self.assertFalse(any("-DCPP_TEST=1" in e["arguments"] for e in entries))
+        self.assert_program(APP, 1)
 
     def test_prelude_compdb(self):
         self.use_starter()
@@ -44,9 +41,9 @@ class Modules:
         entries = self.compdb(app)
         self.assertCountEqual(
             [Path(e["file"]).name for e in entries],
-            ["generated.cc", "legacy.cc", "math.cppm"],
+            ["generated.cc", "legacy.cc", "math.cppm", "square.cc", "gtest-all.cc"],
         )
-        self.assert_units(["generated.cc", "math.cppm"], ["math.cppm"])
+        self.assert_units(["generated.cc", "math.cppm", "square.cc"], ["math.cppm"])
         self.assertNotIn("cxx_link_executable", self.actions())
         for entry in entries:
             args = [arg for arg in entry["arguments"] if arg != "-c"]
@@ -54,7 +51,10 @@ class Modules:
         for target, src in [(app, "generated.cc"), ("//math:math", "math.cppm")]:
             local = self.read(target + "[compilation-database]")
             self.assertEqual(local, self.read(target + "[full-compilation-database]"))
-            self.assertEqual([Path(e["file"]).name for e in local], [src])
+            self.assertCountEqual(
+                [Path(e["file"]).name for e in local],
+                [src] if target == app else [src, "square.cc"],
+            )
             self.assertEqual(
                 self.output(target + f"[objects][units/{src}.o]"),
                 self.output(target + f"[object][{src}]"),
@@ -132,12 +132,7 @@ class Modules:
 
     def test_starter(self):
         self.use_starter()
-        self.replace(
-            "math/math.cppm", "square(int n) { return n * n; }", "square(int n);"
-        )
-        self.write(
-            "math/detail/square.cc", "module math;\nint square(int n) { return n * n; }"
-        )
+        self.write("math/detail/extra.cc", "module math;\nint extra() { return 7; }")
         self.buck2("test", "//math")
         self.buck2("run", "//app", *RELEASE)
         self.buck2("build", "//...")
@@ -179,8 +174,9 @@ class Modules:
         self.write(
             "core/BUCK",
             """
-            load("//buck/testing:defs.bzl", "tested_cxx_module")
-            tested_cxx_module(name = "core", srcs = glob(["*.cc", "*.cppm"]), headers = ["local.h"])
+            load("@rules_cppm//:defs.bzl", "cxx_module", "cxx_module_binary")
+            cxx_module(name="core", srcs=glob(["*.cc", "*.cppm"]), headers=["local.h"])
+            cxx_module_binary(name="probe", srcs=["probe.cpp"], deps=[":core"])
         """,
         )
         self.write("core/api.cc", "export module core;\nexport int value();")
@@ -205,16 +201,14 @@ class Modules:
               return 0;
             #endif
             }
-            #ifdef CPP_TEST
-            CPP_TEST_CASE("private value") { CPP_CHECK(value() == 42 * USE_DETAIL); }
-            #endif
         """,
         )
+        self.write("core/probe.cpp", "import core;\nint main(){return value();}")
         plan = "//core:core[plan]"
         for enabled in (False, True):
             if enabled:
                 self.write("core/local.h", "#define USE_DETAIL 1")
-            self.buck2("test", "//core:core")
+            self.assert_program("//core:probe", 42 if enabled else 0)
             data = self.read(plan)
             self.assertTrue(data["api.cc"]["bmi"])
             self.assertEqual(data["detail.cppm"]["bmi"], enabled)
@@ -239,7 +233,6 @@ class Modules:
 
     def test_module_with_native_test(self):
         self.use_starter()
-        (self.work / "buck/testing").rename(self.work / "unused-testing")
         self.write(
             "math/BUCK",
             """
@@ -252,9 +245,6 @@ class Modules:
             "math/math.cppm",
             """
             export module math;
-            #ifdef CPP_TEST
-            #error Unexpected inline test configuration
-            #endif
             export extern "C" int square(int n) { return n * n; }
             """,
         )
@@ -262,91 +252,91 @@ class Modules:
             "math/check.cc",
             'extern "C" int square(int); int main() { return square(3) != 9; }',
         )
-        self.buck2("test", "//math:math", "-m", "no_tests")
+        self.buck2("test", "//math:math")
         self.replace("math/check.cc", "!= 9", "!= 8")
-        self.buck2("test", "//math:math", "-m", "no_tests", error="1 TESTS FAILED")
+        self.buck2("test", "//math:math", error="1 TESTS FAILED")
         self.assert_units([], [])
 
-    def test_inline_test_modifiers(self):
+    def test_module_test_configuration(self):
         self.use_starter()
-        self.replace(
-            "math/BUCK",
-            'name = "math",',
-            'name = "math", modifiers = ["root//buck/config:rtti[off]"],',
+        self.check_module_test_configuration()
+
+    def check_module_test_configuration(self):
+        self.write(
+            "base/BUCK",
+            """
+            load("@rules_cppm//:defs.bzl", "cxx_module")
+            cxx_module(name="base", srcs=["base.cppm"], visibility=["PUBLIC"])
+            """,
         )
         self.write(
-            "math/math.cppm",
+            "base/base.cppm",
             """
-            export module math;
-            #ifdef __cpp_rtti
-            export constexpr bool rtti = true;
-            #else
-            export constexpr bool rtti = false;
+            export module base;
+            #ifdef ENABLE_TEST
+            #error Test flags reached a dependency
             #endif
-            #ifdef CPP_TEST
-            CPP_TEST_CASE("test the selected configuration") { CPP_CHECK(!rtti); }
-            #endif
-        """,
+            export int negative() { return -2; }
+            """,
         )
-        self.buck2("build", "//math:math[object][math.cppm]")
-        self.buck2("test", "//math:math")
-        self.assert_units([], [])
-        self.buck2("test", "//math:math", "-m", "rtti", error="check failed")
-
-    def test_inline_test_labels(self):
-        self.use_starter()
+        self.replace("math/BUCK", "deps = select(", 'deps = ["//base:base"] + select(')
         self.replace(
-            "math/BUCK",
-            'name = "math",',
-            'name = "math", labels = ["fast"],',
+            "math/square.cc",
+            "module math:square.impl;",
+            "module math:square.impl;\n#ifdef ENABLE_TEST\nimport base;\n#endif",
         )
-        self.buck2("test", "//math:math", "--include", "fast")
+        self.replace("math/square.cc", "multiply(-2, 3)", "multiply(negative(), 3)")
+        self.replace(
+            "math/test.cc",
+            "import math;",
+            "import math;\n#ifdef ENABLE_TEST\n#error Test flags reached the caller\n#endif",
+        )
+        for target in ("//app:app", "//math:math-test"):
+            graph = self.buck2("cquery", f"deps({target})")
+            self.assertIn("//vendor/gtest:gtest ", graph)
+            self.assertNotIn("//vendor/gtest:gtest_main", graph)
+            self.assert_program(target, 0)
+
+        self.buck2("test", "//math:math")
+        # Both consumers already built the module. Only the runner needs linking.
+        self.assert_units([], [])
+        self.assertIn(
+            "Multiply.", self.buck2("run", "//math:unit", "--", "--gtest_list_tests")
+        )
+        for mode in (RELEASE, ("-m", "fastbuild")):
+            graph = self.buck2("cquery", "deps(//app:app)", *mode)
+            self.assertNotIn("//vendor/gtest:", graph)
+            self.assertNotIn("ENABLE_TEST", str(self.compdb("//app:app", *mode)))
+            self.buck2("test", "//math:math", *mode)
+            with self.assertRaisesRegex(AssertionError, "NO TESTS RAN"):
+                self.buck2("test", "//...", *mode, "--include", "unit")
+        self.buck2("test", "//math:math", *ASAN)
+        self.assert_program("//app:app", 0)
+        self.assert_units([], [])
+
+        self.replace("math/square.cc", ", -6);", ", -5);")
+        self.buck2(
+            "test", "//math:math", "--include", "unit", error="Multiply.OppositeSigns"
+        )
+        self.buck2("test", "//math:math", "--include", "integration")
+        self.replace("math/square.cc", ", -5);", ", -6);")
+        self.replace("math/test.cc", "!= 9", "!= 8")
+        self.buck2("test", "//math:integration", error="1 TESTS FAILED")
+        self.buck2("test", "//math:unit")
+        self.replace(
+            "math/square.cc", "TEST(Multiply, OppositeSigns)", "void unregistered()"
+        )
+        self.buck2("test", "//math:unit", error="does NOT link in any test case")
+
+    def test_module_test_labels(self):
+        self.use_starter()
+        self.buck2("test", "//math:math", "--include", "integration")
         self.buck2("run", "//math:math-test")
         self.assert_units([], [])
-        for option, label in [("--include", "slow"), ("--exclude", "fast")]:
-            with self.assertRaisesRegex(AssertionError, "NO TESTS RAN"):
-                self.buck2("test", "//math:math", option, label)
-
-    def test_inline_module_sections(self):
-        self.use_starter()
-        self.write(
-            "long/BUCK",
-            """
-            load("//buck/testing:defs.bzl", "tested_cxx_module")
-            tested_cxx_module(name="base", module="example.long_module.base", srcs=["base.cppm"])
-            tested_cxx_module(name="user", module="example.long_module.user", srcs=["user.cppm"], deps=[":base"])
-            """,
-        )
-        self.write(
-            "long/base.cppm",
-            """
-            export module example.long_module.base;
-            export int value() { return 42; }
-            CPP_TEST_CASE("base only") { CPP_CHECK(false); }
-            """,
-        )
-        self.write(
-            "long/user.cppm",
-            """
-            export module example.long_module.user;
-            import example.long_module.base;
-            CPP_TEST_CASE("user only") { CPP_CHECK(value() == 42); }
-            """,
-        )
-        for flags in ((), ASAN, (*RELEASE, "-m", "tests")):
-            self.buck2("test", "//long:user", *flags)
-            self.buck2("test", "//long:base", *flags, error="failed base only")
-
-    def test_inline_test_selection(self):
-        self.use_starter()
-        self.buck2("test", "//math")
         with self.assertRaisesRegex(AssertionError, "NO TESTS RAN"):
-            self.buck2("test", "//math", *RELEASE)
-        enabled = (*RELEASE, "-m", "tests")
-        self.buck2("test", "//math", *enabled)
-        self.replace("math/math.cppm", "== 9", "== 8")
-        for flags in ((), enabled):
-            self.buck2("test", "//math", *flags, error="check failed")
+            self.buck2(
+                "test", "//math:math", "--exclude", "unit", "--exclude", "integration"
+            )
 
     def test_select(self):
         self.write(

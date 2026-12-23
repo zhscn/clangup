@@ -34,8 +34,6 @@ def cpp_aliases(aliases = {}):
         "no_lto": config + "lto[none]",
         "coverage": config + "coverage[on]",
         "no_coverage": config + "coverage[off]",
-        "tests": config + "tests[on]",
-        "no_tests": config + "tests[off]",
     }
     defaults.update(backend_aliases(config))
     result = dict(defaults)

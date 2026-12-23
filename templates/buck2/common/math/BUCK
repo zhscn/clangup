@@ -1,8 +1,40 @@
-load("//buck/testing:defs.bzl", "tested_cxx_module")
+load("@rules_cppm//:defs.bzl", "cxx_module", "cxx_module_binary")
 
-tested_cxx_module(
+standalone = get_cell_name() == get_root_cell_name()
+debug = "//buck/config:compilation_mode[dbg]"
+
+# Consumers of this source cell only need the library and its public API test.
+unit = dict(
+    deps = select({debug: ["//vendor/gtest:gtest"], "DEFAULT": []}),
+    preprocessor_flags = select({debug: ["-DENABLE_TEST=1"], "DEFAULT": []}),
+    link_whole = select({debug: True, "DEFAULT": False}),
+    tests = select({debug: [":unit", ":integration"], "DEFAULT": [":integration"]}),
+) if standalone else dict(tests = [":integration"])
+
+cxx_module(
     name = "math",
-    srcs = glob(["**/*.cppm", "**/*.cc"]),
+    srcs = glob(["**/*.cppm", "**/*.cc"], exclude = ["test.cc"]),
     headers = glob(["**/*.h", "**/*.hpp"]),
     visibility = ["PUBLIC"],
+    **unit
+)
+
+cxx_test(
+    name = "unit",
+    deps = [":math", "//vendor/gtest:gtest_main"],
+    env = {"GTEST_FAIL_IF_NO_TEST_LINKED": "1"},
+    labels = ["unit", "buck2_run_from_project_root"],
+    target_compatible_with = [debug],
+) if standalone else None
+
+cxx_module_binary(
+    name = "math-test",
+    srcs = ["test.cc"],
+    deps = [":math"],
+)
+
+sh_test(
+    name = "integration",
+    test = ":math-test",
+    labels = ["integration", "buck2_run_from_project_root"],
 )

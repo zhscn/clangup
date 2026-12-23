@@ -1,2 +1,0 @@
-export_file(name = "test.h", visibility = ["PUBLIC"])
-export_file(name = "main.cc", visibility = ["PUBLIC"])

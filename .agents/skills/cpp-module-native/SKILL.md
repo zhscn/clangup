@@ -86,14 +86,13 @@ or state in the same process.
 
 ## Test and verify
 
-- Exercise the public API from an external test that imports only the primary module.
-  Enable tests for file-local algorithms in their original translation unit. A test
-  partition in the same module can import an internal component shared by several
-  implementations. Avoid widening the API or forcing BMI generation for every
-  implementation partition just for tests.
-- Control tests through project configuration. Use the existing framework, verify that
-  cases actually ran, and check that the program links with tests disabled. Keep the
-  layout and signatures of the published API stable across test settings.
+- Test the public API with a separate importer of the ordinary module. For a private
+  helper, put unit cases in its implementation partition. Guard both the framework
+  include in the global module fragment and the cases in the module body with the
+  project's unit test macro. Keep the primary interface common to both builds.
+- Verify both test programs and the application. Check that the linker retains
+  registration-only objects and that the runner fails if it finds no tests.
+  See the [Buck2 example](references/example.md#buck2-and-rules_cppm).
 - After changing the import graph, build and run an external consumer. Measure the effects
   of implementation and interface edits separately. Use plans, scans, and action logs to
   explain recompilation. A generated BMI alone does not prove that any source imports it.

@@ -57,11 +57,12 @@ load("@rules_cppm//:defs.bzl", "cxx_module_binary")
 cxx_module_binary(name = "app", srcs = ["main.cc"], deps = ["calc//math:math"])
 ```
 
-Keep `import math;` in `main.cc`. Run the program and the library's own
-inline tests from the consuming project. This example uses the starter
-in both cells. Its testing macro reads the root project's test constraint
-and runner files in `buck/testing/`. For a reusable library with no shared
-testing convention, expose a plain `cxx_module` and register tests separately.
+Keep `import math;` in `main.cc`. When the starter is a dependency,
+its [math package](../../templates/buck2/common/math/BUCK) exposes the
+library and the integration test. The consumer supplies the configuration
+and toolchains. Build the library in its own workspace to run its inline
+tests. This keeps GoogleTest and its static registrations out of downstream
+applications, including Debug builds.
 
 ```sh
 ./buck2 run //app:app -m release

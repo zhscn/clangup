@@ -35,8 +35,8 @@ cxx_module_binary(
 ```
 
 Both rules require `srcs`. Give each unit a unique package-relative path.
-When a package contains one module, the starter uses
-`srcs = glob(["**/*.cppm", "**/*.cc"])` to include new partitions.
+The starter uses `glob(["**/*.cppm", "**/*.cc"], exclude = ["test.cc"])`
+to include new partitions and keep the test entry point separate.
 Adjust the patterns for other extensions such as `.cpp` and `.ixx`.
 A nested BUCK file starts a new package. Use explicit lists when targets
 share a directory and use target labels for generated files.
@@ -123,70 +123,98 @@ cat "$plan"
 Read `reason` for each file. The [source checker](tools.md#module-validation)
 can also follow `export import` through interface partitions.
 
-## Inline tests
+## Module tests
 
-Use `cxx_module(tests = [":check"], ...)` to associate an existing test
-with a module. Buck2 follows this attribute when you run `buck2 test`.
-Prelude compiles the sources of a `cxx_test` as ordinary C++. A test TU
-that imports a named module needs a module-aware compile step.
+The [starter](../../templates/buck2/common/math/BUCK) associates the
+module with its integration test in every mode. Debug also registers
+the unit runner through the module's `tests` attribute.
+Choose the test by the code it needs to reach.
 
-For a private function, the [starter macro](../../templates/buck2/common/buck/testing/defs.bzl)
-keeps the test in the same translation unit. The [checksum implementation](../../buck2/example/net/checksum.cc)
-can call `update` directly without exposing it or importing the partition.
+| Command | What runs |
+| --- | --- |
+| `./buck2 test //math:unit` | GoogleTest cases in implementation partitions, with access to file-local helpers |
+| `./buck2 test //math:integration` | A consumer that imports the same module as the application |
+| `./buck2 test //math:math` | Both test programs |
+| `./buck2 test //... --include unit` | Test targets labeled `unit` across packages |
 
-```python
-load("//buck/testing:defs.bzl", "tested_cxx_module")
+These commands use the default Debug mode. Add `-m asan` to run both
+tests with AddressSanitizer. With `-m release` or `-m fastbuild`,
+`./buck2 test //math:math` runs only the integration test. Buck2 reports test
+programs. GoogleTest reports individual cases inside the unit test program.
 
-tested_cxx_module(
-    name = "math",
-    srcs = ["math.cppm"],
-    labels = ["fast"],
-    test_kwargs = {"env": {"MATH_MODE": "strict"}},
-)
-```
+### Compile test-only code
+
+A separate importer cannot name a function in an anonymous namespace.
+Put its unit test in the same [implementation partition](../../templates/buck2/common/math/square.cc).
+Include GoogleTest in the global module fragment. Write the case after
+the module declaration, where it can call the private helper directly.
 
 ```cpp
-#ifdef CPP_TEST
-CPP_TEST_CASE("update accepts an empty buffer") {
-  CPP_CHECK(update(0, "") == 0);
-}
+module;
+#ifdef ENABLE_TEST
+#include <gtest/gtest.h>
+#endif
+
+module math:square.impl;
+
+namespace {
+int multiply(int x, int y) { return x * y; }
+} // namespace
+
+int square(int n) { return multiply(n, n); }
+
+#ifdef ENABLE_TEST
+TEST(Multiply, OppositeSigns) { EXPECT_EQ(multiply(-2, 3), -6); }
 #endif
 ```
 
-The starter enables tests in `debug` and disables them in `release`.
-When enabled, the macro adds a [macro-only header](../../templates/buck2/common/buck/testing/test.h)
-and defines `CPP_TEST` for the module. Each case puts a function pointer
-in a section dedicated to that module. Mach-O limits section names to 16 bytes,
-so the template derives a short name from the module name on both Mach-O and ELF.
-On macOS the runner needs a contiguous array of pointers. The template disables
-ASan padding for the registration entries while keeping the test functions
-instrumented. Include at least one case per tested module.
-When disabled, the module compiles without the test definitions and Buck2
-skips the test targets.
+The [primary interface](../../templates/buck2/common/math/math.cppm)
+declares only `square`. The application, integration test and Prelude
+`cxx_test` runner reuse the same module objects and BMIs in Debug.
+The starter selects the following settings with `compilation_mode[dbg]`.
 
-A linker normally skips archive members that supply no requested symbols.
-That can silently drop every test in a private partition. The macro wraps
-`[static-pic]` in a test-only `prebuilt_cxx_library` with `link_whole = True`.
-A Prelude `cxx_test` links this archive and the module's dependencies.
-Only the test link forces archive extraction. Even for a shared library,
-the test exercises the compiled objects, so run a separate consumer to
-verify the shared library's exported symbols and runtime search paths.
+- `preprocessor_flags` defines `ENABLE_TEST` privately for the module's
+  scan and compile actions. The macro stays local to that target.
+- `deps` adds [GoogleTest](../../templates/buck2/common/vendor/gtest/BUCK).
+  Debug applications link the registration code and GoogleTest. Only
+  the unit runner needs `gtest_main`.
+- `link_whole` retains partition objects that contribute only static
+  registrations. The runner sets `GTEST_FAIL_IF_NO_TEST_LINKED=1` so an
+  empty suite fails. GoogleTest discovers all linked cases, including
+  those from other tested libraries in the same executable.
 
-Use the same modifiers for build and test to reuse module objects.
-The test target inherits the module's modifiers, labels, resources,
-link style and compatibility constraints. Use `test_kwargs` for Prelude
-test attributes such as `env`, `remote_execution` and
-`supports_test_execution_caching`. Supply extra libraries with `deps`
-and test link options with `linker_flags` or `binary_linker_flags` there.
-The test consumes the module archive and inherits `exported_linker_flags`
-and `exported_post_linker_flags`. Keep options specific to the library's own
-link on the module and options specific to the test link in `test_kwargs`.
+Release and fastbuild omit the macro and framework dependency. The
+runner and its GoogleTest targets require Debug, so a recursive
+`./buck2 build //... -m release` skips them. To list cases, run one
+case or index the implementation in Debug, use these commands.
 
-The [runner](../../templates/buck2/common/buck/testing/main.cc) executes all registered cases in
-one process from the project root. Buck2 label filters such as
-`--include fast` select the entire target. Prelude reports the target as
-`gtest`. Executors that require GoogleTest enumeration need a compatible
-runner.
+```sh
+./buck2 run //math:unit -- --gtest_list_tests
+./buck2 run //math:unit -- --gtest_filter=Multiply.OppositeSigns
+cmk compdb //math:unit
+```
+
+### Test the public interface
+
+The [integration test](../../templates/buck2/common/math/test.cc) imports
+`math` and checks `square(-3)`. Use the same configuration as
+the application to check the same compiled module. A test that
+imports a module needs `cxx_module_binary` for dependency scanning and
+compilation. Prelude's `sh_test` runs the resulting program directly
+and checks its exit status.
+
+```python
+cxx_module_binary(name = "math-test", srcs = ["test.cc"], deps = [":math"])
+sh_test(
+    name = "integration",
+    test = ":math-test",
+    labels = ["integration", "buck2_run_from_project_root"],
+)
+```
+
+Exclude the test entry point from the module's `srcs`. To check module
+declarations, pass `cmk modules check` a module target such as
+`//math:math` or the importing binary `//math:math-test`.
 
 ### Run tests on a worker
 
@@ -194,34 +222,23 @@ runner.
 selects the executor for the test process independently. Keep tests local
 when they need services or files available only on the developer's machine.
 
-For a self-contained test, add this argument to `tested_cxx_module` in
-`math/BUCK` to run the test process on a worker when using the remote
-platform. Declare runtime data in `resources` and ensure the worker can
-run the target binary and load its shared libraries.
+For a self-contained test, set `remote_execution` on its `cxx_test` or
+`sh_test` in `math/BUCK`. Declare runtime data in `resources` and ensure the worker
+can run the target binary and load its shared libraries.
 
 ```python
-test_kwargs = {
-    "remote_execution": {
-        "capabilities": json.decode(read_root_config("remote", "properties", "{}")),
-        "use_case": "buck2-default",
-    },
-} if read_root_config("build", "execution_platforms") == "root//buck/platforms:remote" else {},
+remote_execution = {
+    "capabilities": json.decode(read_root_config("remote", "properties", "{}")),
+    "use_case": "buck2-default",
+} if read_root_config("build", "execution_platforms") == "root//buck/platforms:remote" else None,
 ```
 
 Run the test with and without `@remote`. After each invocation, check
 `./buck2 log what-ran` for `test.run`. The build summary counts compilation
 and link actions separately from test execution.
 
-The [starter](README.md#start-a-project) supports these commands.
-
-```sh
-./buck2 test //math:math
-./buck2 test //math:math -m release -m tests
-./buck2 run //math:math-test
-```
-
 Check for a positive pass count. Buck2 can exit successfully with
-`NO TESTS RAN` if the target or the selected configuration disables tests.
+`NO TESTS RAN` when a filter excludes every test.
 
 ## Header dependencies
 

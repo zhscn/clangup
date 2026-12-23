@@ -16,9 +16,9 @@ the boundary between project policy and the module graph.
 
 Would the project still need this feature if it used only headers and
 ordinary C++ sources? If so, look first at Prelude and the consuming
-project. A module library still needs an archive and a test runner.
-Prelude can archive the objects and run `cxx_test`. The project decides
-which configurations compile inline tests and which macros enable them.
+project. Prelude archives the module objects and runs tests.
+The project selects [test-only compile flags](modules.md#compile-test-only-code)
+and builds a separate executable for tests that import modules.
 
 Keep reusable project defaults in the cmk template. A generated workspace
 owns those files and can update its rule cell independently. Keep compiler
@@ -40,7 +40,7 @@ suite below.
 | Compile requirements and published outputs | [outputs](https://github.com/zhscn/rules_cppm/blob/main/rules/outputs.bzl), [providers](https://github.com/zhscn/rules_cppm/blob/main/rules/providers.bzl), [Prelude interop](https://github.com/zhscn/rules_cppm/blob/main/rules/native.bzl) |
 | Configuration and compiler arguments | [Aliases](../../templates/buck2/common/buck/config/defs.bzl), [toolchain](../../templates/buck2/clang/buck/toolchains/defs.bzl), [module tools](https://github.com/zhscn/rules_cppm/blob/main/rules/toolchain.bzl) |
 | Modules and links | [Scanning and compilation](https://github.com/zhscn/rules_cppm/blob/main/rules/compile.bzl), [graph](https://github.com/zhscn/rules_cppm/blob/main/rules/graph.bzl), [planning](https://github.com/zhscn/rules_cppm/blob/main/rules/modules.bzl), [standard modules](https://github.com/zhscn/rules_cppm/blob/main/rules/stdlib.bzl) |
-| Inline tests | [Project macro](../../templates/buck2/common/buck/testing/defs.bzl), [registration](../../templates/buck2/common/buck/testing/test.h), [runner](../../templates/buck2/common/buck/testing/main.cc) |
+| Module tests | [Test targets](../../templates/buck2/common/math/BUCK), [partition cases](../../templates/buck2/common/math/square.cc) and [public API test](../../templates/buck2/common/math/test.cc) |
 | Dependencies | [Prelude source examples and prebuilt SDKs](dependencies.md) |
 | GCC backend | [Toolchain](../../templates/buck2/gcc/buck/toolchains/defs.bzl), [Mapper](https://github.com/zhscn/rules_cppm/blob/main/rules/artifacts.bzl), [Standard library](https://github.com/zhscn/rules_cppm/blob/main/rules/stdlib.py) |
 
@@ -53,6 +53,7 @@ development packages, Git, tar and GNU patch. Put DotSlash
 and `rustc` on `PATH`. Replace `/opt/llvm` below with the installation
 that supplies Clang, clang-scan-deps, llvm-dwp,
 llvm-dwarfdump, llvm-profdata and llvm-cov. Use the matching gcov for GCC tests.
+The starter tests fetch the pinned GoogleTest archive from GitHub.
 
 ```sh
 export CMK_RULES_CPPM=/path/to/rules_cppm
@@ -76,8 +77,8 @@ python3 tests/integration.py Project.test_source_cell_starter Project.test_sourc
 python3 tests/integration.py Project.test_vendor_sources Project.test_patched_module
 python3 tests/integration.py Project.test_prelude_git_fetch Project.test_local_archive
 python3 tests/integration.py Project.test_module_link_modes Project.test_pic_unrelated_shared_dep
-python3 tests/integration.py Project.test_reexported_module_link Project.test_shared_inline_link
-python3 tests/integration.py Project.test_inline_test_modifiers Project.test_optional_public_header
+python3 tests/integration.py Project.test_reexported_module_link Project.test_shared_module_consumer
+python3 tests/integration.py Project.test_module_test_configuration Project.test_optional_public_header
 python3 tests/integration.py Project.test_prelude_toolchain Project.test_toolchain_prefix Project.test_toolchain_distribution
 python3 tests/integration.py Project.test_split_dwarf Project.test_clang_coverage
 RULES_CPPM_GCC=1 python3 tests/integration.py Project.test_gcc_coverage

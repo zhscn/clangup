@@ -62,23 +62,31 @@ Run the following commands in `demo/`.
 ./buck2 run //app:app -m release
 ```
 
-The test checks `square(-3)`. The program imports `math`, checks that
-`square(4)` returns `16` and exits silently on success. If the
-build fails, see [workspace setup](workspace.md#check-a-configured-toolchain).
+The default Debug configuration includes two [tests](modules.md#module-tests). The
+unit test calls a private helper in `math/square.cc`. The integration
+test imports `math` and checks `square(-3)`. Both programs and the
+application share the same Debug build of `math`. Its first build
+downloads and compiles [GoogleTest 1.17.0](../../templates/buck2/common/vendor/gtest/BUCK),
+even if you only run the application.
+
+Release and fastbuild omit the inline tests and GoogleTest. Run
+`./buck2 test //math:math -m release` to check the public API in Release.
+The application checks `square(4)` and exits silently on success. If the build fails, see
+[workspace setup](workspace.md#check-a-configured-toolchain).
 
 ## How the targets fit together
 
-In `math/BUCK`, the [project testing macro](../../templates/buck2/common/buck/testing/defs.bzl) combines
-`cxx_module` with a Prelude `cxx_test`. The project selects files with `glob()`.
-The module rule uses the target name as the module name. For a library with no inline
-tests, load `cxx_module` directly from `@rules_cppm//:defs.bzl`.
+The [math package](../../templates/buck2/common/math/BUCK) defines
+the module, its unit tests and a separate consumer for integration testing.
+A minimal library needs only the module sources. Exclude any program
+entry points from its source list.
 
 ```python
-load("//buck/testing:defs.bzl", "tested_cxx_module")
+load("@rules_cppm//:defs.bzl", "cxx_module")
 
-tested_cxx_module(
+cxx_module(
     name = "math",
-    srcs = glob(["**/*.cppm", "**/*.cc"]),
+    srcs = glob(["**/*.cppm", "**/*.cc"], exclude = ["test.cc"]),
     headers = glob(["**/*.h", "**/*.hpp"]),
     visibility = ["PUBLIC"],
 )
@@ -122,13 +130,13 @@ Add files under either package to extend its target. A nested `BUCK`
 starts a new package. The starter keeps presets and constraints in
 [buck/config/](../../templates/buck2/common/buck/config/) and maps them to flags in
 [buck/toolchains/](../../templates/buck2/common/buck/toolchains/). Updating the [rule cell](workspace.md#update-the-local-rule-cell)
-leaves those project choices intact. The starter enables inline tests in
-Debug and disables them in Release. Release uses ThinLTO with Clang and
+leaves those project choices intact. Both presets support tests.
+Release uses ThinLTO with Clang and
 [`-flto` with GCC](extensions.md#gcc-backend).
 
 ```sh
 ./buck2 test //math:math -m debug -m asan
-./buck2 test //math:math -m release -m tests
+./buck2 test //math:math -m release
 ./buck2 build '//math:math[plan]' --show-output
 cmk compdb //app:app -m release
 ```
@@ -167,15 +175,16 @@ your generated project as `example/`. The CRC-32 application uses
 The [application](../../buck2/example/app/main.cc) prints `cbf43926` for `123456789`.
 The [primary interface](../../buck2/example/net/net.cppm) re-exports an
 [interface partition](../../buck2/example/net/checksum.cppm). The
-[implementation partition](../../buck2/example/net/checksum.cc) tests its private
-update function and uses [zlib](../../buck2/example/vendor/BUCK) through a Buck2 label.
+[implementation partition](../../buck2/example/net/checksum.cc) uses
+[zlib](../../buck2/example/vendor/BUCK) through a Buck2 label. The test
+runs the application and checks its exit status.
 
 ## Guides
 
 | Task | Guide |
 | --- | --- |
 | Add the rules to an existing project, select LLVM or update the local cell | [Workspace setup](workspace.md) |
-| Choose a rule, control imports, track headers or write inline tests | [Modules and targets](modules.md) |
+| Choose a rule, control imports, track headers or write module tests | [Modules and targets](modules.md) |
 | Select a preset, sanitizer, standard library or custom toolchain | [Build configurations](configuration.md) |
 | Build third-party sources, use a system library or link an SDK | [External dependencies](dependencies.md) |
 | Debug with Split DWARF or collect Clang and GCC coverage | [Debug information and coverage](instrumentation.md) |

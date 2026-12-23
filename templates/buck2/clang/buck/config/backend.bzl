@@ -17,13 +17,11 @@ def backend_aliases(config):
             config + "compilation_mode[dbg]",
             config + "hardening[debug]",
             config + "lto[none]",
-            config + "tests[on]",
         ],
         "release": [
             config + "compilation_mode[opt]",
             config + "hardening[fast]",
             config + "lto[thin]",
-            config + "tests[off]",
         ],
         "hardening_none": config + "hardening[none]",
         "hardening_fast": config + "hardening[fast]",

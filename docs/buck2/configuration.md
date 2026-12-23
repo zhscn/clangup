@@ -1,7 +1,8 @@
 # Build configurations
 
 The [starter](README.md#start-a-project) defines its build policy in
-[buck/config/](../../templates/buck2/common/buck/config/), [buck/toolchains/](../../templates/buck2/common/buck/toolchains/) and [buck/testing/](../../templates/buck2/common/buck/testing/).
+[buck/config/](../../templates/buck2/common/buck/config/) and
+[buck/toolchains/](../../templates/buck2/common/buck/toolchains/).
 Buck2 selects the project constraints for each requested target. The
 toolchain translates those choices into compiler and linker arguments.
 Projects with [their own Clang toolchain](workspace.md#use-an-existing-clang-toolchain)
@@ -16,8 +17,9 @@ same modifiers for [editor commands and diagnostics](tools.md).
 
 Use `-m dbg`, `-m opt` or `-m fastbuild` to select a compilation mode.
 The mode controls optimization, debug information and `NDEBUG`.
-The `debug` and `release` presets also set hardening, LTO and
-inline tests. For example, `-m opt` alone keeps the default inline tests.
+The `debug` and `release` presets also set hardening and LTO.
+The starter enables [inline tests](modules.md#compile-test-only-code)
+in `dbg` only. The integration test runs in every mode.
 
 | Mode | C and C++ flags |
 | --- | --- |
@@ -32,10 +34,10 @@ object variants for ordinary libraries. For explicit PIE on a
 
 ### Combine presets and modifiers
 
-| Preset | Mode | libc++ checks | LTO | Inline tests |
-| --- | --- | --- | --- | --- |
-| `debug` (default) | `dbg` | Debug | Off | Enabled |
-| `release` | `opt` | Fast | ThinLTO (Clang), `-flto` (GCC) | Disabled |
+| Preset | Mode | libc++ checks | LTO |
+| --- | --- | --- | --- |
+| `debug` (default) | `dbg` | Debug | Off |
+| `release` | `opt` | Fast | ThinLTO (Clang), `-flto` (GCC) |
 
 The [GCC template](extensions.md#gcc-backend) uses `full_lto` for release.
 Libc++ hardening and ThinLTO are Clang options.
@@ -43,7 +45,7 @@ Use `-m release -m no_lto` to disable LTO on either compiler.
 
 ```sh
 ./buck2 run //app:app -m release -m asan
-./buck2 test //math:math -m release -m tests
+./buck2 test //math:math -m release
 ./buck2 run //app:app -m no_exceptions -m no_rtti -m hardening_fast
 ./buck2 build '//app:app?debug' '//app:app?release+asan'
 ```
@@ -58,7 +60,6 @@ Each gets its own dependency graph, including the standard library modules.
 | Exceptions | `exceptions` (default), `no_exceptions` | `no_exceptions` adds `-fno-exceptions`. |
 | RTTI | `rtti` (default), `no_rtti` | `no_rtti` adds `-fno-rtti`. |
 | Link-time optimization | `no_lto`, `thin_lto`, `full_lto` | Clang uses `-flto=thin`/`-flto=full`; GCC uses `full_lto` for `-flto`. |
-| Inline tests | `tests`, `no_tests` | Controls `tested_cxx_module` registration and test targets. |
 | [Split DWARF](instrumentation.md#split-dwarf-with-clang) | `split_dwarf` (Clang), `no_split_dwarf` (default) | Incompatible with LTO and GCC. |
 | [Coverage](instrumentation.md) | `coverage`, `no_coverage` (default) | Clang `-fprofile-instr-generate -fcoverage-mapping`; GCC `--coverage`. |
 

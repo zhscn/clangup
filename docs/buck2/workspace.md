@@ -13,9 +13,10 @@ check the reported directory before changing any labels.
 | [buck/config/](../../templates/buck2/common/buck/config/) | Project constraints, modifier aliases and configuration constructor |
 | [buck/platforms/](../../templates/buck2/common/buck/platforms/) | Remote execution platform selected by the [remote flag file](../../templates/buck2/common/remote) |
 | [buck/toolchains/](../../templates/buck2/common/buck/toolchains/) | Shared toolchain support with a [Clang](../../templates/buck2/clang/buck/toolchains/) or [GCC](../../templates/buck2/gcc/buck/toolchains/) registration |
-| [buck/testing/](../../templates/buck2/common/buck/testing/) | Optional project macro, registration header and runner for inline tests |
+| [math/BUCK](../../templates/buck2/common/math/BUCK) | Module, unit test configuration and integration test |
+| [vendor/gtest/BUCK](../../templates/buck2/common/vendor/gtest/BUCK) | Pinned GoogleTest sources and test entry point |
 | [buck/rules_cppm/](https://github.com/zhscn/rules_cppm/tree/main/rules/) | Named module rules and build tools |
-| `math/BUCK` and `app/BUCK` | Targets, sources, dependencies and visibility |
+| `app/BUCK` | Application and its module dependency |
 | `.buckconfig.local` | Local installation paths, ignored by Git |
 
 ## Set up local tools
@@ -168,7 +169,7 @@ then use the LLVM installation from that directory.
 The depfile processor and standard library modules also require
 [`toolchains//:python_bootstrap`](#python-bootstrap). Reuse the existing
 registration or add it to the same toolchain cell.
-For ordinary `cxx_test` and module inline tests, register the two Prelude
+For `cxx_test` and `sh_test`, register the two Prelude
 test toolchains if the workspace does not already supply them. The Clang
 and GCC templates do this in [common.bzl](../../templates/buck2/common/buck/toolchains/common.bzl).
 
@@ -180,11 +181,9 @@ noop_test_toolchain(name = "test", visibility = ["PUBLIC"])
 remote_test_execution_toolchain(name = "remote_test_execution", visibility = ["PUBLIC"])
 ```
 
-To use the [inline testing convention](modules.md#inline-tests), copy
-[buck/testing/](../../templates/buck2/common/buck/testing/) into the project and set `_ENABLED` in
-`defs.bzl` to a project constraint value. Buck2 uses that condition for
-both test discovery and the compile flags that register cases. Projects
-with their own test framework can pass `tests` directly to `cxx_module`.
+Associate a test with a module using `tests` on `cxx_module`.
+See [module tests](modules.md#module-tests) for the GoogleTest runner,
+module-specific compile flags and public API test.
 
 ### Use the starter's build policy
 

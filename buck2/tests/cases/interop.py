@@ -67,13 +67,18 @@ class Interop:
         self.check_interface_import()
 
     @unittest.skipUnless(os.environ.get("RULES_CPPM_GCC"), "requires GCC modules")
+    def test_gcc_module_test_configuration(self):
+        self.use_starter("--gcc")
+        self.check_module_test_configuration()
+
+    @unittest.skipUnless(os.environ.get("RULES_CPPM_GCC"), "requires GCC modules")
     def test_gcc(self):
         self.use_starter("--gcc")
         self.write("plain/BUCK", 'cxx_test(name="smoke", srcs=["test.cc"])')
         self.write("plain/test.cc", "int main() {}")
         self.buck2("test", "//plain:smoke")
         self.assert_program("//app:app", 0)
-        self.buck2("test", "//math:math-test")
+        self.buck2("test", "//math:integration")
         self.replace(
             "buck/toolchains/BUCK",
             "gcc_toolchains()",

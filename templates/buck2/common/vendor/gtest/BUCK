@@ -1,0 +1,47 @@
+debug = ["//buck/config:compilation_mode[dbg]"]
+
+http_archive(
+    name = "source",
+    target_compatible_with = debug,
+    urls = ["https://codeload.github.com/google/googletest/tar.gz/v1.17.0"],
+    sha256 = "65fab701d9829d38cb77c14acdc431d2108bfdbf8979e40eb8ae567edf10b27c",
+    strip_prefix = "googletest-1.17.0",
+    sub_targets = {
+        "include": ["googletest/include"],
+        "root": ["googletest"],
+        "all": ["googletest/src/gtest-all.cc"],
+        "main": ["googletest/src/gtest_main.cc"],
+    },
+)
+
+prebuilt_cxx_library(
+    name = "headers",
+    target_compatible_with = debug,
+    header_only = True,
+    header_dirs = [":source[include]"],
+)
+
+prebuilt_cxx_library(
+    name = "implementation",
+    target_compatible_with = debug,
+    header_only = True,
+    header_dirs = [":source[root]"],
+)
+
+cxx_library(
+    name = "gtest",
+    preferred_linkage = "static",
+    target_compatible_with = debug,
+    srcs = [":source[all]"],
+    deps = [":implementation"],
+    exported_deps = [":headers"],
+    visibility = ["PUBLIC"],
+)
+
+cxx_library(
+    name = "gtest_main",
+    target_compatible_with = debug,
+    srcs = [":source[main]"],
+    exported_deps = [":gtest"],
+    visibility = ["PUBLIC"],
+)

@@ -129,23 +129,43 @@ the partitions unless `detail/` forms a separate Buck package. Check package bou
 and adjust the sources if needed. Run `./buck2 run //app:app` to verify the consumer, then
 inspect imports and BMI decisions with `./buck2 build '//wire:wire[plan]' --show-output`.
 
-To test the file-local `subtract_header` helper, use a project with the `buck/testing/`
-template. In `wire/BUCK`, load `tested_cxx_module` from `//buck/testing:defs.bzl` and use
-it in place of `cxx_module`. Keep the target name and visibility. Append this case to
-`wire/size.cc`.
+To test `subtract_header` directly, put the case in `wire/size.cc`. Add this
+global module fragment before `module wire:size.impl;`.
 
 ```cpp
-#ifdef CPP_TEST
-CPP_TEST_CASE("short input cannot underflow") {
-    CPP_CHECK(subtract_header(3) == 0);
-    CPP_CHECK(subtract_header(4) == 0);
-    CPP_CHECK(subtract_header(7) == 3);
+module;
+#ifdef ENABLE_TEST
+#include <gtest/gtest.h>
+#endif
+```
+
+Append the case after the helper definition.
+
+```cpp
+#ifdef ENABLE_TEST
+TEST(PayloadSize, ShortInput) {
+    EXPECT_EQ(subtract_header(3), 0u);
+    EXPECT_EQ(subtract_header(4), 0u);
+    EXPECT_EQ(subtract_header(7), 3u);
 }
 #endif
 ```
 
-Run `./buck2 test //wire:wire -m tests` and confirm that the case ran. Check the ordinary
-build with `./buck2 run //app:app -m release -m no_tests`.
+Follow the [starter's BUCK file](https://github.com/zhscn/clangup/blob/main/templates/buck2/common/math/BUCK)
+and [GoogleTest package](https://github.com/zhscn/clangup/blob/main/templates/buck2/common/vendor/gtest/BUCK).
+Select the private `-DENABLE_TEST=1` flag, GoogleTest dependency and
+`link_whole` on `:wire` for `compilation_mode[dbg]`. Require the same mode on the
+`cxx_test` runner. Link it with `gtest_main` and fail on zero linked cases.
+The Debug application and tests reuse the module objects and link GoogleTest.
+
+For integration testing, keep `app/main.cc` as a consumer of the module.
+Add this target to `app/BUCK` and associate it with `wire` in every mode.
+Include `:unit` in `tests` only in Debug. Verify both programs with
+`./buck2 test //wire:wire`, then check the public API again with `-m release`.
+
+```python
+sh_test(name = "integration", test = ":app", visibility = ["//wire:wire"])
+```
 
 ### CMake and Ninja
 

@@ -10,6 +10,6 @@ CONSTRAINTS = {
 
 def backend_aliases(config):
     return {
-        "debug": [config + "compilation_mode[dbg]", config + "lto[none]", config + "tests[on]"],
-        "release": [config + "compilation_mode[opt]", config + "lto[full]", config + "tests[off]"],
+        "debug": [config + "compilation_mode[dbg]", config + "lto[none]"],
+        "release": [config + "compilation_mode[opt]", config + "lto[full]"],
     }
