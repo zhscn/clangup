@@ -183,10 +183,27 @@ The starter selects the following settings with `compilation_mode[dbg]`.
   empty suite fails. GoogleTest discovers all linked cases, including
   those from other tested libraries in the same executable.
 
-Release and fastbuild omit the macro and framework dependency. The
-runner and its GoogleTest targets require Debug, so a recursive
-`./buck2 build //... -m release` skips them. To list cases, run one
-case or index the implementation in Debug, use these commands.
+Keep ordinary dependencies and flags on the module when adding tests.
+The starter gives each attribute a single owner. For example, a module
+using another library and a private macro can extend the example like this.
+
+```python
+deps = ["//base:base"] + unit_deps,
+preprocessor_flags = ["-DMATH_VALUE=1"] + unit_flags,
+tests = [":integration"] + unit_tests,
+```
+
+The root [PACKAGE](../../templates/buck2/common/PACKAGE) sets
+`cpp.inline_tests` for the current workspace. By default, the library
+exposes its public API test when loaded as a dependency cell. To exclude
+inline tests from one package and its children, put this in its `PACKAGE`.
+
+```python
+write_package_value("cpp.inline_tests", False, overwrite = True)
+```
+
+Release and fastbuild omit the inline cases in every package. To list
+cases, run one case or index the implementation in Debug, use these commands.
 
 ```sh
 ./buck2 run //math:unit -- --gtest_list_tests
@@ -212,6 +229,14 @@ sh_test(
 )
 ```
 
+The starter pins GoogleTest in a separate `gtest` cell. A recursive
+`./buck2 build //... -m release` visits the root cell and follows its
+dependencies, so it skips GoogleTest unless a target needs it. To use
+GoogleTest for a separate integration suite in any mode, add
+`"gtest//:gtest_main"` to the importing binary's `deps` and replace the
+test program's `main` with GoogleTest cases. Use `"gtest//:gtest"` when
+the program supplies its own entry point.
+
 Exclude the test entry point from the module's `srcs`. To check module
 declarations, pass `cmk modules check` a module target such as
 `//math:math` or the importing binary `//math:math-test`.
@@ -230,7 +255,7 @@ can run the target binary and load its shared libraries.
 remote_execution = {
     "capabilities": json.decode(read_root_config("remote", "properties", "{}")),
     "use_case": "buck2-default",
-} if read_root_config("build", "execution_platforms") == "root//buck/platforms:remote" else None,
+} if read_root_config("build", "execution_platforms") == "//buck/platforms:remote" else None,
 ```
 
 Run the test with and without `@remote`. After each invocation, check

@@ -501,7 +501,9 @@ cxx_module(
             'cxx_library(name="ops", srcs=["square.cc"], preferred_linkage="shared", visibility=["PUBLIC"])',
         )
         self.write("ops/square.cc", "int multiply(int x) { return x * x; }")
-        self.replace("math/BUCK", "deps = select(", 'deps = ["//ops:ops"] + select(')
+        self.replace(
+            "math/BUCK", "deps = unit_deps", 'deps = ["//ops:ops"] + unit_deps'
+        )
         self.replace(
             "math/square.cc",
             "int square(int n) { return multiply(n, n); }",

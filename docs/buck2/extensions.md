@@ -142,13 +142,17 @@ Prelude and named modules. Run these commands in the generated project.
 For an existing starter, merge the [GCC preset](../../templates/buck2/gcc/buck/)
 into `buck/`. Keep the runtime defaults in `config/backend.bzl` together with
 the matching registration in `toolchains/BUCK` and `toolchains/defs.bzl`.
-To select another installation, edit `buck/toolchains/BUCK`.
+For a machine-specific installation, set the absolute prefix in the
+workspace's ignored `.buckconfig.local`.
 
-```python
-load(":defs.bzl", "gcc_toolchains")
-
-gcc_toolchains(prefix = "/usr", standard = "23")
+```ini
+[rules_cppm]
+gcc_prefix = /opt/gcc
 ```
+
+The default prefix is `/usr`. An explicit `gcc_toolchains(prefix = "...")`
+in `buck/toolchains/BUCK` takes precedence over the local setting. Use the
+same prefix for the compiler and the GCC archive tools.
 
 Use the same `cxx_module`, `cxx_module_binary` and Prelude `cxx_library`
 targets as in a Clang project. For example, a module can include a

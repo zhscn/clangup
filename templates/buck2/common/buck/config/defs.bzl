@@ -14,6 +14,9 @@ load("@prelude//cfg/modifier:types.bzl", "ModifierPackageLocation")
 
 load(":backend.bzl", "backend_aliases")
 
+def _expand(entries, presets):
+    return [label for entry in entries for label in resolve_alias(entry, presets)]
+
 def cpp_aliases(aliases = {}):
     """Return default modifiers and optional project presets for a configuration constructor."""
     config = get_root_cell_name() + "//buck/config:"
@@ -36,15 +39,13 @@ def cpp_aliases(aliases = {}):
         "no_coverage": config + "coverage[off]",
     }
     defaults.update(backend_aliases(config))
-    result = dict(defaults)
-    for name, entries in aliases.items():
-        if name in defaults:
-            fail("Duplicate C++ modifier " + name)
-        result[name] = []
-        for entry in entries:
-            value = defaults.get(entry, entry)
-            result[name].extend(value if type(value) == "list" else [value])
-    return struct(**result)
+    # Overrides can extend a built-in preset. New aliases see the replacements
+    # regardless of the order in which the project declares them.
+    builtins = struct(**defaults)
+    overrides = {k: _expand(v, builtins) for k, v in aliases.items() if k in defaults}
+    presets = struct(**(defaults | overrides))
+    custom = {k: _expand(v, presets) for k, v in aliases.items() if k not in defaults}
+    return struct(**(defaults | overrides | custom))
 
 def cpp_config(aliases = {}, defaults = []):
     """Register presets and defaults only in the consuming workspace."""
@@ -56,7 +57,7 @@ def cpp_config(aliases = {}, defaults = []):
     if defaults:
         # Package modifiers must contain fully qualified labels. Tag them at
         # the root so child packages and command-line modifiers can override them.
-        modifiers = [label for entry in defaults for label in resolve_alias(entry, presets)]
+        modifiers = _expand(defaults, presets)
         location = ModifierPackageLocation(package_path = get_cell_name() + "//PACKAGE")
         groups = get_tagged_modifiers(modifiers, {}, location)
         set_modifiers([tagged_modifiers_to_json(group) for group in groups])

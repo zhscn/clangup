@@ -1,5 +1,6 @@
 [cells]
 root = .
+gtest = vendor/gtest
 rules_cppm = buck/rules_cppm
 prelude = prelude
 toolchains = buck/toolchains
@@ -22,7 +23,8 @@ execution_platforms = prelude//platforms:default
 ignore = .git, .cache/clangd, .clice
 
 [parser]
-target_platform_detector_spec = target:root//...->prelude//platforms:default \
+target_platform_detector_spec = target://...->prelude//platforms:default \
+  target:gtest//...->prelude//platforms:default \
   target:prelude//...->prelude//platforms:default \
   target:rules_cppm//...->prelude//platforms:default \
   target:toolchains//...->prelude//platforms:default

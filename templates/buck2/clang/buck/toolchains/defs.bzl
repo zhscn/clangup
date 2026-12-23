@@ -43,10 +43,12 @@ def default_toolchains(
         distribution = None,
         post_link_flags = [],
         link_ordering = None,
-        supports_content_based_paths = False):
+        supports_content_based_paths = False,
+        gc_sections = True,
+        sanitizer_flags = None):
     """Register the project C++ toolchain and matching named-module tools."""
     common_toolchains()
-    flags = project_flags(standard)
+    flags = project_flags(standard, sanitizer_flags)
     if distribution != None:
         if prefix != None:
             fail("Specify either prefix or distribution, not both")
@@ -76,7 +78,11 @@ def default_toolchains(
         "full": ["-flto=full"],
     })
     common = common + _select("coverage", {"on": ["-fprofile-instr-generate"]})
-    compile = common + ["-ffunction-sections", "-fdata-sections"] + flags.compile
+    compile = common + flags.compile
+    if gc_sections:
+        compile = compile + ["-ffunction-sections", "-fdata-sections"]
+        strip_flag = "-Wl,-dead_strip" if host_info().os.is_macos else "-Wl,--gc-sections"
+        link_flags = [strip_flag] + link_flags
     compile = compile + _select("coverage", {"on": ["-fcoverage-mapping"]})
     compile = compile + _select("split_dwarf", {"on": ["-g", "-gsplit-dwarf=single"]})
     hardening = _select("hardening", {
@@ -92,11 +98,11 @@ def default_toolchains(
             config + "unwindlib[libunwind]",
             config + "split_dwarf[off]",
         ]
-        link = common + runtime + ["-Wl,-dead_strip"] + link_flags
+        link = common + runtime + link_flags
     else:
         unwind_dir = read_root_config("rules_cppm", "libunwind_dir", "")
         # Prelude selects LLD for Clang on Linux.
-        link = _select("linker", {"system": ["-fuse-ld=ld"]}) + common + runtime + ["-Wl,--gc-sections"] + _select("rtlib", {
+        link = _select("linker", {"system": ["-fuse-ld=ld"]}) + common + runtime + _select("rtlib", {
             "compiler-rt": ["--rtlib=compiler-rt"],
             "libgcc": ["--rtlib=libgcc"],
         }) + _select("unwindlib", {

@@ -14,7 +14,7 @@ check the reported directory before changing any labels.
 | [buck/platforms/](../../templates/buck2/common/buck/platforms/) | Remote execution platform selected by the [remote flag file](../../templates/buck2/common/remote) |
 | [buck/toolchains/](../../templates/buck2/common/buck/toolchains/) | Shared toolchain support with a [Clang](../../templates/buck2/clang/buck/toolchains/) or [GCC](../../templates/buck2/gcc/buck/toolchains/) registration |
 | [math/BUCK](../../templates/buck2/common/math/BUCK) | Module, unit test configuration and integration test |
-| [vendor/gtest/BUCK](../../templates/buck2/common/vendor/gtest/BUCK) | Pinned GoogleTest sources and test entry point |
+| [vendor/gtest/BUCK](../../templates/buck2/common/vendor/gtest/BUCK) | Separate `gtest` cell with pinned GoogleTest sources and test entry point |
 | [buck/rules_cppm/](https://github.com/zhscn/rules_cppm/tree/main/rules/) | Named module rules and build tools |
 | `app/BUCK` | Application and its module dependency |
 | `.buckconfig.local` | Local installation paths, ignored by Git |
@@ -314,12 +314,16 @@ The test command builds the runner with the selected platform. The
 Check the `test.run` entry separately from build actions. Run `cmk check`,
 `cmk prepare`, `cmk compdb` and `cmk impact` as usual. Each command uses its own invocation.
 
+The [remote flag file](../../templates/buck2/common/remote) resolves
+`//buck/platforms:remote` from the workspace root. The platform detector
+also uses `//...`, so renaming the root cell preserves both settings.
+
 `cquery` does not accept `--prefer-remote`. To inspect platform selection,
 pass the configuration key directly and use the action log to verify
 where commands actually ran.
 
 ```sh
-./buck2 cquery -c build.execution_platforms=root//buck/platforms:remote \
+./buck2 cquery -c build.execution_platforms=//buck/platforms:remote \
   //app:app -m release --output-attribute buck.execution_platform
 ```
 

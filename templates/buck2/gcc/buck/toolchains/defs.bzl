@@ -5,7 +5,7 @@ load("@toolchains//:common.bzl", "common_toolchains", "configured_toolchain", "p
 load("@rules_cppm//:toolchain.bzl", "module_toolchain")
 
 def gcc_toolchains(
-        prefix = "/usr",
+        prefix = None,
         standard = "23",
         compile_flags = [],
         cxx_flags = [],
@@ -16,11 +16,14 @@ def gcc_toolchains(
         runtime_dependency_handling = "symlink",
         # BFD needs consumers before their archives, including diamonds.
         link_ordering = "topological",
-        supports_content_based_paths = False):
+        supports_content_based_paths = False,
+        sanitizer_flags = None):
     """Use one GCC installation and configuration across the target graph."""
+    if prefix == None:
+        prefix = read_root_config("rules_cppm", "gcc_prefix", "/usr")
     if not prefix.startswith("/"):
         fail("Expected an absolute GCC prefix")
-    flags = project_flags(standard)
+    flags = project_flags(standard, sanitizer_flags)
     tools = prefix + "/bin/"
     common = flags.driver + _select("lto", {"full": ["-flto"]}) + _select("coverage", {"on": ["--coverage"]})
     compile = common + flags.compile

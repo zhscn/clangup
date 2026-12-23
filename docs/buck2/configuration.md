@@ -55,7 +55,7 @@ Each gets its own dependency graph, including the standard library modules.
 
 | Setting | Modifiers | Notes |
 | --- | --- | --- |
-| Sanitizer | `asan`, `tsan`, `ubsan`, `lsan`, `no_sanitize` (default) | Any active sanitizer also adds `-fno-omit-frame-pointer` and `-fno-sanitize-recover=all`. |
+| Sanitizer | `asan`, `tsan`, `ubsan`, `lsan`, `no_sanitize` (default) | By default an active sanitizer adds `-fno-omit-frame-pointer` and `-fno-sanitize-recover=all`. |
 | libc++ checks | `hardening_none`, `hardening_fast`, `hardening_extensive`, `hardening_debug` | Applied only when `stdlib` is `libc++`. |
 | Exceptions | `exceptions` (default), `no_exceptions` | `no_exceptions` adds `-fno-exceptions`. |
 | RTTI | `rtti` (default), `no_rtti` | `no_rtti` adds `-fno-rtti`. |
@@ -102,13 +102,31 @@ load("//buck/config:defs.bzl", "cpp_aliases")
 set_cfg_modifiers(cpp_aliases().release)
 ```
 
+To change the workspace's Release policy, replace the built-in preset
+in the `aliases` argument. This example keeps Release optimization and
+runtime settings and turns off LTO.
+
+```python
+cpp_config(aliases = {
+    "release": ["release", "no_lto"],
+    "ship": ["release", "no_rtti"],
+})
+```
+
+Each replacement expands against the original built-ins, so `release`
+can refer to its original definition. New aliases such as `ship` expand
+against the updated set of built-ins. The declaration order is irrelevant.
+A separate `cpp_aliases()` call in a child package uses built-ins unless
+you pass it the same overrides.
+
 Both templates default to C++23. To select C++20 or C++26, add
 `standard = "20"` or `standard = "26"` to the existing `default_toolchains`
 or `gcc_toolchains` call in `buck/toolchains/BUCK`. This setting applies to
 ordinary C++ sources, named modules and standard library BMIs.
 In C++20 mode, `import std;` and `import std.compat;` require a standard
 library that provides these C++23 modules in that mode.
-Set machine paths such as `llvm_prefix` in `.buckconfig.local`.
+Set `[rules_cppm] llvm_prefix` or [`gcc_prefix`](extensions.md#gcc-backend)
+in `.buckconfig.local` for machine-specific compiler paths.
 
 ## Selecting complete module variants
 
@@ -210,9 +228,18 @@ For example, with `-m release`, `compile_flags = ["-O1"]` and
 `-O2 -O1 -O3` for C++. The last optimization level takes effect.
 Use `link_flags` for driver arguments needed only at link time.
 Flag lists accept Buck2 `select()`. Both templates pass `-pthread` to
-compilation and linking; the Clang template also passes `-ffunction-sections`
-and `-fdata-sections` on compile and `-Wl,--gc-sections` on link. Set
-`link_style` for the project's default link strategy. Select [shared library deployment](linking.md#linux-shared-libraries)
+compilation and linking. With a sanitizer active, the toolchain also adds
+`-fno-omit-frame-pointer` and `-fno-sanitize-recover=all` during compilation.
+Use `sanitizer_flags = ["-fno-omit-frame-pointer"]` to keep frame pointers
+and use the compiler's recovery defaults. An empty list omits both extra
+flags. The sanitizer selection still applies to compilation and linking.
+
+Clang defaults to separate function and data sections and passes
+`-Wl,--gc-sections` on Linux or `-Wl,-dead_strip` on macOS. Set
+`gc_sections = False` on `default_toolchains` to omit both the section
+flags and the corresponding linker option.
+
+Set `link_style` for the project's default link strategy. Select [shared library deployment](linking.md#linux-shared-libraries)
 with `runtime_dependency_handling` on either project toolchain. The configured
 Prelude C++ toolchain supplies the default for native and module targets.
 

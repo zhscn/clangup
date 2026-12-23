@@ -14,10 +14,12 @@ def config_value(axis, settings, default = []):
     values["DEFAULT"] = default
     return select(values)
 
-def project_flags(standard):
+def project_flags(standard, sanitizer_flags):
     """Shared driver, compile and C++ defaults for the project templates."""
     if standard not in ["20", "23", "26"]:
         fail("Expected C++ standard 20, 23 or 26")
+    if sanitizer_flags == None:
+        sanitizer_flags = ["-fno-omit-frame-pointer", "-fno-sanitize-recover=all"]
     return struct(
         driver = ["-pthread"] + config_value("sanitizer", {
             name: ["-fsanitize=" + name] for name in ["address", "thread", "undefined", "leak"]
@@ -25,7 +27,7 @@ def project_flags(standard):
         compile = config_value("compilation_mode", {
             "dbg": ["-g"],
             "opt": ["-O2", "-g0", "-DNDEBUG"],
-        }) + config_value("sanitizer", {"none": []}, ["-fno-omit-frame-pointer", "-fno-sanitize-recover=all"]),
+        }) + config_value("sanitizer", {"none": []}, sanitizer_flags),
         cxx = ["-std=c++" + standard] + config_value("exceptions", {"off": ["-fno-exceptions"]}) + config_value("rtti", {"off": ["-fno-rtti"]}),
     )
 

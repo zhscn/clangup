@@ -1,2 +1,2 @@
---config=build.execution_platforms=root//buck/platforms:remote
+--config=build.execution_platforms=//buck/platforms:remote
 --prefer-remote

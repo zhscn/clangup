@@ -9,6 +9,9 @@ from workspace import ASAN, RELEASE
 
 class Configuration:
     def test_execution_platforms(self):
+        self.replace(".buckconfig", "root = .", "workspace = .")
+        remote = (self.work / "remote").read_text().splitlines()[0]
+
         def platform(*flags):
             targets = json.loads(
                 self.buck2(
@@ -24,8 +27,8 @@ class Configuration:
             return next(iter(targets.values()))["buck.execution_platform"]
 
         self.assertEqual(
-            platform("-c", "build.execution_platforms=root//buck/platforms:remote"),
-            "root//buck/platforms:remote",
+            platform(remote),
+            "workspace//buck/platforms:remote",
         )
         self.assertEqual(platform(), "prelude//platforms:default")
 
@@ -358,6 +361,74 @@ genrule(
         self.assertIn("-fno-rtti", prod)
         self.assertIn(hardening + "FAST", prod)
 
+    def test_preset_overrides(self):
+        self.replace(
+            "PACKAGE",
+            "cpp_config()",
+            """cpp_config(defaults=["ship"], aliases={
+                "ship": ["release", "no_rtti"],
+                "release": ["release", "no_lto"],
+            })""",
+        )
+        target = "//app:app[compilation-database]"
+        for flags in ((), ("-m", "release")):
+            (entry,) = self.read(target, *flags)
+            args = self.arguments(entry)
+            self.assertIn("-DNDEBUG", args)
+            self.assertIn("-fno-rtti", args)
+            self.assertFalse(any(arg.startswith("-flto") for arg in args))
+        (entry,) = self.read(target, "-m", "thin_lto")
+        self.assertIn("-flto=thin", self.arguments(entry))
+
+    def test_toolchain_policy(self):
+        self.write(
+            "policy/BUCK",
+            'load("@rules_cppm//:defs.bzl", "cxx_module_binary")\n'
+            'cxx_module_binary(name="app", srcs=["main.cc"])',
+        )
+        self.write("policy/main.cc", "int main() {}")
+
+        def check(enabled):
+            exe = self.output("//policy:app", "-m", "ubsan")
+            link = (exe.parent / (exe.name + ".cxx_link_argsfile")).read_text()
+            self.assertEqual("--gc-sections" in link or "-dead_strip" in link, enabled)
+            (entry,) = self.read("//policy:app[compilation-database]", "-m", "ubsan")
+            args = self.arguments(entry)
+            self.assertIn("-fsanitize=undefined", args)
+            for flag in (
+                "-ffunction-sections",
+                "-fdata-sections",
+                "-fno-sanitize-recover=all",
+            ):
+                self.assertEqual(flag in args, enabled)
+
+        check(True)
+        self.replace(
+            "buck/toolchains/BUCK",
+            "default_toolchains()",
+            "default_toolchains(gc_sections=False, sanitizer_flags=[])",
+        )
+        check(False)
+
+    @unittest.skipUnless(os.environ.get("RULES_CPPM_GCC"), "requires GCC modules")
+    def test_gcc_toolchain_prefix(self):
+        self.use_starter("--gcc")
+        prefix = self.work / "alternate-gcc"
+        (prefix / "bin").mkdir(parents=True)
+        for tool in ("gcc", "g++", "gcc-ar", "gcc-nm", "gcc-ranlib"):
+            (prefix / "bin" / tool).symlink_to("/usr/bin/" + tool)
+        self.write(".buckconfig.local", f"[rules_cppm]\ngcc_prefix = {prefix}")
+        self.assert_program("//app:app", 0, *RELEASE)
+        self.assertIn(str(prefix / "bin/g++"), self.buck2("log", "what-ran"))
+        self.write(".buckconfig.local", "[rules_cppm]\ngcc_prefix = relative")
+        self.buck2("build", "//app:app", error="Expected an absolute GCC prefix")
+        self.replace(
+            "buck/toolchains/BUCK",
+            "gcc_toolchains()",
+            'gcc_toolchains(prefix="/usr")',
+        )
+        self.assert_program("//app:app", 0, *RELEASE)
+
     def test_package_entry_points(self):
         self.use_starter()
         self.write(
@@ -598,6 +669,10 @@ genrule(
             "target_platform_detector_spec = target:calc//...->prelude//platforms:default ",
         )
         self.replace("app/BUCK", "//math:math", "calc//math:math")
+        self.replace(".buckconfig", "gtest = vendor/gtest", "")
+        self.replace(
+            ".buckconfig", "target:gtest//...->prelude//platforms:default ", ""
+        )
         (self.work / "PACKAGE").unlink()
         shutil.rmtree(self.work / "buck/config")
         (self.work / "buck/toolchains/defs.bzl").unlink()

@@ -69,7 +69,8 @@ application share the same Debug build of `math`. Its first build
 downloads and compiles [GoogleTest 1.17.0](../../templates/buck2/common/vendor/gtest/BUCK),
 even if you only run the application.
 
-Release and fastbuild omit the inline tests and GoogleTest. Run
+Release and fastbuild omit the inline tests. The separate `gtest` cell
+is available to explicit dependencies in every mode. Run
 `./buck2 test //math:math -m release` to check the public API in Release.
 The application checks `square(4)` and exits silently on success. If the build fails, see
 [workspace setup](workspace.md#check-a-configured-toolchain).
@@ -130,7 +131,7 @@ Add files under either package to extend its target. A nested `BUCK`
 starts a new package. The starter keeps presets and constraints in
 [buck/config/](../../templates/buck2/common/buck/config/) and maps them to flags in
 [buck/toolchains/](../../templates/buck2/common/buck/toolchains/). Updating the [rule cell](workspace.md#update-the-local-rule-cell)
-leaves those project choices intact. Both presets support tests.
+leaves those project choices intact. Both presets support integration tests.
 Release uses ThinLTO with Clang and
 [`-flto` with GCC](extensions.md#gcc-backend).
 

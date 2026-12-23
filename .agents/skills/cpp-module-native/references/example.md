@@ -153,9 +153,11 @@ TEST(PayloadSize, ShortInput) {
 
 Follow the [starter's BUCK file](https://github.com/zhscn/clangup/blob/main/templates/buck2/common/math/BUCK)
 and [GoogleTest package](https://github.com/zhscn/clangup/blob/main/templates/buck2/common/vendor/gtest/BUCK).
-Select the private `-DENABLE_TEST=1` flag, GoogleTest dependency and
-`link_whole` on `:wire` for `compilation_mode[dbg]`. Require the same mode on the
-`cxx_test` runner. Link it with `gtest_main` and fail on zero linked cases.
+When `cpp.inline_tests` is enabled in `PACKAGE`, select the private
+`-DENABLE_TEST=1` flag, `gtest//:gtest` and `link_whole` on `:wire` for
+`compilation_mode[dbg]`. Append test dependencies and flags to the module's
+ordinary lists. Require the same mode on the `cxx_test` runner. Link it with
+`gtest//:gtest_main` and fail on zero linked cases.
 The Debug application and tests reuse the module objects and link GoogleTest.
 
 For integration testing, keep `app/main.cc` as a consumer of the module.

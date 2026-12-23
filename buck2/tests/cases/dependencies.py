@@ -171,6 +171,13 @@ class Dependencies:
             ".buckconfig", config.replace("[cells]", "[cells]\ncalc = vendor/calc")
         )
         shutil.copytree(repo, self.work / "vendor/calc")
+        self.assertNotIn("gtest//:", self.buck2("cquery", "deps(//app:app)"))
+        self.write(
+            "vendor/calc/math/PACKAGE",
+            'write_package_value("cpp.inline_tests", True, overwrite = True)',
+        )
+        self.assertIn("gtest//:gtest ", self.buck2("cquery", "deps(//app:app)"))
+        self.assertNotIn("gtest//:", self.buck2("cquery", "deps(//app:app)", *RELEASE))
         self.replace("vendor/calc/math/square.cc", "return x * y;", "return x * y + 1;")
         self.assert_program("//app:app", 1, *RELEASE)
 

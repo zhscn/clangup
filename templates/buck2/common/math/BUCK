@@ -1,31 +1,29 @@
 load("@rules_cppm//:defs.bzl", "cxx_module", "cxx_module_binary")
 
-standalone = get_cell_name() == get_root_cell_name()
-debug = "//buck/config:compilation_mode[dbg]"
-
-# Consumers of this source cell only need the library and its public API test.
-unit = dict(
-    deps = select({debug: ["//vendor/gtest:gtest"], "DEFAULT": []}),
-    preprocessor_flags = select({debug: ["-DENABLE_TEST=1"], "DEFAULT": []}),
-    link_whole = select({debug: True, "DEFAULT": False}),
-    tests = select({debug: [":unit", ":integration"], "DEFAULT": [":integration"]}),
-) if standalone else dict(tests = [":integration"])
+inline = read_package_value("cpp.inline_tests")
+debug = get_root_cell_name() + "//buck/config:compilation_mode[dbg]"
+unit_deps = select({debug: ["gtest//:gtest"], "DEFAULT": []}) if inline else []
+unit_flags = select({debug: ["-DENABLE_TEST=1"], "DEFAULT": []}) if inline else []
+unit_tests = select({debug: [":unit"], "DEFAULT": []}) if inline else []
 
 cxx_module(
     name = "math",
     srcs = glob(["**/*.cppm", "**/*.cc"], exclude = ["test.cc"]),
     headers = glob(["**/*.h", "**/*.hpp"]),
+    deps = unit_deps,
+    preprocessor_flags = unit_flags,
+    link_whole = select({debug: True, "DEFAULT": False}) if inline else False,
+    tests = [":integration"] + unit_tests,
     visibility = ["PUBLIC"],
-    **unit
 )
 
 cxx_test(
     name = "unit",
-    deps = [":math", "//vendor/gtest:gtest_main"],
+    deps = [":math", "gtest//:gtest_main"],
     env = {"GTEST_FAIL_IF_NO_TEST_LINKED": "1"},
     labels = ["unit", "buck2_run_from_project_root"],
     target_compatible_with = [debug],
-) if standalone else None
+) if inline else None
 
 cxx_module_binary(
     name = "math-test",

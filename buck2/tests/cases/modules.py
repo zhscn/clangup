@@ -261,6 +261,36 @@ class Modules:
         self.use_starter()
         self.check_module_test_configuration()
 
+    def test_release_gtest(self):
+        self.use_starter()
+        self.buck2("build", "//...", *RELEASE)
+        self.assertNotIn("gtest//:", self.buck2("log", "what-ran"))
+        self.write(
+            "integration/BUCK",
+            """
+            load("@rules_cppm//:defs.bzl", "cxx_module_binary")
+            cxx_module_binary(
+                name="consumer", srcs=["main.cc"],
+                deps=["//math:math", "gtest//:gtest_main"],
+            )
+            sh_test(name="api", test=":consumer", env={"GTEST_FAIL_IF_NO_TEST_LINKED": "1"})
+            """,
+        )
+        self.write(
+            "integration/main.cc",
+            """
+            #include <gtest/gtest.h>
+            import math;
+            TEST(Math, Square) { EXPECT_EQ(square(-3), 9); }
+            """,
+        )
+        self.buck2("test", "//integration:api", *RELEASE)
+        cases = self.buck2(
+            "run", "//integration:consumer", *RELEASE, "--", "--gtest_list_tests"
+        )
+        self.assertIn("Square", cases)
+        self.assertNotIn("OppositeSigns", cases)
+
     def check_module_test_configuration(self):
         self.write(
             "base/BUCK",
@@ -279,11 +309,18 @@ class Modules:
             export int negative() { return -2; }
             """,
         )
-        self.replace("math/BUCK", "deps = select(", 'deps = ["//base:base"] + select(')
+        self.replace(
+            "math/BUCK", "deps = unit_deps", 'deps = ["//base:base"] + unit_deps'
+        )
+        self.replace(
+            "math/BUCK",
+            "preprocessor_flags = unit_flags",
+            'preprocessor_flags = ["-DMATH_VALUE=1"] + unit_flags',
+        )
         self.replace(
             "math/square.cc",
             "module math:square.impl;",
-            "module math:square.impl;\n#ifdef ENABLE_TEST\nimport base;\n#endif",
+            "module math:square.impl;\nimport base;\nstatic_assert(MATH_VALUE == 1);",
         )
         self.replace("math/square.cc", "multiply(-2, 3)", "multiply(negative(), 3)")
         self.replace(
@@ -293,8 +330,8 @@ class Modules:
         )
         for target in ("//app:app", "//math:math-test"):
             graph = self.buck2("cquery", f"deps({target})")
-            self.assertIn("//vendor/gtest:gtest ", graph)
-            self.assertNotIn("//vendor/gtest:gtest_main", graph)
+            self.assertIn("gtest//:gtest ", graph)
+            self.assertNotIn("gtest//:gtest_main", graph)
             self.assert_program(target, 0)
 
         self.buck2("test", "//math:math")
@@ -305,7 +342,7 @@ class Modules:
         )
         for mode in (RELEASE, ("-m", "fastbuild")):
             graph = self.buck2("cquery", "deps(//app:app)", *mode)
-            self.assertNotIn("//vendor/gtest:", graph)
+            self.assertNotIn("gtest//:", graph)
             self.assertNotIn("ENABLE_TEST", str(self.compdb("//app:app", *mode)))
             self.buck2("test", "//math:math", *mode)
             with self.assertRaisesRegex(AssertionError, "NO TESTS RAN"):
@@ -327,6 +364,13 @@ class Modules:
             "math/square.cc", "TEST(Multiply, OppositeSigns)", "void unregistered()"
         )
         self.buck2("test", "//math:unit", error="does NOT link in any test case")
+        self.replace("math/test.cc", "!= 8", "!= 9")
+        self.write(
+            "math/PACKAGE",
+            'write_package_value("cpp.inline_tests", False, overwrite = True)',
+        )
+        self.assertNotIn("gtest//:", self.buck2("cquery", "deps(//app:app)"))
+        self.buck2("test", "//math:math")
 
     def test_module_test_labels(self):
         self.use_starter()

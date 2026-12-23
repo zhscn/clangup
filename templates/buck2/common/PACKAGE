@@ -1,3 +1,6 @@
 load("//buck/config:defs.bzl", "cpp_config")
 
 cpp_config()
+
+# A downstream workspace can run the public API test with its own toolchains.
+write_package_value("cpp.inline_tests", get_cell_name() == get_root_cell_name(), overwrite = True)

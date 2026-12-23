@@ -103,7 +103,7 @@ class Remote(Workspace):
     remote_execution = {
         "capabilities": json.decode(read_root_config("remote", "properties", "{}")),
         "use_case": "buck2-default",
-    } if read_root_config("build", "execution_platforms") == "root//buck/platforms:remote" else None,""",
+    } if read_root_config("build", "execution_platforms") == "//buck/platforms:remote" else None,""",
         )
         self.assertEqual(
             self.executors("test", "@remote", "//math:integration")["test.run"], {"Re"}
