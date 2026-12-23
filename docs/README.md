@@ -20,7 +20,6 @@ Use this index to find the right guide for your workflow.
 | [C++20 and C++23 modules](cmake/cxx-modules.md) | `import std;` with CMake 4.5+, skipping unused partition BMIs with `4.5.1-clangup.1`, directory-based targets via `CmkModules.cmake`, static layout & dependency graph checks (`cmk modules check`), `cmk prepare`, and exporting modular libraries. |
 | [External dependency store & recipes](cmake/dependencies.md) | Choosing between `FetchContent` and `cmk` recipes, content-addressed caching, patches, `.cmk-exports`, `pkg-config`, prerequisite ordering (`needs`), `cmk dev` local checkout overlays, and `cmk clean`. |
 | [In-tree Rust crates](cmake/rust.md) | Cargo workspace aggregation, bidirectional CXX calls from modules, generated headers, cross-language ThinLTO and static archive extraction. |
-| [CLion integration](../integrations/clion-cmk/README.md) | Installing and configuring the JetBrains CLion plugin that delegates `cmk-*` presets to `cmk config --if-stale`. |
 
 ## 3. Buck2 C++ module projects (`rules_cppm`)
 

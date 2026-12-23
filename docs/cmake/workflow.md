@@ -255,7 +255,6 @@ eval "$(cmk env)"           # or add to direnv .envrc
 
 - **`clangd` / `clice` (VS Code, Neovim, Helix, Zed)** — Setting `cmake.compile-commands: default` (or a specific configuration name such as `Asan`) mirrors the filtered compilation database to `./compile_commands.json` at the project root, skipping writes when content is unchanged so editors do not re-index unnecessarily. Set `none` (or omit) to disable mirroring.
 - **CMake Presets IDEs** — `cmk config` writes gitignored `CMakeUserPresets.json` (version 4) with `cmk-<preset>` configure presets and `cmk-<preset>-<config>` build/test presets. If you maintain your own `CMakeUserPresets.json`, `cmk` merges its `cmk-*` presets without overwriting your custom presets. Disable with `cmake.user-presets: false`.
-- **CLion** — Install the [CLion `cmk` plugin](../../integrations/clion-cmk/README.md) (available as a prebuilt `.zip` on GitHub Releases) to delegate `cmk-*` preset reloads to `cmk config --if-stale` while keeping CLion's native CMake model and debugger.
 - **Shell completion** — Dynamic completion for presets, configurations, build targets, translation units, and dependencies:
   ```sh
   source <(clangup completion zsh) && source <(cmk completion zsh)

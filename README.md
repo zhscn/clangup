@@ -17,7 +17,7 @@ curl -fsSL https://dl.clangup.dev/install.sh | sh
 
 Run the installer again to update both commands to the latest stable release. To also install shell completions, replace `| sh` with `| sh -s -- --completion zsh` (supports `bash`, `fish`, or `zsh`; for Zsh, add the printed directory to `fpath` before `compinit`).
 
-By default, binaries install to `~/.local/bin` (override with `CLANGUP_BIN_DIR` or `--bin-dir`). Add it to `PATH` if needed (`export PATH="$HOME/.local/bin:$PATH"`). You can also download verified binaries and the CLion plugin from [GitHub Releases](https://github.com/zhscn/clangup/releases), or build from source with Go:
+By default, binaries install to `~/.local/bin` (override with `CLANGUP_BIN_DIR` or `--bin-dir`). Add it to `PATH` if needed (`export PATH="$HOME/.local/bin:$PATH"`). You can also download verified binaries from [GitHub Releases](https://github.com/zhscn/clangup/releases), or build from source with Go:
 
 ```sh
 go install ./cmd/clangup ./cmd/cmk
@@ -99,7 +99,6 @@ Browse the full [Documentation Index](docs/README.md), or jump directly to a top
 - **[C++20 and C++23 modules](docs/cmake/cxx-modules.md)** — `import std;` with CMake 4.5+, patched CMake (`4.5.1-clangup.1`), `CmkModules.cmake`, static layout & graph checks (`cmk modules check`), `cmk prepare`, and exporting modular libraries.
 - **[External dependency store & recipes](docs/cmake/dependencies.md)** — `FetchContent` vs. `cmk` recipes, content-addressed caching, patches, `cmk dev` local overlays, `.cmk-exports`, `pkg-config`, and prerequisite ordering (`needs`).
 - **[In-tree Rust crates](docs/cmake/rust.md)** — Exposing Cargo `staticlib` crates as CMake `find_package()` targets, `cxxbridge`/`cbindgen` headers, LTO, and calling Rust from C++ modules.
-- **[CLion integration](integrations/clion-cmk/README.md)** — JetBrains CLion plugin delegating `cmk-*` presets to `cmk config --if-stale`.
 
 ### Buck2 projects (`rules_cppm`)
 

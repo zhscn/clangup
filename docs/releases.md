@@ -1,8 +1,8 @@
 # Release Policy
 
-Install the latest stable `clangup` and `cmk` CLIs with the [installer](../README.md#installation), or download specific versions (and the prebuilt CLion plugin) from [GitHub Releases](https://github.com/zhscn/clangup/releases).
+Install the latest stable `clangup` and `cmk` CLIs with the [installer](../README.md#installation), or download specific versions from [GitHub Releases](https://github.com/zhscn/clangup/releases).
 
-`clangup`, `cmk`, and the CLion plugin share a single repository release tag (`vX.Y.Z`). Toolchain channels (`default`, `libcxx`, `gcc`) and R2 host tools (`ninja`, patched `cmake`) follow independent release cycles — commit `cmk.lock` to pin and reproduce your compiler and build tools across machines.
+`clangup` and `cmk` share a single repository release tag (`vX.Y.Z`). Toolchain channels (`default`, `libcxx`, `gcc`) and R2 host tools (`ninja`, patched `cmake`) follow independent release cycles — commit `cmk.lock` to pin and reproduce your compiler and build tools across machines.
 
 ## Try a prerelease
 
@@ -34,7 +34,7 @@ Breaking changes to these public interfaces require a major release. See the [Re
 
 ## Verify downloads
 
-Download the target asset (`clangup-<os>-<arch>`, `cmk-<os>-<arch>`, or `cmk-clion-<version>.zip`) and `SHA256SUMS` from the same GitHub Release, then verify both the SHA-256 digest and GitHub build provenance attestation:
+Download the target asset (`clangup-<os>-<arch>` or `cmk-<os>-<arch>`) and `SHA256SUMS` from the same GitHub Release, then verify both the SHA-256 digest and GitHub build provenance attestation:
 
 ```sh
 grep '  cmk-linux-amd64$' SHA256SUMS | sha256sum -c -
@@ -48,7 +48,7 @@ The checksum verifies file integrity against the release manifest, and the attes
 Pushing a `v*` tag triggers [`.github/workflows/clangup-release.yml`](../.github/workflows/clangup-release.yml), which:
 
 1. Runs the native integration matrix (`ubuntu-24.04`, `ubuntu-24.04-arm`, `macos-15`) via `cmk-integration.yml`.
-2. Cross-compiles static `clangup` and `cmk` binaries for `linux/amd64`, `linux/arm64`, and `darwin/arm64`, and builds and verifies the `integrations/clion-cmk` plugin (`cmk-clion-<version>.zip`).
+2. Cross-compiles static `clangup` and `cmk` binaries for `linux/amd64`, `linux/arm64`, and `darwin/arm64`.
 3. Generates `SHA256SUMS`, creates GitHub build provenance attestations for all release artifacts, and publishes the GitHub Release (marked as a prerelease if the tag contains `-`).
 4. For the latest stable release (no `-` suffix), calls the R2 upload Worker via OIDC to sync `https://dl.clangup.dev/install.sh` and `https://dl.clangup.dev/schemas/cmk.schema.json` directly from the tagged commit, compares both downloaded files byte-for-byte against the checkout, and smoke-tests the installer in a temporary directory.
 

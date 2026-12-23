@@ -4,11 +4,9 @@ This plugin lets `cmk` own CMake configuration for `cmk-*` profiles generated in
 
 ## Installing
 
-Prebuilt plugin archives (`cmk-clion-<version>.zip`) are attached to every [GitHub Release](https://github.com/zhscn/clangup/releases) alongside `SHA256SUMS`:
-
-1. Download `cmk-clion-<version>.zip` from the release matching your `cmk` version.
+1. [Build the plugin from source](#building-from-source).
 2. In CLion, open **Settings | Plugins**, click the gear icon, and select **Install Plugin from Disk...**.
-3. Choose the downloaded `.zip` archive and restart CLion if prompted.
+3. Choose the `.zip` archive in `build/distributions/` and restart CLion if prompted.
 
 Supported IDE versions: **CLion 2026.2 and 2026.3** (`sinceBuild = 262`, `untilBuild = 263.*`).
 
@@ -33,7 +31,7 @@ Under **Settings | Build, Execution, Deployment | cmk** (stored per project in `
 
 ## Building from source
 
-The plugin compiles targeting Java 21 and builds with **JDK 25** (matching `.github/workflows/clangup-release.yml`):
+Use **JDK 25** to build the plugin for Java 21.
 
 ```sh
 cd integrations/clion-cmk
