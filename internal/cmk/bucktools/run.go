@@ -160,21 +160,21 @@ func (o Workspace) Check(kind string, targets []string, opts CheckOptions) (bool
 	return len(result.Diagnostics) != 0, err
 }
 
-func (o Workspace) Query(kind string, args []string) error {
+func (o Workspace) idePath(kind string, args []string) (string, error) {
 	config, err := o.config()
 	if err != nil {
-		return err
+		return "", err
 	}
 	var result struct{ Path string }
 	if err := o.bxl(config, "ide.bxl:"+kind, args, &result); err != nil {
-		return err
+		return "", err
 	}
-	path, err := o.artifact(result.Path)
+	return o.artifact(result.Path)
+}
+
+func (o Workspace) Impact(target string) error {
+	path, err := o.idePath("impact", []string{"--target", target})
 	if err != nil {
-		return err
-	}
-	if kind == "prepare" {
-		_, err = fmt.Fprintln(o.Out, path)
 		return err
 	}
 	data, err := os.ReadFile(path)
@@ -183,4 +183,19 @@ func (o Workspace) Query(kind string, args []string) error {
 	}
 	_, err = o.Out.Write(data)
 	return err
+}
+
+// Database returns a materialized artifact for a single source or the selected graph.
+func (o Workspace) Database(targets []string, file string, sourceOnly bool) (string, error) {
+	var args []string
+	for _, target := range targets {
+		args = append(args, "--target", target)
+	}
+	if file != "" {
+		return o.idePath("prepare", append(args, "--file", file))
+	}
+	if sourceOnly {
+		args = append(args, "--source-only", "true")
+	}
+	return o.idePath("compdb", args)
 }

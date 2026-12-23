@@ -88,6 +88,60 @@ exec python3 "$@"`)
 	common := "buck/toolchains/common.bzl"
 	write(common, strings.Replace(read(common), "system_python_bootstrap_toolchain(", "system_python_bootstrap_toolchain(interpreter = "+strconv.Quote(filepath.Join(root, "bootstrap"))+", ", 1))
 	original := read(".buckconfig")
+	write("index/BUCK", `load("@rules_cppm//:defs.bzl", "cxx_module_binary")
+genrule(name="header", out="value.h", cmd="echo '#define VALUE 4' > $OUT")
+genrule(name="source", out="main.cc", srcs=["main.in"], cmd="cp $SRCS $OUT")
+cxx_library(name="native", srcs=["lib.cc"], exported_headers={"value.h":":header"})
+cxx_module_binary(name="app", srcs=[":source"], deps=[":native", "//math:math"])`)
+	write("index/lib.cc", "int helper() { return 42; }")
+	write("index/main.in", "#include <index/value.h>\nimport math;\nint main() { return square(VALUE); }")
+	oldInterface := read("math/math.cppm")
+	write("math/math.cppm", "#error unfinished interface")
+	dbPath := run(0, "compdb", "//index:app", "--source-only", "-m", "release")
+	if log := whatRan(); strings.Contains(log, "cpp_scan") || strings.Contains(log, "cpp_compile") || strings.Contains(log, "cpp_std") || strings.Contains(log, "cxx_link") {
+		t.Fatal("source-only export required compilation", log)
+	}
+	rows := func(path string) map[string][]string {
+		t.Helper()
+		var db []compileCommandEntry
+		if err := json.Unmarshal([]byte(read(path)), &db); err != nil {
+			t.Fatal(err)
+		}
+		commands := map[string][]string{}
+		for _, e := range db {
+			name := filepath.Base(e.File)
+			if _, ok := commands[name]; ok || !fileExists(e.File) || e.Directory != root {
+				t.Fatalf("unexpected entry: %+v", e)
+			}
+			commands[name] = e.Arguments
+		}
+		return commands
+	}
+	source := rows(dbPath)
+	for _, name := range []string{"main.cc", "lib.cc", "math.cppm"} {
+		if !slices.Contains(source[name], "-DNDEBUG") {
+			t.Fatalf("missing release command for %s: %v", name, source)
+		}
+	}
+	if strings.Contains(read(dbPath), "-fmodule-file=") {
+		t.Fatal("source-only command depends on a BMI")
+	}
+	write("math/math.cppm", strings.TrimSpace(oldInterface))
+	full := rows(run(0, "compdb", "//index:app", "-m", "release", "-o", "full/compile_commands.json"))
+	if !strings.Contains(strings.Join(full["main.cc"], " "), "-fmodule-file=math=") {
+		t.Fatal(full)
+	}
+	args := slices.DeleteFunc(full["main.cc"], func(arg string) bool { return arg == "-c" })
+	if out, err := exec.Command(args[0], append(args[1:], "-fsyntax-only")...).CombinedOutput(); err != nil {
+		t.Fatalf("graph command failed: %v\n%s", err, out)
+	}
+	if _, ok := source["std.cppm"]; ok {
+		write("index/main.in", "import std.compat;\nint main() { return 0; }")
+		std := rows(run(0, "compdb", "//index:app", "-m", "release"))
+		if !strings.Contains(strings.Join(std["std.compat.cppm"], " "), "-fmodule-file=std=") {
+			t.Fatal(std)
+		}
+	}
 	run(0, "modules", "check")
 	run(0, "modules", "check", "//...")
 	if read(run(0, "prepare", "app/main.cc")) != read(run(0, "prepare", "--buck2", "app/main.cc")) {
@@ -254,7 +308,7 @@ cxx_module_binary(name="app", srcs=glob(["*.cc"]), headers=glob(["*.h"]))`)
 		t.Fatal(log)
 	}
 	log := read("bootstrap.log")
-	for _, action := range []string{"fmt", "lint", "merge", "combine", "impact"} {
+	for _, action := range []string{"fmt", "lint", "merge", "combine", "impact", "compdb"} {
 		if !strings.Contains(log, "checks.py "+action+" ") {
 			t.Fatalf("bootstrap interpreter missed %s: %s", action, log)
 		}

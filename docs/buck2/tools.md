@@ -5,6 +5,7 @@ Use the target and modifiers of the build you are investigating — a library
 requested directly can have a different configuration from the same library
 reached through an application.
 
+- For editor navigation across targets, [export a configured compilation database](#index-a-configured-project).
 - To work on one file, [find its owner](#find-the-target) and [prepare editor inputs](#prepare-one-file-for-an-editor).
 - To enforce project conventions, [run `cmk` source checks](#optional-developer-tools) or [validate module declarations](#module-validation).
 - To investigate an unexpected rebuild, compare the [impact report and action logs](#explain-a-rebuild).
@@ -71,30 +72,102 @@ for whole-project indexing.
 
 ## Index a configured project
 
-The `[compilation-database]` and `[full-compilation-database]` subtargets
-list commands for one target (module targets have no separate header commands,
-so both return the same file). Run these commands relative to the workspace root.
+Use `cmk compdb` in a trusted Buck2 workspace with rules_cppm v0.6.0 or
+newer. It writes `compile_commands.json` in the workspace root and prints
+its absolute path. The database covers the selected targets and their
+configured dependencies, including ordinary Prelude sources, generated
+sources and module units. Headers use the commands of their including
+translation units.
 
-For a whole application, ask Prelude to traverse its configured dependencies.
-The resulting database includes ordinary C++ targets, generated sources, and
-module units. Keep the referenced response files and BMIs in place while using
-the database:
+### clangd
+
+Use the full database for Clang builds. Buck2 runs the module scans and
+prepares imported BMIs, so clangd's background index can parse consumers
+that have never been opened. Use clangd from the same LLVM installation.
+Specify the database directory so clangd can also resolve commands for
+standard library sources outside the project.
 
 ```sh
-db=$(./buck2 bxl prelude//cxx/tools/compilation_database.bxl:generate -m release -- \
-  --targets root//app:app --recursive true)
-clangd --compile-commands-dir="$(dirname "$db")"
+db=$(cmk compdb //app:app -m release)
+"$LLVM_PREFIX/bin/clangd" --experimental-modules-support --compile-commands-dir="$(dirname "$db")"
 ```
 
-Replace `root` with the project's cell name. Pass `--include-headers false`
-after `--` to omit separate header entries. Buck2 prepares imported BMIs
-even on a cold build without linking the application executable.
+Pass those flags to the language server started by the editor.
+Keep the referenced Buck2 artifacts available. Refresh the database after
+changing the toolchain, BUCK declarations, generated inputs or module imports,
+and after cleaning the build. GCC's module mapper and CMIs work with GCC.
+clangd uses its own Clang frontend and cannot load GCC CMIs. With GCC or a
+source-only database, check references in unopened importers before relying
+on a project-wide rename. Foreground navigation can work even when the
+background index is incomplete.
+
+### clice
+
+clice builds its own PCMs from the source commands. Use the following
+alternative to export the database even while a module interface has errors.
+
+```sh
+cmk compdb //app:app -m debug --source-only
+clice lint --index
+```
+
+Both modes materialize generated inputs such as headers and source files.
+`--source-only` skips the rules_cppm scans and BMI builds. For module targets,
+cmk uses the configured compiler and its standard library manifest to add
+source commands for `std` and `std.compat` when available. A source-only
+export includes both available providers so adding an import to an existing
+file works before the next build. A full Clang export follows the actual
+imports and supplies the `std` BMI to `std.compat`.
+
+### Separate configurations
+
+Use `-o` for an output file relative to the calling directory, or give an
+absolute path. Keep separate databases for incompatible configurations and
+for workspaces where CMake also publishes a root database. Repeat `-m` in
+build order. Multiple labels and package patterns can share one export.
+
+```sh
+cmk compdb //app:app //math:math -m debug --source-only -o .clice/db/debug/compile_commands.json
+cmk compdb //app:app -m release --source-only -o .clice/db/release/compile_commands.json
+```
+
+For example, select either database in `clice.toml`.
+
+```toml
+default_configuration = "debug"
+
+[[rules]]
+configuration = "debug"
+compile_commands = [".clice/db/debug"]
+
+[[rules]]
+configuration = "release"
+compile_commands = [".clice/db/release"]
+```
+
+The starter excludes `.clice` and `.cache/clangd` from Buck2 file watching.
+In an existing project, append these paths to `[project] ignore` in
+`.buckconfig` if indexing triggers file-change notifications.
+
+### Prelude database
+
+The `[compilation-database]` and `[full-compilation-database]` subtargets
+list commands for one module target. Prelude can also traverse the graph
+directly. Its database references response files and BMIs in `buck-out`.
+It omits the implicit standard library source commands.
+
+```sh
+./buck2 bxl prelude//cxx/tools/compilation_database.bxl:generate -m release -- \
+  --targets root//app:app --recursive true --include-headers false
+```
+
+Replace `root` with the project's cell name.
 
 ## Optional developer tools
 
 Project builds require only Buck2, the local `buck/rules_cppm/` cell, and
 registered toolchains. Installing `cmk` adds cached formatting, linting,
-module validation, single-TU editor preparation, and impact queries in a
+module validation, compilation databases, and impact queries in a
 trusted workspace — without needing `cmk.yaml`:
 
 ```sh

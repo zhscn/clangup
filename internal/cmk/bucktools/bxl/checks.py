@@ -5,6 +5,7 @@ import difflib
 import hashlib
 import json
 import os
+import runpy
 import subprocess
 import sys
 from pathlib import Path
@@ -125,6 +126,55 @@ def lint(tool, output, depfile, *args):
     write_report(output, [src], findings)
 
 
+def compdb(manifest, resolver, output):
+    data = json.loads(Path(manifest).read_text())
+    entries = data["entries"]
+    stdlib = runpy.run_path(resolver)
+    drivers = {}
+    for group in data["drivers"]:
+        key = group["kind"], tuple(group["args"])
+        mappings = drivers.setdefault(key, {})
+        # Keep std.compat's import of std within the consumer's toolchain configuration.
+        for entry in entries[group["start"] : group["end"]]:
+            for arg in entry["arguments"]:
+                if arg.startswith(("-fmodule-file=std=", "-fmodule-file=std.compat=")):
+                    name = arg.split("=", 2)[1]
+                    if mappings.setdefault(name, arg) != arg:
+                        sys.exit(f"Conflicting {name} BMIs for {key[1][0]}")
+    for (kind, driver), mappings in drivers.items():
+        if kind == "clang" and not data["source_only"] and not mappings:
+            continue
+        # The manifest is optional for projects using only their own modules.
+        query = subprocess.run(
+            [*driver, stdlib["MANIFEST_QUERY"][kind]],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        path = Path(query.stdout.strip())
+        if query.returncode or not path.is_file():
+            continue
+        for name in ("std", "std.compat"):
+            if mappings and name not in mappings:
+                continue
+            try:
+                args = stdlib["module_args"](path, name, kind)
+            except (KeyError, OSError, ValueError) as error:
+                print(f"Skipping {name} from {path}: {error}", file=sys.stderr)
+                continue
+            src = str(Path(args.pop()).resolve())
+            if name == "std.compat" and "std" in mappings:
+                args.append(mappings["std"])
+            entries.append(
+                {
+                    "file": src,
+                    "directory": entries[0]["directory"],
+                    "arguments": [*driver, *args, "-c", src],
+                }
+            )
+    Path(output).write_text(json.dumps(entries, indent=2) + "\n")
+
+
 def impact(manifest, output):
     groups = json.loads(Path(manifest).read_text())
     entries = {
@@ -158,6 +208,7 @@ def combine(fmt, lint, output):
 if __name__ == "__main__":
     sys.exit(
         {
+            "compdb": compdb,
             "impact": impact,
             "fmt": format_file,
             "lint": lint,

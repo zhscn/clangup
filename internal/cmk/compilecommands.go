@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/zhscn/clangup/internal/clangup/toolchain"
 	"github.com/zhscn/clangup/internal/cmk/sourcefiles"
 )
 
@@ -53,22 +54,25 @@ func (t *buildTree) syncRootCompileCommands() error {
 	}
 
 	dst := filepath.Join(p.Root, "compile_commands.json")
-	if fi, lerr := os.Lstat(dst); lerr == nil {
-		if fi.Mode()&os.ModeSymlink != 0 {
-			// Often a symlink into the build dir; writing through it would
-			// clobber CMake's own database. Drop it for a real file.
-			os.Remove(dst)
-		} else if cur, rerr := os.ReadFile(dst); rerr == nil && bytes.Equal(cur, out) {
-			// Unchanged — leave the file (and its mtime) alone so clangd
-			// doesn't re-parse every translation unit on a no-op reconfigure.
-			return nil
+	changed, err := publishCompileCommands(dst, out)
+	if changed {
+		fmt.Fprintf(os.Stderr, "cmk: wrote %s\n", dst)
+	}
+	return err
+}
+
+// Replace a symlink itself so exporting never modifies its build-tree target.
+// Preserve the mtime on unchanged databases to avoid triggering a reindex.
+func publishCompileCommands(dst string, data []byte) (bool, error) {
+	if info, err := os.Lstat(dst); err == nil && info.Mode().IsRegular() && info.Size() == int64(len(data)) {
+		if current, err := os.ReadFile(dst); err == nil && bytes.Equal(current, data) {
+			return false, nil
 		}
 	}
-	if err := os.WriteFile(dst, out, 0o644); err != nil {
-		return err
+	if err := toolchain.WriteFileAtomic(dst, data); err != nil {
+		return false, err
 	}
-	fmt.Fprintf(os.Stderr, "cmk: wrote %s\n", dst)
-	return nil
+	return true, nil
 }
 
 // Editor clients that build their own modules need a command for every

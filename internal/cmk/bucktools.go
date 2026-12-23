@@ -53,18 +53,58 @@ func newImpactCommand() *cobra.Command {
 		if err != nil {
 			return err
 		}
-		return o.Query("impact", []string{"--target", args[0]})
+		return o.Impact(args[0])
 	}}
 	addBuckModifiers(cmd, &opts)
 	return cmd
 }
 
+func newCompDBCommand() *cobra.Command {
+	var opts buckSelection
+	var output string
+	var sourceOnly bool
+	cmd := &cobra.Command{
+		Use:   "compdb <label...>",
+		Short: "Export compile_commands.json for Buck2 targets and their configured dependencies",
+		Args:  cobra.MinimumNArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			o, err := opts.workspace(cmd, args, "compdb")
+			if err != nil {
+				return err
+			}
+			path := filepath.Join(o.Root, "compile_commands.json")
+			if output != "" {
+				path, err = filepath.Abs(output)
+				if err != nil {
+					return err
+				}
+			}
+			db, err := o.Database(args, "", sourceOnly)
+			if err != nil {
+				return err
+			}
+			data, err := os.ReadFile(db)
+			if err != nil {
+				return err
+			}
+			if _, err := publishCompileCommands(path, data); err != nil {
+				return err
+			}
+			_, err = fmt.Fprintln(o.Out, path)
+			return err
+		},
+	}
+	addBuckModifiers(cmd, &opts)
+	cmd.Flags().BoolVar(&sourceOnly, "source-only", false, "Prepare sources and headers, skipping module scans and BMI builds")
+	cmd.Flags().StringVarP(&output, "output", "o", "", "Output file (default: compile_commands.json in the Buck2 workspace root)")
+	return cmd
+}
+
 func buckPrepare(o *bucktools.Workspace, args []string) error {
-	var labels, query []string
+	var labels []string
 	if len(args) > 0 && buckLabel(args[0]) {
 		labels = args[:1]
 		args = args[1:]
-		query = []string{"--target", labels[0]}
 	}
 	if len(args) != 1 || buckLabel(args[0]) {
 		return fmt.Errorf("expected [//pkg:target] <source> for Buck2 prepare")
@@ -84,7 +124,12 @@ func buckPrepare(o *bucktools.Workspace, args []string) error {
 	if !filepath.IsLocal(path) || path == "." {
 		return fmt.Errorf("expected a source inside the project or selected package")
 	}
-	return o.Query("prepare", append(query, "--file", path))
+	db, err := o.Database(labels, path, false)
+	if err != nil {
+		return err
+	}
+	_, err = fmt.Fprintln(o.Out, db)
+	return err
 }
 
 func buckExecutable(root string) string {

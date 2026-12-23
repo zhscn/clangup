@@ -128,8 +128,11 @@ Debug and disables them in Release. Release uses ThinLTO with Clang and
 ./buck2 test //math:math -m debug -m asan
 ./buck2 test //math:math -m release -m tests
 ./buck2 build '//math:math[plan]' --show-output
-./buck2 bxl prelude//cxx/tools/compilation_database.bxl:generate -m release -- --targets root//app:app --recursive true
+cmk compdb //app:app -m release
 ```
+
+See [editor setup](tools.md#index-a-configured-project) for clangd, clice and the
+Prelude-only command.
 
 ## Use a library across projects
 

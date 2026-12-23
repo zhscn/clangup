@@ -157,7 +157,12 @@ A compilation database entry can reference BMIs through a response file.
 Tracking the text of that file alone misses changes to a BMI at the same
 path. The lint rule resolves `ModuleCommands` from the configured target's
 dynamic value to keep the command's artifact dependencies and header tags.
-The same commands let cmk prepare a single translation unit. Ordinary C++
+The same commands feed both `cmk prepare` for one translation unit and
+`cmk compdb` for the configured graph. `--source-only` uses
+`ModuleCompilationInfo.source_command` before the scan. With v0.6.0, the
+adapter takes the static arguments from the module's Prelude entry.
+The local export action reuses the rule cell's `stdlib.py` to resolve
+standard module sources for each configured driver. Ordinary C++
 commands come from Prelude. The module graph carries typed source artifacts,
 direct and exported dependencies, and a plan artifact per target. The
 source checker requests only the sources. The impact query requests plans,

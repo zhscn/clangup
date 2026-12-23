@@ -35,7 +35,7 @@ type buckSelection struct {
 // command on its file, directory or CMake path. No build state is changed.
 func (b buckSelection) workspace(cmd *cobra.Command, args []string, tool string) (*bucktools.Workspace, error) {
 	flags := cmd.Flags()
-	explicit := b.Force || b.Deps || len(b.Modifiers) > 0 || slices.ContainsFunc(args, buckLabel) || tool == "all" || tool == "impact"
+	explicit := b.Force || b.Deps || len(b.Modifiers) > 0 || slices.ContainsFunc(args, buckLabel) || tool == "all" || tool == "impact" || tool == "compdb"
 	if flags.Changed("build") || flags.Changed("preset") || flags.Changed("config") {
 		if explicit {
 			return nil, fmt.Errorf("cannot combine Buck2 targets or modifiers with CMake tree flags")
@@ -71,6 +71,8 @@ func (b buckSelection) workspace(cmd *cobra.Command, args []string, tool string)
 		allowed = []string{"deps", "json", "fix"}
 	case "modules":
 		allowed = []string{"advisory", "strict-names", "module", "json"}
+	case "compdb":
+		allowed = []string{"output", "source-only"}
 	case "prepare":
 		allowed = []string{"buck2"}
 	}

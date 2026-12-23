@@ -30,6 +30,10 @@ fi
 test "$1" = bxl && test "$2" = --config-file && test -f "$3" || exit 1
 if [ "$4" = cmk_bxl//:check.bxl:dirs ]; then echo "[]"; exit 0; fi
 echo "$*" > args
+if [ "$4" = cmk_bxl//:ide.bxl:compdb ]; then
+ echo '{"path":"commands.json"}'
+ exit 0
+fi
 echo '{"root//app:app (debug)":"report.json"}'
 `)
 	write("report.json", `{"version":1,"data":{"status":"failure"},"findings":[{"source":"app/main.cc","kind":"fmt","message":"needs formatting","diff":"diff here"}]}`)
@@ -55,6 +59,21 @@ echo '{"root//app:app (debug)":"report.json"}'
 	for _, args := range [][]string{{"lint", "-b", "build", "//app:app"}, {"fmt", "--staged", "//app:app"}, {"check", "//...", "a.cc"}, {"lint", "--deps"}, {"check", "//app:app[plan]"}} {
 		run(2, args...)
 	}
+	write("../commands.json", "[]")
+	db := filepath.Join(root, "compile_commands.json")
+	if got := run(0, "compdb", "//app:app", "//lib/...", "-m", "debug", "-m", "asan", "--source-only"); got != db+"\n" {
+		t.Fatal(got)
+	}
+	data, err = os.ReadFile("../args")
+	if err != nil || !strings.Contains(string(data), "ide.bxl:compdb -m debug -m asan -- --target //app:app --target //lib/... --source-only true") {
+		t.Fatal(err, string(data))
+	}
+	if got := run(0, "compdb", "//app:app", "-o", "ide/compile_commands.json"); got != filepath.Join(root, "app", "ide", "compile_commands.json")+"\n" {
+		t.Fatal(got)
+	}
+	run(1, "compdb", "not-a-label")
+	run(1, "compdb")
+	run(1, "compdb", "//app:app[plan]")
 	if err := os.Mkdir(filepath.Join(root, ".cmk_bxl"), 0755); err != nil {
 		t.Fatal(err)
 	}

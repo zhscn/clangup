@@ -22,6 +22,10 @@ GCC 16. cmk supplies the template. Buck2 builds the generated workspace.
   CMI for every partition. Inspect `reason`, `imports`, and `indirect` in `[plan]` and
   compare the actual commands in `[compilation-database]`. Keep separate entries for
   different configurations of the same source.
+- For editor navigation, use `cmk compdb //app:app -m release` with Clang and
+  clangd. Add `--source-only` for clice to build its own PCMs. Check references
+  in unopened consumers before a project-wide rename. clangd's background
+  index needs compatible Clang BMIs to follow imports reliably.
 - In trusted workspaces, use cmk for source checks and reverse dependency analysis.
   Substitute the project's labels below.
 

@@ -78,6 +78,7 @@ cmk doctor                        # inspect toolchain, build tools, trees, modul
 cmk modules check //app:app       # validate module visibility, imports, and re-exports
 cmk fmt --diff //app:app          # read-only format check on Buck2 targets
 cmk lint //app:app -m release     # clang-tidy using configured Buck2 commands & BMIs
+cmk compdb //app:app -m release   # index the configured graph, add --source-only for clice
 cmk prepare --buck2 app/main.cc   # materialize a single-file compile_commands.json
 ```
 

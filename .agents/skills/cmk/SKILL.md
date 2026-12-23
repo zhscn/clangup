@@ -132,6 +132,17 @@ use `cmk fmt --diff //app:app`, `cmk lint //app:app -m release` or
 `--fix` to fmt or lint only for authorized edits. `--deps` expands the set
 of checked and potentially edited targets. Lint requires Clang. Use labels
 to select Buck2 sources. Leave `cmk.yaml` out of Buck2-only workspaces.
+For whole-project indexing in a trusted rules_cppm v0.6.0+ workspace,
+run `cmk compdb //app:app -m release`. It exports the configured graph to
+the workspace root and prints the absolute database path. Use `-o <file>`
+to keep configurations separate or protect an existing CMake database.
+Use `--source-only` for clice, including while a module is broken. For
+clangd, keep the full Clang database and pass
+`--experimental-modules-support --compile-commands-dir=<database-directory>`.
+With GCC or source-only commands, clangd can miss references in unopened
+importers. Refresh after changes to flags, dependencies, imports or generated
+inputs. See [editor setup](https://github.com/zhscn/clangup/blob/main/docs/buck2/tools.md#index-a-configured-project).
+
 For a source with one owner use `cmk prepare app/main.cc`. Pass `--buck2`
 when a CMake project shares the workspace. For a
 specific target use `cmk prepare //app:app main.cc`. Both forms support

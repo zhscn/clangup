@@ -313,7 +313,7 @@ can still run locally. Buck2 does not race both executors in this mode.
 The test command builds the runner with the selected platform. The
 [test process](modules.md#run-tests-on-a-worker) runs locally by default.
 Check the `test.run` entry separately from build actions. Run `cmk check`,
-`cmk prepare` and `cmk impact` as usual. Each command uses its own invocation.
+`cmk prepare`, `cmk compdb` and `cmk impact` as usual. Each command uses its own invocation.
 
 `cquery` does not accept `--prefer-remote`. To inspect platform selection,
 pass the configuration key directly and use the action log to verify

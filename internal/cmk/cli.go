@@ -155,7 +155,7 @@ func newRootCommand(version string, rawArgs ...string) *cobra.Command {
 		newNewCommand(), newInitCommand(), newSyncCommand(), newUpdateCommand(),
 		newAddCommand(), newDevCommand(), newConfigCommand(), newBuildCommand(rawArgs...),
 		newEnsureConfiguredCommand(),
-		newRunCommand(rawArgs...), newTestCommand(), newInstallCommand(), newTUCommand(), newPrepareCommand(),
+		newRunCommand(rawArgs...), newTestCommand(), newInstallCommand(), newTUCommand(), newPrepareCommand(), newCompDBCommand(),
 		newFmtCommand(), newLintCommand(), newBuckCheckCommand(), newImpactCommand(), newModulesCommand(), newEnvCommand(),
 		newShellCommand(), newCleanCommand(), newDoctorCommand(), newSchemaCommand(), newVersionCommand(version),
 	)
