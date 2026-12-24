@@ -93,6 +93,8 @@ or state in the same process.
 - Verify both test programs and the application. Check that the linker retains
   registration-only objects. A dependency can register cases in the same binary.
   Verify each runner selects only its module's cases and fails on an empty selection.
+  With mtest, use `--list-ids` to inspect the linked cases and `--isolate`
+  to diagnose crashes. Keep the same module objects for both execution modes.
   See the [Buck2 example](references/example.md#buck2-and-rules_cppm).
 - After changing the import graph, build and run an external consumer. Measure the effects
   of implementation and interface edits separately. Use plans, scans, and action logs to

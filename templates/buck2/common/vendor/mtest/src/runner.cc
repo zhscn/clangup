@@ -1,8 +1,6 @@
 module;
-#include <chrono>
 #include <cmath>
 #include <cstdio>
-#include <cstdlib>
 #include <cstring>
 #include <exception>
 
@@ -70,9 +68,17 @@ bool context::strings(const char *a, const char *b, bool expect_equal,
   return false;
 }
 
-static bool run(const case_info &test) {
-  using clock = std::chrono::steady_clock;
-  const auto start = clock::now();
+// The Prelude cxx_test entry point is an ordinary translation unit.
+extern "C" void mtest_describe(const void *entry, const char **name,
+                               const char **file, unsigned *line) {
+  const auto &test = *static_cast<const case_info *>(entry);
+  *name = test.name;
+  *file = test.file;
+  *line = test.line;
+}
+
+extern "C" bool mtest_invoke(const void *entry) {
+  const auto &test = *static_cast<const case_info *>(entry);
   context ctx;
 #if defined(__cpp_exceptions)
   try {
@@ -85,46 +91,6 @@ static bool run(const case_info &test) {
     ctx.fail("unhandled exception", test.file, test.line);
   }
 #endif
-  const auto ms =
-      std::chrono::duration<double, std::milli>(clock::now() - start).count();
-  std::fprintf(stderr, "[%s] %s (%.3f ms)\n", ctx.failed() ? "FAIL" : "PASS",
-               test.name, ms);
   return !ctx.failed();
 }
 } // namespace mtest
-
-extern "C" int mtest_run(int argc, char **argv, const void *const *first,
-                         const void *const *last) {
-  const char *filter = std::getenv("MTEST_FILTER");
-  bool list = false;
-  for (int i = 1; i < argc; ++i) {
-    if (!std::strcmp(argv[i], "--list"))
-      list = true;
-    else if (!std::strcmp(argv[i], "--filter") && i + 1 < argc)
-      filter = argv[++i];
-    else {
-      std::fprintf(stderr, "usage: %s [--list] [--filter substring]\n",
-                   argv[0]);
-      return 2;
-    }
-  }
-
-  unsigned selected = 0, failed = 0;
-  for (auto p = first; p != last; ++p) {
-    const auto *test = static_cast<const mtest::case_info *>(*p);
-    if (!test || (filter && !std::strstr(test->name, filter)))
-      continue;
-    ++selected;
-    if (list)
-      std::puts(test->name);
-    else if (!mtest::run(*test))
-      ++failed;
-  }
-  if (!selected) {
-    std::fprintf(stderr, "mtest: no test cases selected\n");
-    return 2;
-  }
-  if (!list)
-    std::fprintf(stderr, "%u passed, %u failed\n", selected - failed, failed);
-  return failed ? 1 : 0;
-}

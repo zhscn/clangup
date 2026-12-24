@@ -9,7 +9,11 @@ cxx_module(
 
 cxx_library(
     name = "macros",
-    exported_headers = {"mtest/mtest.h": "include/mtest/mtest.h"},
+    exported_headers = {
+        "mtest/mtest.h": "include/mtest/mtest.h",
+        "mtest/detail/section.h": "include/mtest/detail/section.h",
+        "mtest/detail/process.h": "include/mtest/detail/process.h",
+    },
     header_namespace = "",
     visibility = ["PUBLIC"],
 )

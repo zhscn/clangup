@@ -381,6 +381,12 @@ class Modules:
         self.assert_units([], [])
         cases = self.buck2("run", "//math:unit", "--", "--list")
         self.assertEqual(cases.strip(), "multiply opposite signs")
+        listing = self.buck2("run", "//math:unit", "--", "--list-ids")
+        case_id, name = listing.strip().split("\t")
+        self.assertRegex(case_id, r"square\.cc:\d+$")
+        self.assertEqual(name, cases.strip())
+        self.buck2("run", "//math:unit", "--", "--id", case_id, "--timeout", "5s")
+        self.buck2("run", "//math:unit", "--", "--exact", name, "--isolate")
         self.buck2("test", "//lib:cases", error="dependency failed")
         self.buck2("run", "//math:unit", "--", "--filter", "opposite")
         self.buck2(

@@ -195,18 +195,33 @@ name. The [runner](../../templates/buck2/common/vendor/mtest/src/main.cc)
 walks just that section, so dependencies can register cases with the same
 names. Only the unit runner forces all members of the module's static PIC
 archive into the link. This retains partitions containing only private
-tests. The application keeps its usual link policy.
+tests. The application keeps its usual link policy. On ELF the runner's
+start and stop references retain the entries with `-z nostart-stop-gc`.
+On Mach-O the runner reads the boundaries of a 16-byte section name in
+`__DATA`. Dead stripping can leave registrations in application objects.
+Disable inline tests when the delivered binary must exclude them.
 
 Use `MTEST_CHECK_EQ` to report a mismatch and continue, or
-`MTEST_REQUIRE_EQ` to end the current case on failure. The runner accepts
-a case-sensitive substring via `--filter` or `MTEST_FILTER`. An empty
-selection fails, including when the module registered no cases.
+`MTEST_REQUIRE_EQ` to end the current case on failure. The runner logs
+`[RUN] name (file:line)` before each case and runs cases sequentially in
+one process by default. Use `--isolate` to start a fresh process for each
+case. A signal, premature exit or timeout fails that case and the runner
+continues with the rest. A per-case `--timeout` implies isolation and
+accepts positive integer durations such as `5s` or `250ms`.
 
 ```sh
 ./buck2 run //math:unit -- --list
 ./buck2 run //math:unit -- --filter opposite
+./buck2 run //math:unit -- --exact 'multiply opposite signs' --isolate --timeout 5s
+./buck2 run //math:unit -- --list-ids
 cmk compdb //math:math
 ```
+
+Select a case-sensitive substring with `--filter` or all matching full names
+with `--exact`. To distinguish duplicate names, pass the first tab-separated
+field from `--list-ids` to `--id`. This ID uses the compiled file path and
+line. Refresh it after moving the case. Each selector overrides the
+`MTEST_FILTER` environment substring. Empty selections and ambiguous IDs fail.
 
 For multiple tested modules in one package, set `unit = "math_unit"`
 to give a runner its own target name. Use `cxx_module` directly for a

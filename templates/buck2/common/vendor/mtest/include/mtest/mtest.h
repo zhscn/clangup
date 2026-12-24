@@ -1,26 +1,7 @@
 #pragma once
 
-#ifndef MTEST_SECTION
-#error "Enable mtest on the module target to provide MTEST_SECTION"
-#endif
+#include <mtest/detail/section.h>
 
-// A section is an array of pointers. ASan redzones would break its stride.
-#if defined(__clang__)
-#define MTEST_DETAIL_NO_ASAN __attribute__((no_sanitize("address")))
-#else
-#define MTEST_DETAIL_NO_ASAN
-#endif
-
-#ifdef __APPLE__
-#define MTEST_DETAIL_SECTION "__DATA," MTEST_SECTION
-#elif defined(__ELF__)
-#define MTEST_DETAIL_SECTION MTEST_SECTION
-#else
-#error "mtest requires ELF or Mach-O"
-#endif
-
-#define MTEST_DETAIL_ENTRY                                                     \
-  [[gnu::used, gnu::section(MTEST_DETAIL_SECTION)]] MTEST_DETAIL_NO_ASAN
 #define MTEST_DETAIL_JOIN_IMPL(a, b) a##b
 #define MTEST_DETAIL_JOIN(a, b) MTEST_DETAIL_JOIN_IMPL(a, b)
 #define MTEST_CASE(name) MTEST_DETAIL_CASE(name, __COUNTER__)

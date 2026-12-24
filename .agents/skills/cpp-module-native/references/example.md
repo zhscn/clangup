@@ -177,7 +177,11 @@ In Debug, the helper sets `ENABLE_TEST` and a private `MTEST_SECTION`
 derived from the module name. The application and the unit runner share
 module objects. Only the runner forces extraction of every member of
 the module archive. Verify `./buck2 run //wire:unit -- --list` reports
-`short input`. An empty selection fails.
+`short input`. An empty selection fails. Use
+`./buck2 run //wire:unit -- --exact 'short input' --isolate --timeout 5s`
+to run matching cases in separate processes. To rerun one of several
+identically named cases, copy the source ID from `--list-ids` into `--id`.
+The timeout applies to each case.
 
 For integration testing, keep `app/main.cc` as a consumer of the module.
 Add this target to `app/BUCK`. Verify both programs with

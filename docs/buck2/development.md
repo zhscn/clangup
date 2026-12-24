@@ -53,8 +53,11 @@ development packages, Git, tar and GNU patch. Put DotSlash
 and `rustc` on `PATH`. Replace `/opt/llvm` below with the installation
 that supplies Clang, clang-scan-deps, llvm-dwp,
 llvm-dwarfdump, llvm-profdata and llvm-cov. Use the matching gcov for GCC tests.
-The template includes the mtest sources. Integration tests fetch the pinned
-GoogleTest archive from GitHub.
+The template includes the mtest sources. Keep the module, the runner and
+both detail headers in sync when updating the vendored copy. The Clang
+and GCC module test configurations exercise discovery, selection by source
+ID and process isolation through `buck2 run`. Integration tests fetch the
+pinned GoogleTest archive from GitHub.
 
 ```sh
 export CMK_RULES_CPPM=/path/to/rules_cppm
@@ -74,6 +77,7 @@ narrower run, pass test names to
 
 ```sh
 python3 tests/integration.py Project.test_starter Project.test_project_config
+python3 tests/integration.py Project.test_module_test_configuration Project.test_gcc_module_test_configuration
 python3 tests/integration.py Project.test_source_cell_starter Project.test_source_cell_diamond
 python3 tests/integration.py Project.test_vendor_sources Project.test_patched_module
 python3 tests/integration.py Project.test_prelude_git_fetch Project.test_local_archive

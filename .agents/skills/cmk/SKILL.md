@@ -113,8 +113,11 @@ For modules with inline cases, load `mtest_module` from
 integration targets in `tests`. The template includes `vendor/mtest/`.
 In Debug, guard the macro header, `import mtest;` and `MTEST_CASE` with
 `#ifdef ENABLE_TEST`. The `:unit` runner walks the module's own linker
-section. Check cases with `./buck2 run //math:unit -- --list` or
-`--filter opposite`. An empty selection fails.
+section. Run `./buck2 run //math:unit -- --list-ids` and select by
+`--filter opposite`, `--exact 'multiply opposite signs'` or `--id file:line`.
+Use the printed ID for duplicate names. An empty selection fails. Cases
+share a process by default. For a crash or hang, check the last `[RUN]`
+line and rerun with `--isolate --timeout 5s` after the Buck2 separator.
 
 Use GoogleTest in a separate importer for public API tests in all modes.
 Load `GTEST_MAIN` from the same helper and add it to the importing
