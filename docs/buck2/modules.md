@@ -164,52 +164,67 @@ int multiply(int x, int y) { return x * y; }
 int square(int n) { return multiply(n, n); }
 
 #ifdef ENABLE_TEST
-TEST(Multiply, OppositeSigns) { EXPECT_EQ(multiply(-2, 3), -6); }
+TEST(math, MultiplyOppositeSigns) { EXPECT_EQ(multiply(-2, 3), -6); }
 #endif
 ```
 
 The [primary interface](../../templates/buck2/common/math/math.cppm)
 declares only `square`. The application, integration test and Prelude
 `cxx_test` runner reuse the same module objects and BMIs in Debug.
-The starter selects the following settings with `compilation_mode[dbg]`.
-
-- `preprocessor_flags` defines `ENABLE_TEST` privately for the module's
-  scan and compile actions. The macro stays local to that target.
-- `deps` adds [GoogleTest](../../templates/buck2/common/vendor/gtest/BUCK).
-  Debug applications link the registration code and GoogleTest. Only
-  the unit runner needs `gtest_main`.
-- `link_whole` retains partition objects that contribute only static
-  registrations. The runner sets `GTEST_FAIL_IF_NO_TEST_LINKED=1` so an
-  empty suite fails. GoogleTest discovers all linked cases, including
-  those from other tested libraries in the same executable.
-
-Keep ordinary dependencies and flags on the module when adding tests.
-The starter gives each attribute a single owner. For example, a module
-using another library and a private macro can extend the example like this.
+Use the project template's [`tested_cxx_module`](../../templates/buck2/common/buck/testing/defs.bzl)
+for modules with inline tests. Pass the same module attributes as for
+`cxx_module`. List only the dependencies, flags and additional tests the
+module needs.
 
 ```python
-deps = ["//base:base"] + unit_deps,
-preprocessor_flags = ["-DMATH_VALUE=1"] + unit_flags,
-tests = [":integration"] + unit_tests,
+load("//buck/testing:defs.bzl", "tested_cxx_module")
+
+tested_cxx_module(
+    name = "math",
+    srcs = ["math.cppm", "square.cc"],
+    deps = ["//base:base"],
+    preprocessor_flags = ["-DMATH_VALUE=1"],
+    tests = [":integration"],
+    visibility = ["PUBLIC"],
+)
 ```
 
-The root [PACKAGE](../../templates/buck2/common/PACKAGE) sets
-`cpp.inline_tests` for the current workspace. By default, the library
-exposes its public API test when loaded as a dependency cell. To exclude
-inline tests from one package and its children, put this in its `PACKAGE`.
+In Debug the helper privately defines `ENABLE_TEST` for scanning and
+compilation, adds [GoogleTest](../../templates/buck2/common/vendor/gtest/BUCK)
+and sets `link_whole` to retain objects that only register cases.
+It associates a Prelude `cxx_test` named `unit` with the module. For
+multiple tested modules in one package, give each runner a distinct
+target name with `unit = "math_unit"`. Use plain `cxx_module` for a
+module with no inline tests.
 
-```python
-write_package_value("cpp.inline_tests", False, overwrite = True)
-```
-
-Release and fastbuild omit the inline cases in every package. To list
-cases, run one case or index the implementation in Debug, use these commands.
+Give each module one GoogleTest suite shared by all its partitions.
+The default suite is the C++ module name with dots replaced by underscores.
+For example, use `TEST(math, MultiplyOppositeSigns)` for `math`.
+Set `suite = "NetHttp"` to use `TEST(NetHttp, ...)` for `net.http`.
+Keep suite names unique across the linked modules. Dependencies can
+register cases in the same executable, so the [runner](../../templates/buck2/common/buck/testing/unit.cc)
+excludes other suites from both execution and listing. A filter can
+narrow the selected suite. Running zero matching cases fails the test.
 
 ```sh
 ./buck2 run //math:unit -- --gtest_list_tests
-./buck2 run //math:unit -- --gtest_filter=Multiply.OppositeSigns
+./buck2 run //math:unit -- --gtest_filter=math.MultiplyOppositeSigns
 cmk compdb //math:unit
 ```
+
+The root [PACKAGE](../../templates/buck2/common/PACKAGE) calls
+`cpp_config()`. It enables inline tests in the root cell and disables
+them in dependency cells. Pass `inline_tests = False` to that call to
+disable them for the project. To override the inherited policy for a
+package and its children, add the following to its `PACKAGE`.
+
+```python
+load("//buck/config:defs.bzl", "set_inline_tests")
+
+set_inline_tests(False)
+```
+
+Release and fastbuild omit the inline cases in every package.
 
 ### Test the public interface
 
@@ -247,8 +262,9 @@ declarations, pass `cmk modules check` a module target such as
 selects the executor for the test process independently. Keep tests local
 when they need services or files available only on the developer's machine.
 
-For a self-contained test, set `remote_execution` on its `cxx_test` or
-`sh_test` in `math/BUCK`. Declare runtime data in `resources` and ensure the worker
+For a self-contained test, set `remote_execution` on the
+`sh_test` in `math/BUCK` or on the `cxx_test` in `buck/testing/defs.bzl`.
+Declare runtime data in `resources` and ensure the worker
 can run the target binary and load its shared libraries.
 
 ```python

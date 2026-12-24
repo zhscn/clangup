@@ -17,7 +17,7 @@ same modifiers for [editor commands and diagnostics](tools.md).
 
 Use `-m dbg`, `-m opt` or `-m fastbuild` to select a compilation mode.
 The mode controls optimization, debug information and `NDEBUG`.
-The `debug` and `release` presets also set hardening and LTO.
+The `debug` and `release` presets also set LTO and, with Clang, libc++ hardening.
 The starter enables [inline tests](modules.md#compile-test-only-code)
 in `dbg` only. The integration test runs in every mode.
 
@@ -77,13 +77,17 @@ aliases or fully qualified constraint values.
 load("//buck/config:defs.bzl", "cpp_config")
 
 cpp_config(
-    defaults = ["debug", "llvm_runtime"],
+    defaults = ["debug"],
     aliases = {
         "production": ["release", "no_rtti"],
         "ci": ["debug", "asan"],
     },
 )
 ```
+
+Both compiler templates accept this example. The `llvm_runtime` preset
+is specific to Clang on Linux. To disable inline tests for the entire
+workspace, pass `inline_tests = False` to the same `cpp_config()` call.
 
 For example, `./buck2 build //app:app -m production` selects the release
 settings and disables RTTI. Each modifier replaces only the constraints

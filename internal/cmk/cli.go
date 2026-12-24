@@ -175,7 +175,7 @@ func newNewCommand() *cobra.Command {
 				return fmt.Errorf("--gcc requires --buck2")
 			}
 			if flags.Changed("buck2") && options.RulesVersion == "" {
-				return fmt.Errorf("use --buck2 or --buck2=v0.5.0")
+				return fmt.Errorf("use --buck2 or --buck2=%s", rulesVersionExample)
 			}
 			options.ToolchainSet = flags.Changed("toolchain")
 			options.LauncherSet = flags.Changed("launcher")
@@ -190,7 +190,7 @@ func newNewCommand() *cobra.Command {
 	flags.StringVar(&options.Launcher, "launcher", "", "Compiler launcher (ccache, sccache, or 'none')")
 	flags.BoolVar(&options.Asan, "asan", true, "Include an Asan build configuration")
 	flags.StringSliceVar(&options.Configs, "configs", nil, "Extra build configurations (asan,ubsan,tsan,fuzz,hardening, or none)")
-	flags.StringVar(&options.RulesVersion, "buck2", "", "Create a Buck2 project with the latest stable rules_cppm tag or a specific `version` (e.g. --buck2=v0.5.0)")
+	flags.StringVar(&options.RulesVersion, "buck2", "", "Create a Buck2 project with the latest stable rules_cppm tag or a specific `version` (e.g. --buck2="+rulesVersionExample+")")
 	flags.BoolVar(&options.BuckGCC, "gcc", false, "Select the GCC toolchain for a Buck2 project")
 	flags.Lookup("buck2").NoOptDefVal = "latest"
 	flags.BoolVar(&options.Modules, "modules", false, "Scaffold a C++23 module library, application, and test")

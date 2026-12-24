@@ -95,8 +95,9 @@ and `cmk lint src app tests`. Outside Git, `--all` walks the workspace.
 Use `cmk new demo --buck2` in a new directory outside other Buck2 workspaces.
 cmk copies the Buck2 template and uses Git to fetch the latest stable
 rules_cppm cell into `buck/rules_cppm/`. Use `--buck2=v0.7.0` for a fixed
-tag. Add `--gcc` for GCC 16. The Clang and GCC templates use Python 3.11+
-for build actions. Use the project's `./buck2` for builds and tests. Check
+tag. Read `buck/rules_cppm/VERSION` for the tag and commit. Add `--gcc` for GCC 16.
+The Clang and GCC templates use Python 3.11+ for build actions.
+Use the project's `./buck2` for builds and tests. Check
 DotSlash on PATH. Set the absolute `llvm_prefix` or `gcc_prefix` under
 `[rules_cppm]` in `.buckconfig.local` for machine-specific paths. An explicit
 toolchain `prefix` takes precedence. Run `./buck2 test //math:math` and
@@ -107,11 +108,20 @@ Use `full_lto` for GCC and reserve `thin_lto` for Clang. Set workspace policy
 in the root `PACKAGE`. For example, `cpp_config(aliases = {"release":
 ["release", "no_lto"]})` keeps the other Release settings.
 
-The starter enables inline tests in Debug for the root cell. Check the
-`cpp.inline_tests` package value and the selected compilation mode when
-diagnosing missing tests. Integration tests run in every mode. The separate
-`gtest` cell supplies `gtest//:gtest` and `gtest//:gtest_main` to explicit
-dependencies, including Release integration suites.
+For modules with inline cases, load `tested_cxx_module` from
+`//buck/testing:defs.bzl`. Pass ordinary module attributes and list any
+integration targets in `tests`. The helper registers `:unit` and privately
+selects `ENABLE_TEST`, GoogleTest and `link_whole` in Debug. Give each
+module a unique suite, such as `TEST(math, MultiplyOppositeSigns)`.
+Check the selected cases with `./buck2 run //math:unit -- --gtest_list_tests`.
+The runner fails when no local case matches. Public API tests run in all modes.
+
+Check `cpp_config()` in the root `PACKAGE` and the selected compilation mode
+when diagnosing missing tests. Inline tests default to the root cell.
+Use `cpp_config(inline_tests = False)` for the project or
+`set_inline_tests(False)` from `//buck/config:defs.bzl` in a child `PACKAGE`.
+For Clang coverage, look in `.coverage/` or set `LLVM_PROFILE_FILE` for an
+isolated run.
 
 For Buck2 module targets, write `import std;` or `import std.compat;`
 in the source. Check the vendored `rules_cppm` version first. With v0.5.0,

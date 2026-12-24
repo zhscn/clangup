@@ -13,7 +13,10 @@ import (
 	"github.com/zhscn/clangup/internal/cmk/project"
 )
 
-const rulesRepo = "https://github.com/zhscn/rules_cppm.git"
+const (
+	rulesRepo           = "https://github.com/zhscn/rules_cppm.git"
+	rulesVersionExample = "v0.7.0"
+)
 
 var rulesTag = regexp.MustCompile(`^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$`)
 var preCxxModuleTag = regexp.MustCompile(`^v0\.[0-4]\.`)
@@ -23,7 +26,7 @@ func resolveRulesTag(version string) (string, string, error) {
 	if version != "latest" {
 		version = "v" + strings.TrimPrefix(version, "v")
 		if !rulesTag.MatchString(version) {
-			return "", "", fmt.Errorf("expected a rules_cppm version like v0.5.0")
+			return "", "", fmt.Errorf("expected a rules_cppm version like %s", rulesVersionExample)
 		}
 		pattern = "refs/tags/" + version
 	}
@@ -76,7 +79,8 @@ func newBuckProject(dir, version string, gcc bool, stderr io.Writer) error {
 	if err := gitCheckout(tmp, rulesRepo, tag, commit); err != nil {
 		return err
 	}
-	if err := project.Buck(dest, root, tmp, gcc); err != nil {
+	source := project.BuckRules{Checkout: tmp, Tag: tag, Commit: commit}
+	if err := project.Buck(dest, root, source, gcc); err != nil {
 		return fmt.Errorf("creating Buck2 project with rules_cppm %s: %w", tag, err)
 	}
 	if err := exec.Command("git", "init", "-q", dest).Run(); err != nil {

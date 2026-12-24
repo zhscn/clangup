@@ -143,7 +143,7 @@ Append the case after the helper definition.
 
 ```cpp
 #ifdef ENABLE_TEST
-TEST(PayloadSize, ShortInput) {
+TEST(wire, ShortInput) {
     EXPECT_EQ(subtract_header(3), 0u);
     EXPECT_EQ(subtract_header(4), 0u);
     EXPECT_EQ(subtract_header(7), 3u);
@@ -151,18 +151,29 @@ TEST(PayloadSize, ShortInput) {
 #endif
 ```
 
-Follow the [starter's BUCK file](https://github.com/zhscn/clangup/blob/main/templates/buck2/common/math/BUCK)
-and [GoogleTest package](https://github.com/zhscn/clangup/blob/main/templates/buck2/common/vendor/gtest/BUCK).
-When `cpp.inline_tests` is enabled in `PACKAGE`, select the private
-`-DENABLE_TEST=1` flag, `gtest//:gtest` and `link_whole` on `:wire` for
-`compilation_mode[dbg]`. Append test dependencies and flags to the module's
-ordinary lists. Require the same mode on the `cxx_test` runner. Link it with
-`gtest//:gtest_main` and fail on zero linked cases.
-The Debug application and tests reuse the module objects and link GoogleTest.
+In a cmk Buck2 project, replace the `wire/BUCK` declaration with the
+[starter's helper](https://github.com/zhscn/clangup/blob/main/templates/buck2/common/buck/testing/defs.bzl).
+Give each module a unique GoogleTest suite. By default it matches the
+module name with dots replaced by underscores.
+
+```python
+load("//buck/testing:defs.bzl", "tested_cxx_module")
+
+tested_cxx_module(
+    name = "wire",
+    srcs = glob(["**/*.cppm", "**/*.cc"]),
+    tests = ["//app:integration"],
+    visibility = ["//app:app"],
+)
+```
+
+In Debug the helper adds the private `ENABLE_TEST` definition, GoogleTest,
+whole-archive linking and the `:unit` runner. The application and tests
+reuse the module objects. The runner limits execution to the `wire` suite
+and fails if no cases match. Check with `./buck2 run //wire:unit -- --gtest_list_tests`.
 
 For integration testing, keep `app/main.cc` as a consumer of the module.
-Add this target to `app/BUCK` and associate it with `wire` in every mode.
-Include `:unit` in `tests` only in Debug. Verify both programs with
+Add this target to `app/BUCK`. Verify both programs with
 `./buck2 test //wire:wire`, then check the public API again with `-m release`.
 
 ```python

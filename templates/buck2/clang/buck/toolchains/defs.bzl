@@ -77,7 +77,7 @@ def default_toolchains(
         "thin": ["-flto=thin"],
         "full": ["-flto=full"],
     })
-    common = common + _select("coverage", {"on": ["-fprofile-instr-generate"]})
+    common = common + _select("coverage", {"on": ["-fprofile-instr-generate=.coverage/%m-%p.profraw"]})
     compile = common + flags.compile
     if gc_sections:
         compile = compile + ["-ffunction-sections", "-fdata-sections"]

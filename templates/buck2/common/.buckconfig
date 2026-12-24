@@ -20,7 +20,7 @@ buck = none
 execution_platforms = prelude//platforms:default
 
 [project]
-ignore = .git, .cache/clangd, .clice
+ignore = .git, .cache/clangd, .clice, .coverage
 
 [parser]
 target_platform_detector_spec = target://...->prelude//platforms:default \

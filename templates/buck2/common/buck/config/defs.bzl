@@ -47,8 +47,13 @@ def cpp_aliases(aliases = {}):
     custom = {k: _expand(v, presets) for k, v in aliases.items() if k not in defaults}
     return struct(**(defaults | overrides | custom))
 
-def cpp_config(aliases = {}, defaults = []):
-    """Register presets and defaults only in the consuming workspace."""
+def set_inline_tests(enabled):
+    """Override the inherited inline test policy for this package tree."""
+    write_package_value("cpp.inline_tests", enabled, overwrite = True)
+
+def cpp_config(aliases = {}, defaults = [], inline_tests = True):
+    """Set the cell's test policy and register workspace presets at the root."""
+    set_inline_tests(inline_tests and get_cell_name() == get_root_cell_name())
     # Buck2 also evaluates the PACKAGE of a library loaded as a source cell.
     # Only the workspace root can register a configuration constructor.
     if get_cell_name() != get_root_cell_name() or get_base_path():

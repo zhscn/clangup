@@ -36,9 +36,15 @@ template does not offer this mode.
 
 ## Clang source coverage
 
-Use a fresh output directory for each local run. The test runner passes
-`LLVM_PROFILE_FILE` to the process. The module signature and process ID
-separate instrumented shared libraries and concurrent processes.
+Run `./buck2 test //math:math -m coverage` to collect both test programs'
+counters. The Clang template writes `.coverage/%m-%p.profraw` relative to
+each process's working directory. Both starter tests run from the project
+root. The binary signature (`%m`) separates instrumented libraries and
+the process ID (`%p`) separates concurrent runs. Git and Buck2 ignore
+the project's `.coverage/` directory.
+
+For a report covering just one invocation, pass a fresh directory through
+`LLVM_PROFILE_FILE`. This overrides the compiled default.
 
 ```sh
 profiles=$(mktemp -d)

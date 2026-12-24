@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -38,7 +39,7 @@ func TestNewBuckProjectVersions(t *testing.T) {
 		if err := os.MkdirAll(filepath.Join(repo, "rules"), 0755); err != nil {
 			t.Fatal(err)
 		}
-		if err := os.WriteFile(filepath.Join(repo, "rules", "version"), []byte(value), 0644); err != nil {
+		if err := os.WriteFile(filepath.Join(repo, "rules", "fixture.txt"), []byte(value), 0644); err != nil {
 			t.Fatal(err)
 		}
 		gitRun(t, repo, "add", "rules")
@@ -63,9 +64,9 @@ func TestNewBuckProjectVersions(t *testing.T) {
 	if _, _, err := resolveRulesTag("v9.0.0"); err == nil {
 		t.Fatal("selected a branch")
 	}
-	for _, tc := range []struct{ dir, flag, want string }{
-		{"latest", "--buck2", "new"}, {"explicit", "--buck2=v0.5.0", "old"},
-		{"numeric", "--buck2=0.10.0", "new"}, {"stable", "--buck2=latest", "new"},
+	for _, tc := range []struct{ dir, flag, want, tag string }{
+		{"latest", "--buck2", "new", "v0.10.0"}, {"explicit", "--buck2=v0.5.0", "old", "v0.5.0"},
+		{"numeric", "--buck2=0.10.0", "new", "v0.10.0"}, {"stable", "--buck2=latest", "new", "v0.10.0"},
 	} {
 		args := []string{"new", tc.flag, tc.dir, "-y"}
 		if tc.dir == "explicit" {
@@ -79,6 +80,7 @@ func TestNewBuckProjectVersions(t *testing.T) {
 			"buck2", ".buckconfig", ".gitignore", ".clang-format", ".clang-tidy", "PACKAGE",
 			"remote", "buck/platforms/BUCK", "buck/platforms/defs.bzl",
 			"buck/config/BUCK", "buck/config/backend.bzl", "buck/config/defs.bzl",
+			"buck/testing/BUCK", "buck/testing/defs.bzl", "buck/testing/unit.cc",
 			"buck/toolchains/defs.bzl", "math/math.cppm", "app/main.cc",
 			"math/square.cc", "math/test.cc", "vendor/gtest/BUCK", "buck/toolchains/common.bzl",
 		} {
@@ -91,7 +93,14 @@ func TestNewBuckProjectVersions(t *testing.T) {
 		if err != nil || strings.Contains(string(tools), "gcc_toolchains()") != (tc.dir == "explicit") {
 			t.Fatalf("unexpected toolchain for %s: %s", tc.dir, tools)
 		}
-		if got, err := os.ReadFile(filepath.Join(tc.dir, "buck/rules_cppm/version")); err != nil || string(got) != tc.want {
+		if got, err := os.ReadFile(filepath.Join(tc.dir, "buck/rules_cppm/fixture.txt")); err != nil || string(got) != tc.want {
+			t.Fatalf("%s: got %q, %v", tc.dir, got, err)
+		}
+		sha, err := exec.Command("git", "-C", repo, "rev-parse", tc.tag+"^{commit}").Output()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got, err := os.ReadFile(filepath.Join(tc.dir, "buck/rules_cppm/VERSION")); err != nil || string(got) != tc.tag+"\n"+string(sha) {
 			t.Fatalf("%s: got %q, %v", tc.dir, got, err)
 		}
 	}

@@ -91,7 +91,8 @@ or state in the same process.
   include in the global module fragment and the cases in the module body with the
   project's unit test macro. Keep the primary interface common to both builds.
 - Verify both test programs and the application. Check that the linker retains
-  registration-only objects and that the runner fails if it finds no tests.
+  registration-only objects. A dependency can register cases in the same binary.
+  Verify each runner selects only its module's cases and fails on an empty selection.
   See the [Buck2 example](references/example.md#buck2-and-rules_cppm).
 - After changing the import graph, build and run an external consumer. Measure the effects
   of implementation and interface edits separately. Use plans, scans, and action logs to

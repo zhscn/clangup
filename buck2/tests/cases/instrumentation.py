@@ -72,6 +72,20 @@ class Instrumentation:
             str(self.compdb("//mix:prog", *flags, "-m", "no_split_dwarf")),
         )
 
+    def test_starter_coverage(self):
+        self.use_starter()
+        self.buck2("test", "//math:math", "-m", "coverage")
+        self.assertFalse((self.work / "default.profraw").exists())
+        raw = list((self.work / ".coverage").glob("*.profraw"))
+        self.assertGreaterEqual(len(raw), 2)
+        self.llvm_output("profdata", "merge", "-sparse", *raw, "-o", "merged.profdata")
+        for target in ("//math:unit", "//math:math-test"):
+            exe = self.output(target, "-m", "coverage")
+            report = self.llvm_output(
+                "cov", "show", exe, "-instr-profile=merged.profdata"
+            )
+            self.assertRegex(report, r"\|\s*1\|int main\(")
+
     def test_clang_coverage(self):
         self.use_starter()
         self.mixed_sources()

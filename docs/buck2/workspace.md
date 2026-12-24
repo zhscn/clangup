@@ -9,13 +9,14 @@ check the reported directory before changing any labels.
 | --- | --- |
 | [buck2](../../templates/buck2/common/buck2) | DotSlash pin for Buck2 and its bundled Prelude |
 | [.buckconfig](../../templates/buck2/common/.buckconfig) | Cells, aliases, execution platform and target platform selection |
-| [PACKAGE](../../templates/buck2/common/PACKAGE) | Default modifiers and project presets |
+| [PACKAGE](../../templates/buck2/common/PACKAGE) | Default modifiers, project presets and inline test policy |
 | [buck/config/](../../templates/buck2/common/buck/config/) | Project constraints, modifier aliases and configuration constructor |
 | [buck/platforms/](../../templates/buck2/common/buck/platforms/) | Remote execution platform selected by the [remote flag file](../../templates/buck2/common/remote) |
 | [buck/toolchains/](../../templates/buck2/common/buck/toolchains/) | Shared toolchain support with a [Clang](../../templates/buck2/clang/buck/toolchains/) or [GCC](../../templates/buck2/gcc/buck/toolchains/) registration |
-| [math/BUCK](../../templates/buck2/common/math/BUCK) | Module, unit test configuration and integration test |
+| [buck/testing/](../../templates/buck2/common/buck/testing/) | `tested_cxx_module` and the GoogleTest runner for one module |
+| [math/BUCK](../../templates/buck2/common/math/BUCK) | Example module with inline and integration tests |
 | [vendor/gtest/BUCK](../../templates/buck2/common/vendor/gtest/BUCK) | Separate `gtest` cell with pinned GoogleTest sources and test entry point |
-| [buck/rules_cppm/](https://github.com/zhscn/rules_cppm/tree/main/rules/) | Named module rules and build tools |
+| [buck/rules_cppm/](https://github.com/zhscn/rules_cppm/tree/main/rules/) | Named module rules, build tools and the generated `VERSION` file |
 | `app/BUCK` | Application and its module dependency |
 | `.buckconfig.local` | Local installation paths, ignored by Git |
 
@@ -252,11 +253,14 @@ module support, build a target that imports `std` or `std.compat`.
 ## Update the local rule cell
 
 Commit the launcher, configuration, root `PACKAGE`, rule cell and toolchain
-registration with the project. To update the rules, replace `buck/rules_cppm/`
-with [rules/](https://github.com/zhscn/rules_cppm/tree/main/rules/) from the desired version. Keep the project's configuration,
-toolchains and testing conventions. To update these, generate a fresh
-project with cmk and compare the launcher, root `PACKAGE` and `buck/`
-directories. Review the compiler preset in `buck/config/backend.bzl`
+registration with the project. Check `buck/rules_cppm/VERSION` for the
+original tag and commit. To update the rules, generate a temporary
+project with `cmk new demo --buck2=<tag>` outside the workspace. Review
+any local edits and replace `buck/rules_cppm/` with the generated cell,
+including `VERSION`. Keep project configuration, toolchains and test
+policy separate. To update those as well, compare the launcher, root
+`PACKAGE` and the rest of `buck/` against the new project.
+Review the compiler preset in `buck/config/backend.bzl`
 together with the [toolchain registrations](#use-an-existing-clang-toolchain).
 Run the project's builds and tests.
 

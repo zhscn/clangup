@@ -32,8 +32,14 @@ func create(dest, base, preset string, finish func(string) error) error {
 	return os.Rename(work, dest)
 }
 
-func Buck(dest, root, checkout string, gcc bool) error {
-	rules := filepath.Join(checkout, "rules")
+type BuckRules struct {
+	Checkout string
+	Tag      string
+	Commit   string
+}
+
+func Buck(dest, root string, source BuckRules, gcc bool) error {
+	rules := filepath.Join(source.Checkout, "rules")
 	if info, err := os.Lstat(rules); err != nil || !info.IsDir() {
 		return fmt.Errorf("expected a rules_cppm rules/ directory (v0.5.0 or newer)")
 	}
@@ -45,7 +51,17 @@ func Buck(dest, root, checkout string, gcc bool) error {
 		if err := os.Chmod(filepath.Join(work, "buck2"), 0755); err != nil {
 			return err
 		}
-		return os.CopyFS(filepath.Join(work, "buck/rules_cppm"), os.DirFS(rules))
+		cell := filepath.Join(work, "buck/rules_cppm")
+		if source.Tag != "" {
+			if err := os.MkdirAll(cell, 0755); err != nil {
+				return err
+			}
+			version := source.Tag + "\n" + source.Commit + "\n"
+			if err := os.WriteFile(filepath.Join(cell, "VERSION"), []byte(version), 0644); err != nil {
+				return err
+			}
+		}
+		return os.CopyFS(cell, os.DirFS(rules))
 	})
 }
 

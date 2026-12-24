@@ -18,8 +18,9 @@ Run cmk outside any existing Buck2 workspace and choose a new directory.
 cmk copies the launcher, configuration, toolchains and example sources from
 the [shared template cache](../../templates/README.md#distribution). It
 fetches the latest stable `rules_cppm` release (`v0.5.0+`) via Git
-into `buck/rules_cppm/`, and initializes a Git repository. To pin the rules,
-use `--buck2=v0.7.0`. For GCC 16 add `--gcc`.
+into `buck/rules_cppm/` and initializes a Git repository. To pin the rules,
+use `--buck2=v0.7.0`. For GCC 16 add `--gcc`. Check `buck/rules_cppm/VERSION`
+for the selected tag and full commit ID. Buck2 builds from the local copy.
 
 ```sh
 cmk new demo --buck2
@@ -78,9 +79,9 @@ The application checks `square(4)` and exits silently on success. If the build f
 ## How the targets fit together
 
 The [math package](../../templates/buck2/common/math/BUCK) defines
-the module, its unit tests and a separate consumer for integration testing.
-A minimal library needs only the module sources. Exclude any program
-entry points from its source list.
+the module with [`tested_cxx_module`](modules.md#module-tests) and a separate
+consumer for integration testing. For a library with no inline cases,
+use `cxx_module` directly. Exclude program entry points from its source list.
 
 ```python
 load("@rules_cppm//:defs.bzl", "cxx_module")

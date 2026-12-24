@@ -25,7 +25,7 @@ func TestBuckToolsIntegration(t *testing.T) {
 	}
 	work := t.TempDir()
 	root := filepath.Join(work, "demo")
-	if err := project.Buck(root, os.Getenv("CMK_TEMPLATE_DIR"), rules, false); err != nil {
+	if err := project.Buck(root, os.Getenv("CMK_TEMPLATE_DIR"), project.BuckRules{Checkout: rules}, false); err != nil {
 		t.Fatal(err)
 	}
 	t.Chdir(root)

@@ -40,7 +40,7 @@ suite below.
 | Compile requirements and published outputs | [outputs](https://github.com/zhscn/rules_cppm/blob/main/rules/outputs.bzl), [providers](https://github.com/zhscn/rules_cppm/blob/main/rules/providers.bzl), [Prelude interop](https://github.com/zhscn/rules_cppm/blob/main/rules/native.bzl) |
 | Configuration and compiler arguments | [Aliases](../../templates/buck2/common/buck/config/defs.bzl), [toolchain](../../templates/buck2/clang/buck/toolchains/defs.bzl), [module tools](https://github.com/zhscn/rules_cppm/blob/main/rules/toolchain.bzl) |
 | Modules and links | [Scanning and compilation](https://github.com/zhscn/rules_cppm/blob/main/rules/compile.bzl), [graph](https://github.com/zhscn/rules_cppm/blob/main/rules/graph.bzl), [planning](https://github.com/zhscn/rules_cppm/blob/main/rules/modules.bzl), [standard modules](https://github.com/zhscn/rules_cppm/blob/main/rules/stdlib.bzl) |
-| Module tests | [Test targets](../../templates/buck2/common/math/BUCK), [partition cases](../../templates/buck2/common/math/square.cc) and [public API test](../../templates/buck2/common/math/test.cc) |
+| Module tests | [Test helper and runner](../../templates/buck2/common/buck/testing/), [test targets](../../templates/buck2/common/math/BUCK), [partition cases](../../templates/buck2/common/math/square.cc) and [public API test](../../templates/buck2/common/math/test.cc) |
 | Dependencies | [Prelude source examples and prebuilt SDKs](dependencies.md) |
 | GCC backend | [Toolchain](../../templates/buck2/gcc/buck/toolchains/defs.bzl), [Mapper](https://github.com/zhscn/rules_cppm/blob/main/rules/artifacts.bzl), [Standard library](https://github.com/zhscn/rules_cppm/blob/main/rules/stdlib.py) |
 
@@ -78,7 +78,7 @@ python3 tests/integration.py Project.test_vendor_sources Project.test_patched_mo
 python3 tests/integration.py Project.test_prelude_git_fetch Project.test_local_archive
 python3 tests/integration.py Project.test_module_link_modes Project.test_pic_unrelated_shared_dep
 python3 tests/integration.py Project.test_reexported_module_link Project.test_shared_module_consumer
-python3 tests/integration.py Project.test_module_test_configuration Project.test_optional_public_header
+python3 tests/integration.py Project.test_module_test_configuration Project.test_starter_coverage Project.test_optional_public_header
 python3 tests/integration.py Project.test_prelude_toolchain Project.test_toolchain_prefix Project.test_toolchain_distribution
 python3 tests/integration.py Project.test_split_dwarf Project.test_clang_coverage
 RULES_CPPM_GCC=1 python3 tests/integration.py Project.test_gcc_coverage

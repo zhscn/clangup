@@ -60,11 +60,12 @@ cxx_module_binary(name = "app", srcs = ["main.cc"], deps = ["calc//math:math"])
 Keep `import math;` in `main.cc`. When the starter is a dependency,
 its [math package](../../templates/buck2/common/math/BUCK) exposes the
 library and the integration test. The consumer supplies the configuration
-and toolchains. The library's root `PACKAGE` sets `cpp.inline_tests` to false
-when loaded as a cell. Its regular dependencies and flags still apply.
-Run inline tests in the library's own workspace. If a monorepo shares a
-single Debug configuration and the `gtest` cell, it can enable inline
-tests in a [package](modules.md#compile-test-only-code) using that policy.
+and toolchains. The library's root `cpp_config()` disables inline tests
+when another workspace loads it as a cell. Its regular dependencies and
+flags still apply. Run inline tests in the library's own workspace.
+If a monorepo shares the Debug configuration and the `gtest` cell,
+[call `set_inline_tests(True)`](modules.md#compile-test-only-code) in the
+library package's `PACKAGE` to run them there too.
 
 ```sh
 ./buck2 run //app:app -m release

@@ -309,13 +309,34 @@ class Modules:
             export int negative() { return -2; }
             """,
         )
-        self.replace(
-            "math/BUCK", "deps = unit_deps", 'deps = ["//base:base"] + unit_deps'
+        # This dependency registers a failing case in the same Debug binary.
+        self.write(
+            "lib/BUCK",
+            """
+            load("//buck/testing:defs.bzl", "tested_cxx_module")
+            tested_cxx_module(name="lib", module="demo.lib", srcs=["lib.cppm","impl.cc"],
+                              unit="cases", suite="Lib", visibility=["PUBLIC"])
+            """,
+        )
+        self.write("lib/lib.cppm", "export module demo.lib;")
+        self.write(
+            "lib/impl.cc",
+            """
+            module;
+            #ifdef ENABLE_TEST
+            #include <gtest/gtest.h>
+            #endif
+            module demo.lib:impl;
+            #ifdef ENABLE_TEST
+            TEST(Lib, Fail) { FAIL(); }
+            #endif
+            """,
         )
         self.replace(
             "math/BUCK",
-            "preprocessor_flags = unit_flags",
-            'preprocessor_flags = ["-DMATH_VALUE=1"] + unit_flags',
+            'name = "math",',
+            'name = "math", deps = ["//base:base", "//lib:lib"], '
+            'preprocessor_flags = ["-DMATH_VALUE=1"],',
         )
         self.replace(
             "math/square.cc",
@@ -337,9 +358,19 @@ class Modules:
         self.buck2("test", "//math:math")
         # Both consumers already built the module. Only the runner needs linking.
         self.assert_units([], [])
-        self.assertIn(
-            "Multiply.", self.buck2("run", "//math:unit", "--", "--gtest_list_tests")
-        )
+        cases = self.buck2("run", "//math:unit", "--", "--gtest_list_tests")
+        self.assertIn("MultiplyOppositeSigns", cases)
+        self.assertNotIn("Lib.", cases)
+        self.buck2("test", "//lib:cases", error="Lib.Fail")
+        self.buck2("run", "//math:unit", "--", "--gtest_filter=*.Multiply*-*Other*")
+        for pattern in ("Lib.*", "", "-math.*"):
+            self.buck2(
+                "run",
+                "//math:unit",
+                "--",
+                f"--gtest_filter={pattern}",
+                error="No tests selected for suite math",
+            )
         for mode in (RELEASE, ("-m", "fastbuild")):
             graph = self.buck2("cquery", "deps(//app:app)", *mode)
             self.assertNotIn("gtest//:", graph)
@@ -353,7 +384,11 @@ class Modules:
 
         self.replace("math/square.cc", ", -6);", ", -5);")
         self.buck2(
-            "test", "//math:math", "--include", "unit", error="Multiply.OppositeSigns"
+            "test",
+            "//math:math",
+            "--include",
+            "unit",
+            error="math.MultiplyOppositeSigns",
         )
         self.buck2("test", "//math:math", "--include", "integration")
         self.replace("math/square.cc", ", -5);", ", -6);")
@@ -361,19 +396,24 @@ class Modules:
         self.buck2("test", "//math:integration", error="1 TESTS FAILED")
         self.buck2("test", "//math:unit")
         self.replace(
-            "math/square.cc", "TEST(Multiply, OppositeSigns)", "void unregistered()"
+            "math/square.cc", "TEST(math, MultiplyOppositeSigns)", "void unregistered()"
         )
-        self.buck2("test", "//math:unit", error="does NOT link in any test case")
+        self.buck2("test", "//math:unit", error="No tests selected for suite math")
         self.replace("math/test.cc", "!= 8", "!= 9")
-        self.write(
-            "math/PACKAGE",
-            'write_package_value("cpp.inline_tests", False, overwrite = True)',
-        )
+        self.replace("PACKAGE", "cpp_config()", "cpp_config(inline_tests=False)")
         self.assertNotIn("gtest//:", self.buck2("cquery", "deps(//app:app)"))
         self.buck2("test", "//math:math")
 
     def test_module_test_labels(self):
         self.use_starter()
+        self.write(
+            "PACKAGE",
+            """
+            load("//buck/config:defs.bzl", "cpp_config")
+            cpp_config(defaults=["debug"], aliases={"ci": ["debug", "asan"]})
+            """,
+        )
+        self.buck2("test", "//math:math", "--include", "unit")
         self.buck2("test", "//math:math", "--include", "integration")
         self.buck2("run", "//math:math-test")
         self.assert_units([], [])

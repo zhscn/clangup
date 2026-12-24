@@ -12,5 +12,5 @@ int multiply(int x, int y) { return x * y; }
 int square(int n) { return multiply(n, n); }
 
 #ifdef ENABLE_TEST
-TEST(Multiply, OppositeSigns) { EXPECT_EQ(multiply(-2, 3), -6); }
+TEST(math, MultiplyOppositeSigns) { EXPECT_EQ(multiply(-2, 3), -6); }
 #endif

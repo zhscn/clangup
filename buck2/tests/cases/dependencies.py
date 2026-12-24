@@ -174,9 +174,15 @@ class Dependencies:
         self.assertNotIn("gtest//:", self.buck2("cquery", "deps(//app:app)"))
         self.write(
             "vendor/calc/math/PACKAGE",
-            'write_package_value("cpp.inline_tests", True, overwrite = True)',
+            'load("//buck/config:defs.bzl", "set_inline_tests")\nset_inline_tests(True)',
         )
         self.assertIn("gtest//:gtest ", self.buck2("cquery", "deps(//app:app)"))
+        self.buck2(
+            "test",
+            "calc//math:unit",
+            "--target-platforms",
+            "prelude//platforms:default",
+        )
         self.assertNotIn("gtest//:", self.buck2("cquery", "deps(//app:app)", *RELEASE))
         self.replace("vendor/calc/math/square.cc", "return x * y;", "return x * y + 1;")
         self.assert_program("//app:app", 1, *RELEASE)

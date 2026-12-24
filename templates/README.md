@@ -16,7 +16,8 @@ renderer substitutes `{name}` with the project name and `{mod}` with the
 sanitized module identifier. cmk generates `cmk.yaml` from the selected
 settings and supplies `CmkModules.cmake` for module projects. Buck2 files
 are copied literally. cmk fetches the selected `rules_cppm` tag separately
-and copies its rules into `buck/rules_cppm/`.
+and copies its rules into `buck/rules_cppm/`. The generated
+`buck/rules_cppm/VERSION` records the tag and full commit ID on separate lines.
 
 ## Test local changes
 

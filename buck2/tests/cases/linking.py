@@ -67,10 +67,10 @@ class Linking:
         self.write("math/data.txt", "42")
         self.replace(
             "math/BUCK",
-            "cxx_module(",
+            "tested_cxx_module(",
             """
 cxx_flags(name="common", compiler_flags=["-DSHARED=1"])
-cxx_module(
+tested_cxx_module(
     flags=[":common"],
     lang_compiler_flags={"cxx": ["-DLANG=1"]},
     lang_preprocessor_flags={"cxx": ["-DPP=1"]},
@@ -502,7 +502,7 @@ cxx_module(
         )
         self.write("ops/square.cc", "int multiply(int x) { return x * x; }")
         self.replace(
-            "math/BUCK", "deps = unit_deps", 'deps = ["//ops:ops"] + unit_deps'
+            "math/BUCK", 'name = "math",', 'name = "math", deps = ["//ops:ops"],'
         )
         self.replace(
             "math/square.cc",
