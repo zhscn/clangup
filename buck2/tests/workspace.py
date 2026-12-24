@@ -202,9 +202,9 @@ llvm_prefix = {self.prefix}""",
         return list(expand(entry["arguments"]))
 
     def install_template(self, project, gcc=False):
-        templates = ROOT.parent / "templates/buck2"
-        shutil.copytree(templates / "common", project, dirs_exist_ok=True)
-        shutil.copytree(templates / ("gcc" if gcc else "clang"), project, dirs_exist_ok=True)
+        templates = ROOT.parent / "templates"
+        for layer in ("common", "buck2/common", "buck2/gcc" if gcc else "buck2/clang"):
+            shutil.copytree(templates / layer, project, dirs_exist_ok=True)
         shutil.copytree(
             Path(os.environ["CMK_RULES_CPPM"]) / "rules",
             project / "buck/rules_cppm",

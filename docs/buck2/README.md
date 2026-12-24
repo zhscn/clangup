@@ -67,7 +67,7 @@ The default Debug configuration runs two [tests](modules.md#module-tests).
 The application and both tests share one Debug build of `math`.
 
 - `./buck2 test //math:unit` runs a private helper's inline case using
-  [mtest](../../templates/buck2/common/vendor/mtest/), included in the
+  [mtest](../../templates/common/vendor/mtest/), included in the
   template. The application and unit runner can build before GoogleTest
   has been downloaded.
 - `./buck2 test //math:integration` runs a separate importer that checks

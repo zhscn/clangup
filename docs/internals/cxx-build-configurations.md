@@ -139,9 +139,11 @@ The configuration also reaches C++ tools built in that tree. A [dependency recip
 
 #### Inline tests in Debug builds
 
-An application and a unit test runner can share one build of a library when both accept the same test policy. For example, compile [inline tests in the implementation files](../cmake/cxx-modules.md#testing-module-code) only in Debug. Both Debug executables link the same archive, so each library source compiles once per configuration. A Debug application can then include test registrations and depend on the test runtime. If it must stay free of test code, use a separate configuration or build tree for tests.
-
-The following example uses Ninja Multi-Config, a static library and GoogleTest. Define Debug and Release in `cmk.yaml` as above. Use a GoogleTest build compatible with the selected C++ toolchain and standard library.
+The [module starter](../cmake/cxx-modules.md#testing-module-code) compiles
+private cases into the static library in Debug and Asan. An application,
+a public API test and a unit runner share the same archive. Each library
+source compiles once per configuration. The Debug application can contain
+test registrations from the objects it uses.
 
 ```cmake
 include(CTest)
@@ -152,38 +154,29 @@ add_executable(app app/main.cc)
 target_link_libraries(app PRIVATE net)
 
 if(BUILD_TESTING)
-  find_package(GTest REQUIRED)
-  target_compile_definitions(net PRIVATE "$<$<CONFIG:Debug>:NET_INLINE_TESTS>")
-  target_link_libraries(net PRIVATE "$<$<CONFIG:Debug>:GTest::gtest>")
-
-  add_executable(net_tests tests/main.cc)
-  set_property(TARGET net_tests PROPERTY EXCLUDE_FROM_ALL "$<NOT:$<CONFIG:Debug>>")
-  target_link_libraries(net_tests PRIVATE "$<LINK_LIBRARY:WHOLE_ARCHIVE,net>" GTest::gtest)
-  add_test(NAME net_unit COMMAND net_tests CONFIGURATIONS Debug)
+  add_subdirectory(vendor/mtest EXCLUDE_FROM_ALL)
+  mtest_add_module(net net CONFIGURATIONS Debug Asan)
 endif()
 ```
 
-`BUILD_TESTING` controls whether CMake configures the test infrastructure for the tree. When enabled, CMake looks up GoogleTest even if the next build selects Release. Pass `cmk config -- -DBUILD_TESTING=OFF` to configure a tree without that dependency.
-
-In Debug, `$<CONFIG:Debug>` enables the project-defined `NET_INLINE_TESTS` macro and links GoogleTest to `net`. The private macro stays local to `net`. Ninja Multi-Config omits the runner from the default build outside Debug, and `CONFIGURATIONS Debug` restricts CTest registration to Debug.
-
-A static linker can skip archive members whose only effect is to register tests. `WHOLE_ARCHIVE` pulls every object from `net` into the runner so those registrations execute. The application links the archive normally. The runner needs only an entry point.
-
-```cpp
-// tests/main.cc
-#include <gtest/gtest.h>
-int main(int argc, char** argv) {
-    testing::InitGoogleTest(&argc, argv);
-    return RUN_ALL_TESTS();
-}
-```
-
-Run the suite and build the Release application in the same tree.
+The [mtest helper](../../templates/cmake/modules/vendor/mtest/cmake/mtest.cmake)
+applies the same configuration selection to the private macros, runtime
+dependency, default build and CTest registration. CMake 4.5 derives
+`test_prep/all` dependencies from the test command, so the command also
+selects the runner by configuration. The runner links `net` with
+`WHOLE_ARCHIVE` to retain otherwise unreferenced test partitions. The
+application links `net` normally.
 
 ```sh
 cmk test -c Debug
-cmk build -c Release
+cmk test -c Release
 ```
+
+In Release the generated project runs only the public API test. Ninja
+Multi-Config may still build the runtime archive to satisfy ordering
+dependencies. The Release application omits the inline cases and runtime
+link. For a tree that omits the framework entirely, configure with
+`cmk config -- -DBUILD_TESTING=OFF`.
 
 ### B. Named profiles backed by Clang configuration files (proposal)
 

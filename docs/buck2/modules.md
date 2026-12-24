@@ -189,9 +189,9 @@ mtest_module(
 ```
 
 In Debug, the helper privately defines `ENABLE_TEST` and `MTEST_SECTION`
-for scanning and compilation. The [macros](../../templates/buck2/common/vendor/mtest/include/mtest/mtest.h)
+for scanning and compilation. The [macros](../../templates/common/vendor/mtest/include/mtest/mtest.h)
 put case pointers in a linker section named after a hash of the C++ module
-name. The [runner](../../templates/buck2/common/vendor/mtest/src/main.cc)
+name. The [runner](../../templates/common/vendor/mtest/src/main.cc)
 walks just that section, so dependencies can register cases with the same
 names. Only the unit runner forces all members of the module's static PIC
 archive into the link. This retains partitions containing only private

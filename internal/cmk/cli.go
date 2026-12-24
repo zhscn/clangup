@@ -193,7 +193,7 @@ func newNewCommand() *cobra.Command {
 	flags.StringVar(&options.RulesVersion, "buck2", "", "Create a Buck2 project with the latest stable rules_cppm tag or a specific `version` (e.g. --buck2="+rulesVersionExample+")")
 	flags.BoolVar(&options.BuckGCC, "gcc", false, "Select the GCC toolchain for a Buck2 project")
 	flags.Lookup("buck2").NoOptDefVal = "latest"
-	flags.BoolVar(&options.Modules, "modules", false, "Scaffold a C++23 module library, application, and test")
+	flags.BoolVar(&options.Modules, "modules", false, "Scaffold a C++23 module library, application, inline unit tests and an API test")
 	for _, flag := range []string{"modules", "asan", "configs", "toolchain", "launcher"} {
 		command.MarkFlagsMutuallyExclusive("buck2", flag)
 	}

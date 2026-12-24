@@ -28,7 +28,14 @@ jobs:
           go-version-file: go.mod
       - name: Pack tracked templates and test the extracted archive
         run: |
-          git archive --mtime=@0 HEAD:templates | zstd -q -o "$RUNNER_TEMP/templates.tar.zst"
+          # v1 clients copy just the backend's common files and selected preset.
+          tree="$RUNNER_TEMP/template-source"
+          mkdir "$tree"
+          git archive HEAD:templates | tar -xf - -C "$tree"
+          cp -R "$tree/common/." "$tree/cmake/modules/"
+          cp -R "$tree/common/." "$tree/buck2/common/"
+          tar --sort=name --mtime=@0 --owner=0 --group=0 --numeric-owner \
+            -C "$tree" -cf - README.md buck2 cmake | zstd -q -o "$RUNNER_TEMP/templates.tar.zst"
           export CMK_TEMPLATE_DIR="$RUNNER_TEMP/templates"
           mkdir "$CMK_TEMPLATE_DIR"
           tar -xf "$RUNNER_TEMP/templates.tar.zst" -C "$CMK_TEMPLATE_DIR"

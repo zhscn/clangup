@@ -904,6 +904,15 @@ func runNew(name string, options newOptions, in io.Reader, errOut io.Writer, int
 		fmt.Fprintln(errOut, "cmk: note: Fuzz uses Clang's -fsanitize=fuzzer-no-link and is not supported by GCC")
 	}
 
+	moduleName := ""
+	if options.Modules {
+		// The runner provides both the mtest target and the mtest module.
+		if projectName == "mtest" {
+			projectName = "mtest_app"
+		}
+		moduleName = sanitizeModuleIdentifier(projectName)
+		plan.IgnoreGlobs = []string{"vendor/mtest/**"}
+	}
 	rendered := renderCmkYAML(plan)
 	absDir, err := filepath.Abs(dir)
 	if err != nil {
@@ -913,10 +922,6 @@ func runNew(name string, options newOptions, in io.Reader, errOut io.Writer, int
 		return fmt.Errorf("invalid generated %s: %w", configFileName, err)
 	}
 
-	moduleName := ""
-	if options.Modules {
-		moduleName = sanitizeModuleIdentifier(projectName)
-	}
 	root, err := templates.Ensure(errOut)
 	if err != nil {
 		return err

@@ -1,4 +1,4 @@
-// Package project assembles a new project from a shared tree and one preset.
+// Package project assembles projects from the cmk template layers.
 package project
 
 import (
@@ -32,6 +32,19 @@ func create(dest, base, preset string, finish func(string) error) error {
 	return os.Rename(work, dest)
 }
 
+// A checkout shares module sources across backends. Published v1 archives
+// already include them in the backend layers consumed by released clients.
+func copyModuleSources(work, root string) error {
+	common := filepath.Join(root, "common")
+	if _, err := os.Stat(common); err != nil {
+		if os.IsNotExist(err) {
+			return nil
+		}
+		return err
+	}
+	return os.CopyFS(work, os.DirFS(common))
+}
+
 type BuckRules struct {
 	Checkout string
 	Tag      string
@@ -48,6 +61,9 @@ func Buck(dest, root string, source BuckRules, gcc bool) error {
 		preset = "gcc"
 	}
 	return create(dest, filepath.Join(root, "buck2"), preset, func(work string) error {
+		if err := copyModuleSources(work, root); err != nil {
+			return err
+		}
 		if err := os.Chmod(filepath.Join(work, "buck2"), 0755); err != nil {
 			return err
 		}
@@ -73,8 +89,14 @@ func CMake(dest, root, name, module, config string, helper []byte) error {
 	return create(dest, filepath.Join(root, "cmake"), preset, func(work string) error {
 		replace := strings.NewReplacer("{name}", name, "{mod}", module)
 		err := filepath.WalkDir(work, func(path string, d fs.DirEntry, err error) error {
-			if err != nil || d.IsDir() {
+			if err != nil {
 				return err
+			}
+			if d.IsDir() {
+				if path == filepath.Join(work, "vendor") {
+					return filepath.SkipDir
+				}
+				return nil
 			}
 			if !d.Type().IsRegular() {
 				return fmt.Errorf("invalid template file %s", path)
@@ -93,6 +115,9 @@ func CMake(dest, root, name, module, config string, helper []byte) error {
 			return err
 		}
 		if module != "" {
+			if err := copyModuleSources(work, root); err != nil {
+				return err
+			}
 			if err := os.MkdirAll(filepath.Join(work, "cmake"), 0755); err != nil {
 				return err
 			}

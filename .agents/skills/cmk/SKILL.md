@@ -195,10 +195,19 @@ external cell configuration. Keep project cells and BUCK files unchanged.
 
 ## C++ modules
 
-For a new module project, use `cmk new myapp --modules -y`. From `myapp/`,
-run `cmk run myapp` and `cmk test`. The generated library owns `src/`.
-The application in `app/` and the CTest executable in `tests/` link to it.
-`cmk config -- -DBUILD_TESTING=OFF` disables the test target.
+For a new module project, use `cmk new myapp --modules -y` (CMake 3.30+).
+From `myapp/`, run `cmk run myapp`, `cmk test` and `cmk test -c Release`.
+The static library owns `src/`. Its application and public API test are
+ordinary consumers. Keep `tests/greet_test.cc` active in every configuration.
+
+The CMake and Buck2 starters bundle the same mtest sources. The CMake
+starter uses `add_subdirectory(vendor/mtest EXCLUDE_FROM_ALL)` and
+`mtest_add_module(myapp_lib myapp CONFIGURATIONS Debug Asan)` under
+`if(BUILD_TESTING)`. Pass the static target followed by the C++ module
+name. Guard the header, import and inline cases with `ENABLE_TEST`.
+Run `cmk run myapp_lib-unit -- --list-ids` or pass `--isolate --timeout 5s`.
+Release skips the unit runner. Use `cmk config -- -DBUILD_TESTING=OFF`
+to remove both tests and the runtime from the build tree.
 
 For an existing project, keep its target structure. When adopting directory
 discovery, use `cmk modules cmake -o cmake/CmkModules.cmake` (CMake 3.28+).

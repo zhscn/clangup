@@ -203,6 +203,9 @@ func TestNewDetectsEnvironmentAndScaffoldsModernTemplate(t *testing.T) {
 	}
 
 	projDir := filepath.Join(root, "sub", "my-app")
+	if _, err := os.Stat(filepath.Join(projDir, "vendor/mtest")); !os.IsNotExist(err) {
+		t.Fatal("unexpected module test runtime in the plain CMake starter")
+	}
 	for _, rel := range []string{"CMakeLists.txt", "cmk.yaml", "src/main.cc", ".gitignore", ".clang-format", ".clang-tidy"} {
 		if _, err := os.Stat(filepath.Join(projDir, rel)); err != nil {
 			t.Fatalf("expected %s to exist: %v", rel, err)

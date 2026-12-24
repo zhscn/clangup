@@ -91,6 +91,9 @@ func TestNewBuckProjectVersions(t *testing.T) {
 				t.Fatalf("invalid starter file %s: %v", file, err)
 			}
 		}
+		if _, err := os.Stat(filepath.Join(tc.dir, "vendor/mtest/CMakeLists.txt")); !os.IsNotExist(err) {
+			t.Fatal("Buck2 project should only receive the Buck2 adapter")
+		}
 		tools, err := os.ReadFile(filepath.Join(tc.dir, "buck/toolchains/BUCK"))
 		if err != nil || strings.Contains(string(tools), "gcc_toolchains()") != (tc.dir == "explicit") {
 			t.Fatalf("unexpected toolchain for %s: %s", tc.dir, tools)

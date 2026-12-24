@@ -40,7 +40,7 @@ suite below.
 | Compile requirements and published outputs | [outputs](https://github.com/zhscn/rules_cppm/blob/main/rules/outputs.bzl), [providers](https://github.com/zhscn/rules_cppm/blob/main/rules/providers.bzl), [Prelude interop](https://github.com/zhscn/rules_cppm/blob/main/rules/native.bzl) |
 | Configuration and compiler arguments | [Aliases](../../templates/buck2/common/buck/config/defs.bzl), [toolchain](../../templates/buck2/clang/buck/toolchains/defs.bzl), [module tools](https://github.com/zhscn/rules_cppm/blob/main/rules/toolchain.bzl) |
 | Modules and links | [Scanning and compilation](https://github.com/zhscn/rules_cppm/blob/main/rules/compile.bzl), [graph](https://github.com/zhscn/rules_cppm/blob/main/rules/graph.bzl), [planning](https://github.com/zhscn/rules_cppm/blob/main/rules/modules.bzl), [standard modules](https://github.com/zhscn/rules_cppm/blob/main/rules/stdlib.bzl) |
-| Module tests | [Test helper](../../templates/buck2/common/buck/testing/defs.bzl), [mtest sources](../../templates/buck2/common/vendor/mtest/), [test targets](../../templates/buck2/common/math/BUCK), [partition cases](../../templates/buck2/common/math/square.cc) and [public API test](../../templates/buck2/common/math/test.cc) |
+| Module tests | [Test helper](../../templates/buck2/common/buck/testing/defs.bzl), [mtest sources](../../templates/common/vendor/mtest/), [test targets](../../templates/buck2/common/math/BUCK), [partition cases](../../templates/buck2/common/math/square.cc) and [public API test](../../templates/buck2/common/math/test.cc) |
 | Dependencies | [Prelude source examples and prebuilt SDKs](dependencies.md) |
 | GCC backend | [Toolchain](../../templates/buck2/gcc/buck/toolchains/defs.bzl), [Mapper](https://github.com/zhscn/rules_cppm/blob/main/rules/artifacts.bzl), [Standard library](https://github.com/zhscn/rules_cppm/blob/main/rules/stdlib.py) |
 
@@ -53,8 +53,9 @@ development packages, Git, tar and GNU patch. Put DotSlash
 and `rustc` on `PATH`. Replace `/opt/llvm` below with the installation
 that supplies Clang, clang-scan-deps, llvm-dwp,
 llvm-dwarfdump, llvm-profdata and llvm-cov. Use the matching gcov for GCC tests.
-The template includes the mtest sources. Keep the module, the runner and
-both detail headers in sync when updating the vendored copy. The Clang
+Both backends use [one mtest source tree](../../templates/common/vendor/mtest/).
+The Buck2 [cell targets](../../templates/buck2/common/vendor/mtest/BUCK)
+and the [CMake adapter](../../templates/cmake/modules/vendor/mtest/) belong to their respective templates. The Clang
 and GCC module test configurations exercise discovery, selection by source
 ID and process isolation through `buck2 run`. Integration tests fetch the
 pinned GoogleTest archive from GitHub.

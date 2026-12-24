@@ -98,14 +98,34 @@ func TestIntegrationNewModulesScaffoldLifecycle(t *testing.T) {
 		return out.String(), errBuf.String()
 	}
 
-	runCMK("new", "hello-mod", "--modules", "-y", "--toolchain", "system", "--launcher", "none", "--asan=false")
+	runCMK("new", "hello-mod", "--modules", "-y", "--toolchain", "system", "--launcher", "none", "--asan")
 	proj := filepath.Join(parent, "hello-mod")
 	t.Chdir(proj)
 
 	// Configure, build, run tests, check modules via codemodel-v2, and run doctor.
 	runCMK("config")
 	runCMK("run", "hello-mod")
-	runCMK("test")
+	for _, config := range []string{"Debug", "Release", "Asan"} {
+		runCMK("test", "-c", config)
+		listing, err := exec.Command("ctest", "--test-dir", "build", "-C", config, "-N").CombinedOutput()
+		unit := "hello-mod_lib-unit"
+		inline := config != "Release"
+		if err != nil || !bytes.Contains(listing, []byte("hello-mod_greet_test")) ||
+			bytes.Contains(listing, []byte(unit)) != inline {
+			t.Fatalf("%s test registration: %v\n%s", config, err, listing)
+		}
+		runner := filepath.Join("build", config, unit)
+		if !inline {
+			if _, err := os.Stat(runner); !os.IsNotExist(err) {
+				t.Fatalf("unexpected unit runner in %s", config)
+			}
+			continue
+		}
+		args := []string{"--exact", "empty name defaults to world", "--isolate", "--timeout", "5s"}
+		if output, err := exec.Command(runner, args...).CombinedOutput(); err != nil {
+			t.Fatalf("%s mtest: %v\n%s", config, err, output)
+		}
+	}
 	runCMK("modules", "check", "--strict-names")
 	docOut, _ := runCMK("doctor")
 	if !strings.Contains(docOut, "module layout:") || !strings.Contains(docOut, "no issues") {
@@ -150,7 +170,8 @@ func TestIntegrationNewModulesScaffoldLifecycle(t *testing.T) {
 		for _, target := range model.Configurations[0].Targets {
 			targets[target.Name] = true
 		}
-		if !targets["hello-mod_lib"] || !targets["hello-mod"] || targets["hello-mod_greet_test"] != testing {
+		if !targets["hello-mod_lib"] || !targets["hello-mod"] || targets["hello-mod_greet_test"] != testing ||
+			targets["hello-mod_lib-unit"] != testing || targets["mtest"] != testing {
 			t.Fatalf("unexpected targets with BUILD_TESTING=%t: %v", testing, targets)
 		}
 	}

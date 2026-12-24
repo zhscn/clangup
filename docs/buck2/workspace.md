@@ -15,7 +15,7 @@ check the reported directory before changing any labels.
 | [buck/toolchains/](../../templates/buck2/common/buck/toolchains/) | Shared toolchain support with a [Clang](../../templates/buck2/clang/buck/toolchains/) or [GCC](../../templates/buck2/gcc/buck/toolchains/) registration |
 | [buck/testing/](../../templates/buck2/common/buck/testing/) | `mtest_module` and GoogleTest entry point selection |
 | [math/BUCK](../../templates/buck2/common/math/BUCK) | Example module with inline and integration tests |
-| [vendor/mtest/](../../templates/buck2/common/vendor/mtest/) | Bundled C++20 module, macro header and section runner for inline tests |
+| [vendor/mtest/](../../templates/common/vendor/mtest/) | Shared C++20 module, macro header and runner with [Buck2 targets](../../templates/buck2/common/vendor/mtest/BUCK) |
 | [vendor/gtest/BUCK](../../templates/buck2/common/vendor/gtest/BUCK) | Pinned GoogleTest archive and main for integration tests |
 | [buck/rules_cppm/](https://github.com/zhscn/rules_cppm/tree/main/rules/) | Named module rules, build tools and the generated `VERSION` file |
 | `app/BUCK` | Application and its module dependency |

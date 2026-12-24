@@ -224,6 +224,25 @@ above. Keep the separate `app` target and its link to `wire`.
 cmk_module_library(wire STATIC ROOT wire)
 ```
 
+The cmk CMake module starter (CMake 3.30+) bundles the same mtest sources
+as the Buck2 starter. Reuse the guarded `short input` case above. After
+declaring the static library, register it with the CMake helper.
+
+```cmake
+include(CTest)
+if(BUILD_TESTING)
+  add_subdirectory(vendor/mtest EXCLUDE_FROM_ALL)
+  mtest_add_module(wire wire CONFIGURATIONS Debug Asan)
+  add_test(NAME public-api COMMAND app)
+endif()
+```
+
+Here the static target and the C++ module are both named `wire`. Use
+`cmk run wire-unit -- --exact 'short input' --isolate --timeout 5s`.
+Run `cmk test -c Debug` for both tests and `cmk test -c Release` for the
+consumer alone. With single-config Ninja select `-DCMAKE_BUILD_TYPE=Debug`
+at configure time to include the unit test.
+
 ## Verify the dependency graph
 
 In a temporary copy, make one change at a time, rebuild, and revert the change. Inspect

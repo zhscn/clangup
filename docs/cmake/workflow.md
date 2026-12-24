@@ -37,7 +37,7 @@ cmk new myapp --toolchain libcxx --configs asan,tsan,hardening
 cmk new myapp --toolchain libcxx --launcher ccache --asan=false
 ```
 
-> Pass `--modules` to scaffold a C++23 named module library (`src/`), application (`app/`), and CTest target (`tests/`). See [C++20 and C++23 modules](cxx-modules.md).
+> Pass `--modules` to scaffold a C++23 named module library (`src/`), application (`app/`), inline mtest cases and a public API test (`tests/`). Run `cmk test` for both suites in Debug and `cmk test -c Release` for the API test. See [testing module code](cxx-modules.md#testing-module-code).
 
 ### Adopt an existing CMake repository
 

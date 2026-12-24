@@ -263,10 +263,27 @@ func TestNewModulesScaffold(t *testing.T) {
 		"src/greet.cc",
 		"app/main.cc",
 		"tests/greet_test.cc",
+		"vendor/mtest/CMakeLists.txt",
+		"vendor/mtest/cmake/mtest.cmake",
+		"vendor/mtest/include/mtest/mtest.h",
+		"vendor/mtest/include/mtest/detail/section.h",
+		"vendor/mtest/include/mtest/detail/process.h",
+		"vendor/mtest/src/main.cc",
+		"vendor/mtest/src/mtest.cppm",
+		"vendor/mtest/src/runner.cc",
 	} {
 		if _, err := os.Stat(filepath.Join(proj, rel)); err != nil {
 			t.Errorf("missing scaffolded file %s: %v", rel, err)
 		}
+	}
+	if _, err := os.Stat(filepath.Join(proj, "vendor/mtest/BUCK")); !os.IsNotExist(err) {
+		t.Fatal("CMake project should only receive the CMake adapter")
+	}
+	if data, err := os.ReadFile(filepath.Join(proj, ".clang-format-ignore")); err != nil || string(data) != "vendor/mtest/**\n" {
+		t.Fatalf("format ignores: %q, %v", data, err)
+	}
+	if cfg, _, err := loadConfig(proj); err != nil || !eqStrings(cfg.Lint.Ignore, []string{"vendor/mtest/**"}) {
+		t.Fatalf("expected lint to ignore vendored mtest sources: %v", err)
 	}
 	modContent, err := os.ReadFile(filepath.Join(proj, "src/mod.cppm"))
 	if err != nil {
@@ -282,6 +299,22 @@ func TestNewModulesScaffold(t *testing.T) {
 	errBuf.Reset()
 	if code := Run([]string{"modules", "check", "--strict-names", "--module", "my_app", "src"}, &out, &errBuf, "test"); code != 0 {
 		t.Fatalf("cmk modules check on scaffolded project exited %d:\nstdout:\n%s\nstderr:\n%s", code, out.String(), errBuf.String())
+	}
+}
+
+func TestNewModulesMtestName(t *testing.T) {
+	t.Chdir(t.TempDir())
+	stubInitDetection(t, nil, "")
+	var out bytes.Buffer
+	if code := Run([]string{"new", "mtest", "--modules", "-y"}, &out, &out, "test"); code != 0 {
+		t.Fatal(out.String())
+	}
+	if !strings.Contains(out.String(), "cd mtest && cmk run mtest_app") {
+		t.Fatal(out.String())
+	}
+	data, err := os.ReadFile("mtest/src/mod.cppm")
+	if err != nil || !bytes.Contains(data, []byte("export module mtest_app;")) {
+		t.Fatalf("module name conflicts with the test framework: %s %v", data, err)
 	}
 }
 

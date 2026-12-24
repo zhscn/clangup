@@ -52,12 +52,16 @@ cmk run myapp
 cmk test
 ```
 
-The generated project builds a module library and two consumers (application and test) that both `import myapp;`. Configure with `cmk config -- -DBUILD_TESTING=OFF` to omit the test target.
+The module starter requires CMake 3.30 or newer. The application and the public API test
+both `import myapp;`. A separate mtest runner exercises private helpers inside the
+implementation partition. All three link the same static module library in Debug.
+See [testing module code](#testing-module-code) for configuration and selection.
 
 ```text
 myapp/
 ├── CMakeLists.txt
 ├── cmake/CmkModules.cmake
+├── vendor/mtest/       # C++20 module, runner and CMake helper
 ├── src/
 │   ├── mod.cppm         # export module myapp;
 │   ├── greet.cppm       # export module myapp:greet;
@@ -76,6 +80,9 @@ add_executable(myapp app/main.cc)
 target_link_libraries(myapp PRIVATE myapp_lib)
 
 if(BUILD_TESTING)
+  add_subdirectory(vendor/mtest EXCLUDE_FROM_ALL)
+  mtest_add_module(myapp_lib myapp CONFIGURATIONS Debug Asan)
+
   add_executable(myapp_greet_test tests/greet_test.cc)
   target_link_libraries(myapp_greet_test PRIVATE myapp_lib)
   add_test(NAME myapp_greet_test COMMAND myapp_greet_test)
@@ -173,27 +180,64 @@ Run `cmk config` and `cmk modules check` after layout edits (use the configured 
 
 ### Testing module code
 
-Choose where to place a test based on the declarations it needs (these examples build on the `net` library above and the [Debug-only GoogleTest setup](../internals/cxx-build-configurations.md#inline-tests-in-debug-builds)):
+The [CMake starter](../../templates/cmake/modules/) and the
+[Buck2 starter](../buck2/modules.md#module-tests) use the same
+[mtest implementation](../../templates/common/vendor/mtest/). Each generated
+project owns a copy under `vendor/mtest/`. No test framework download is needed
+for the CMake starter. For a project directory named `mtest`, cmk uses `mtest_app`
+for the application and its module to avoid colliding with the framework.
 
-| What the test needs | Where to write it | How it accesses the code |
+| CMake configuration | Inline cases in `src/greet.cc` | API test in `tests/greet_test.cc` |
 | --- | --- | --- |
-| A file-local helper | Inline in `src/http/client.cc` | Call the helper in the same translation unit |
-| A shared internal component | A test implementation partition in `tests/codec_test.cc` | Import `:http.detail.codec` within `net` |
-| The public API | A separate executable linked to `net` | Use `import net;` like any consumer |
+| Debug, Asan | `myapp_lib-unit` | `myapp_greet_test` |
+| Release and other configurations | Omitted | `myapp_greet_test` |
+| Any configuration with `BUILD_TESTING=OFF` | Omitted | Omitted |
+
+The [helper](../../templates/cmake/modules/vendor/mtest/cmake/mtest.cmake)
+takes the static target and its C++ module name. Add configuration names to
+`CONFIGURATIONS Debug Asan` to enable inline cases in other builds. Omit
+`CONFIGURATIONS` to enable them in all builds. To disable all testing in the
+current tree, run `cmk config -- -DBUILD_TESTING=OFF`. Restore it with
+`cmk config -- -DBUILD_TESTING=ON`.
+
+```sh
+cmk test -c Debug
+cmk test -c Release
+cmk run myapp_lib-unit -- --list-ids
+cmk run myapp_lib-unit -- --exact 'empty name defaults to world' --isolate --timeout 5s
+```
+
+CTest schedules one unit executable per tested module. By default, cases run
+sequentially in one process. Use `--filter text` to match a substring or
+`--exact name` to match all cases with that name. For duplicate names, pass
+the first tab-separated field from `--list-ids` to `--id`. IDs use the compiled
+file path and line. Empty selections and ambiguous IDs fail. Each selector
+overrides the `MTEST_FILTER` environment substring.
+
+The runner logs `[RUN] name (file:line)` before each case. With `--isolate`,
+each case runs in a fresh process. A signal, premature exit or timeout fails
+that case and the runner continues. A positive integer timeout such as
+`250ms` or `5s` enables isolation and applies to each case.
 
 #### File-local helpers
 
-An anonymous namespace or namespace-scope `static` function is confined to one translation unit. Put the test beside the implementation and include the test framework header in the global module fragment:
+Place cases for file-local functions in the same implementation partition.
+The helper privately sets `ENABLE_TEST` and `MTEST_SECTION` on the library.
+Guard the macro header in the global module fragment, the import and the case.
+For example, in the `net` library above:
 
 ```cpp
 module;
-#ifdef NET_INLINE_TESTS
-#include <gtest/gtest.h>
+#ifdef ENABLE_TEST
+#include <mtest/mtest.h>
 #endif
 
 module net:http.client.impl;
 import :http.client;
 import :http.detail.codec;
+#ifdef ENABLE_TEST
+import mtest;
+#endif
 
 namespace {
 int normalize(int code) { return code < 0 ? 500 : code; }
@@ -201,43 +245,43 @@ int normalize(int code) { return code < 0 ? 500 : code; }
 
 int net::status() { return normalize(decode()); }
 
-#ifdef NET_INLINE_TESTS
-TEST(Client, NegativeStatus) {
-    EXPECT_EQ(normalize(-1), 500);
+#ifdef ENABLE_TEST
+MTEST_CASE("negative status") {
+    MTEST_CHECK_EQ(normalize(-1), 500);
 }
 #endif
 ```
 
-For longer suites, move the `TEST` definitions into `client.test.inc` and `#include` it inside the trailing `#ifdef` (`CmkModules.cmake` skips `.inc` files).
+Use `MTEST_REQUIRE_EQ` to stop the case at a failed prerequisite.
+For longer suites, put the cases in `client.test.inc` and include it inside
+the trailing guard. Directory discovery skips `.inc` files.
 
 #### Shared internal components
 
-Give the test its own implementation partition compiled as part of the same target so it can import private partitions without exposing them:
-
-```cpp
-// tests/codec_test.cc
-module;
-#include <gtest/gtest.h>
-
-module net:tests.codec;
-import :http.detail.codec;
-
-TEST(Codec, DefaultStatus) {
-    EXPECT_EQ(decode(), 200);
-}
-```
-
-Add it conditionally inside `if(BUILD_TESTING)` (see the [Debug configuration example](../internals/cxx-build-configurations.md#inline-tests-in-debug-builds)):
+A separate test implementation partition can import a private partition
+inside the same module. For example, put `module net:tests.codec;`,
+`import :http.detail.codec;` and `import mtest;` in `tests/codec_test.cc`,
+with the macro header in the global module fragment. Add the file to the
+same static target in the configurations that enable mtest.
 
 ```cmake
-target_sources(net PRIVATE FILE_SET unit_tests TYPE CXX_MODULES
-  BASE_DIRS "${CMAKE_CURRENT_SOURCE_DIR}/tests"
-  FILES "$<$<CONFIG:Debug>:${CMAKE_CURRENT_SOURCE_DIR}/tests/codec_test.cc>")
+if(BUILD_TESTING)
+  mtest_add_module(net net CONFIGURATIONS Debug Asan)
+  target_sources(net PRIVATE FILE_SET unit_tests TYPE CXX_MODULES
+    BASE_DIRS "${CMAKE_CURRENT_SOURCE_DIR}/tests"
+    FILES "$<$<CONFIG:Debug,Asan>:${CMAKE_CURRENT_SOURCE_DIR}/tests/codec_test.cc>")
+endif()
 ```
+
+Only the runner forces the entire archive into the link. This retains cases
+in otherwise unreferenced partitions. See [configuration and object reuse](../internals/cxx-build-configurations.md#inline-tests-in-debug-builds).
 
 #### Public API tests
 
-Model public API tests after the [generated consumer test](#2-directory-based-c-module-targets-cmkmodulescmake): an ordinary `tests/client_test.cc` that writes `import net;` and links `net`, registered with CTest so it runs in Release as well as Debug.
+Keep `tests/greet_test.cc` as an ordinary consumer. It imports the public
+module and links the same library as the application. CTest runs it in
+Release as well as Debug. Projects using GoogleTest can link its entry
+point to this consumer.
 
 ### Customizing discovery
 
