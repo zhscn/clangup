@@ -90,6 +90,9 @@ def default_toolchains(
         for mode in ["none", "fast", "extensive", "debug"]
     })
     cxx = compile + flags.cxx + runtime + _select("stdlib", {"libc++": hardening})
+    # Remote actions read PCMs after the producer's workspace has disappeared.
+    if read_root_config("build", "execution_platforms") == "//buck/platforms:remote":
+        cxx = cxx + ["-Xclang", "-fmodules-embed-all-files"]
     if host_info().os.is_macos:
         config = get_root_cell_name() + "//buck/config:"
         tools["target_compatible_with"] = [

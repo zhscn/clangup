@@ -63,7 +63,7 @@ library and the integration test. The consumer supplies the configuration
 and toolchains. The library's root `cpp_config()` disables inline tests
 when another workspace loads it as a cell. Its regular dependencies and
 flags still apply. Run inline tests in the library's own workspace.
-If a monorepo shares the Debug configuration and the `gtest` cell,
+If a monorepo shares the Debug configuration and the `mtest` cell,
 [call `set_inline_tests(True)`](modules.md#compile-test-only-code) in the
 library package's `PACKAGE` to run them there too.
 

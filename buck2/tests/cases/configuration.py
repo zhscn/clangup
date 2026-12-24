@@ -669,10 +669,11 @@ genrule(
             "target_platform_detector_spec = target:calc//...->prelude//platforms:default ",
         )
         self.replace("app/BUCK", "//math:math", "calc//math:math")
-        self.replace(".buckconfig", "gtest = vendor/gtest", "")
-        self.replace(
-            ".buckconfig", "target:gtest//...->prelude//platforms:default ", ""
-        )
+        for cell in ("gtest", "mtest"):
+            self.replace(".buckconfig", f"{cell} = vendor/{cell}", "")
+            self.replace(
+                ".buckconfig", f"target:{cell}//...->prelude//platforms:default ", ""
+            )
         (self.work / "PACKAGE").unlink()
         shutil.rmtree(self.work / "buck/config")
         (self.work / "buck/toolchains/defs.bzl").unlink()

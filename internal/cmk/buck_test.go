@@ -80,7 +80,8 @@ func TestNewBuckProjectVersions(t *testing.T) {
 			"buck2", ".buckconfig", ".gitignore", ".clang-format", ".clang-tidy", "PACKAGE",
 			"remote", "buck/platforms/BUCK", "buck/platforms/defs.bzl",
 			"buck/config/BUCK", "buck/config/backend.bzl", "buck/config/defs.bzl",
-			"buck/testing/BUCK", "buck/testing/defs.bzl", "buck/testing/unit.cc",
+			"buck/testing/defs.bzl", "vendor/mtest/BUCK", "vendor/mtest/include/mtest/mtest.h",
+			"vendor/mtest/src/mtest.cppm", "vendor/mtest/src/runner.cc", "vendor/mtest/src/main.cc",
 			"buck/toolchains/defs.bzl", "math/math.cppm", "app/main.cc",
 			"math/square.cc", "math/test.cc", "vendor/gtest/BUCK", "buck/toolchains/common.bzl",
 		} {

@@ -40,7 +40,7 @@ suite below.
 | Compile requirements and published outputs | [outputs](https://github.com/zhscn/rules_cppm/blob/main/rules/outputs.bzl), [providers](https://github.com/zhscn/rules_cppm/blob/main/rules/providers.bzl), [Prelude interop](https://github.com/zhscn/rules_cppm/blob/main/rules/native.bzl) |
 | Configuration and compiler arguments | [Aliases](../../templates/buck2/common/buck/config/defs.bzl), [toolchain](../../templates/buck2/clang/buck/toolchains/defs.bzl), [module tools](https://github.com/zhscn/rules_cppm/blob/main/rules/toolchain.bzl) |
 | Modules and links | [Scanning and compilation](https://github.com/zhscn/rules_cppm/blob/main/rules/compile.bzl), [graph](https://github.com/zhscn/rules_cppm/blob/main/rules/graph.bzl), [planning](https://github.com/zhscn/rules_cppm/blob/main/rules/modules.bzl), [standard modules](https://github.com/zhscn/rules_cppm/blob/main/rules/stdlib.bzl) |
-| Module tests | [Test helper and runner](../../templates/buck2/common/buck/testing/), [test targets](../../templates/buck2/common/math/BUCK), [partition cases](../../templates/buck2/common/math/square.cc) and [public API test](../../templates/buck2/common/math/test.cc) |
+| Module tests | [Test helper](../../templates/buck2/common/buck/testing/defs.bzl), [mtest sources](../../templates/buck2/common/vendor/mtest/), [test targets](../../templates/buck2/common/math/BUCK), [partition cases](../../templates/buck2/common/math/square.cc) and [public API test](../../templates/buck2/common/math/test.cc) |
 | Dependencies | [Prelude source examples and prebuilt SDKs](dependencies.md) |
 | GCC backend | [Toolchain](../../templates/buck2/gcc/buck/toolchains/defs.bzl), [Mapper](https://github.com/zhscn/rules_cppm/blob/main/rules/artifacts.bzl), [Standard library](https://github.com/zhscn/rules_cppm/blob/main/rules/stdlib.py) |
 
@@ -53,7 +53,8 @@ development packages, Git, tar and GNU patch. Put DotSlash
 and `rustc` on `PATH`. Replace `/opt/llvm` below with the installation
 that supplies Clang, clang-scan-deps, llvm-dwp,
 llvm-dwarfdump, llvm-profdata and llvm-cov. Use the matching gcov for GCC tests.
-The starter tests fetch the pinned GoogleTest archive from GitHub.
+The template includes the mtest sources. Integration tests fetch the pinned
+GoogleTest archive from GitHub.
 
 ```sh
 export CMK_RULES_CPPM=/path/to/rules_cppm

@@ -13,9 +13,10 @@ check the reported directory before changing any labels.
 | [buck/config/](../../templates/buck2/common/buck/config/) | Project constraints, modifier aliases and configuration constructor |
 | [buck/platforms/](../../templates/buck2/common/buck/platforms/) | Remote execution platform selected by the [remote flag file](../../templates/buck2/common/remote) |
 | [buck/toolchains/](../../templates/buck2/common/buck/toolchains/) | Shared toolchain support with a [Clang](../../templates/buck2/clang/buck/toolchains/) or [GCC](../../templates/buck2/gcc/buck/toolchains/) registration |
-| [buck/testing/](../../templates/buck2/common/buck/testing/) | `tested_cxx_module` and the GoogleTest runner for one module |
+| [buck/testing/](../../templates/buck2/common/buck/testing/) | `mtest_module` and GoogleTest entry point selection |
 | [math/BUCK](../../templates/buck2/common/math/BUCK) | Example module with inline and integration tests |
-| [vendor/gtest/BUCK](../../templates/buck2/common/vendor/gtest/BUCK) | Separate `gtest` cell with pinned GoogleTest sources and test entry point |
+| [vendor/mtest/](../../templates/buck2/common/vendor/mtest/) | Bundled C++20 module, macro header and section runner for inline tests |
+| [vendor/gtest/BUCK](../../templates/buck2/common/vendor/gtest/BUCK) | Pinned GoogleTest archive and main for integration tests |
 | [buck/rules_cppm/](https://github.com/zhscn/rules_cppm/tree/main/rules/) | Named module rules, build tools and the generated `VERSION` file |
 | `app/BUCK` | Application and its module dependency |
 | `.buckconfig.local` | Local installation paths, ignored by Git |
@@ -183,8 +184,10 @@ remote_test_execution_toolchain(name = "remote_test_execution", visibility = ["P
 ```
 
 Associate a test with a module using `tests` on `cxx_module`.
-See [module tests](modules.md#module-tests) for the GoogleTest runner,
-module-specific compile flags and public API test.
+To adopt the starter's [module tests](modules.md#module-tests), copy
+`buck/testing/`, `vendor/mtest/` and `vendor/gtest/`. Include the `mtest`
+and `gtest` cell entries and target platform settings from
+[.buckconfig](../../templates/buck2/common/.buckconfig).
 
 ### Use the starter's build policy
 
@@ -363,17 +366,12 @@ and runtimes on every worker. A [directory artifact](#let-buck2-supply-llvm)
 makes LLVM available to each action. A local prefix must point to the
 same installation on every execution host.
 
-Clang can record absolute header paths in a PCM. When the next action
-runs in a fresh directory, the previous SDK path may already be gone.
-For Clang 23, add the following flags to the project's toolchain so
-the PCM carries the files needed by its consumers. This increases PCM size.
-
-```python
-default_toolchains(
-    distribution = ":llvm",
-    cxx_flags = ["-Xclang", "-fmodules-embed-all-files"],
-)
-```
+A Clang PCM can refer to files in the producing action's working directory.
+For example, a worker compiling `math/square.cc` may try to reopen the
+`mtest` interface after that directory has disappeared. The Clang template
+adds `-Xclang -fmodules-embed-all-files` when the `@remote` flag file selects
+`//buck/platforms:remote`. This increases PCM size. For a custom remote
+platform, configure the same flags in the project's C++ toolchain.
 
 Use `./buck2 log what-ran --format json` after a build to check where
 each action ran.

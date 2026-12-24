@@ -129,13 +129,20 @@ the partitions unless `detail/` forms a separate Buck package. Check package bou
 and adjust the sources if needed. Run `./buck2 run //app:app` to verify the consumer, then
 inspect imports and BMI decisions with `./buck2 build '//wire:wire[plan]' --show-output`.
 
-To test `subtract_header` directly, put the case in `wire/size.cc`. Add this
-global module fragment before `module wire:size.impl;`.
+To test `subtract_header` directly with the cmk starter, replace the
+declaration and imports at the top of `wire/size.cc` with these lines.
 
 ```cpp
 module;
 #ifdef ENABLE_TEST
-#include <gtest/gtest.h>
+#include <mtest/mtest.h>
+#endif
+
+module wire:size.impl;
+import :size;
+import :detail.layout;
+#ifdef ENABLE_TEST
+import mtest;
 #endif
 ```
 
@@ -143,23 +150,22 @@ Append the case after the helper definition.
 
 ```cpp
 #ifdef ENABLE_TEST
-TEST(wire, ShortInput) {
-    EXPECT_EQ(subtract_header(3), 0u);
-    EXPECT_EQ(subtract_header(4), 0u);
-    EXPECT_EQ(subtract_header(7), 3u);
+MTEST_CASE("short input") {
+    MTEST_CHECK_EQ(subtract_header(3), 0u);
+    MTEST_CHECK_EQ(subtract_header(4), 0u);
+    MTEST_CHECK_EQ(subtract_header(7), 3u);
 }
 #endif
 ```
 
 In a cmk Buck2 project, replace the `wire/BUCK` declaration with the
 [starter's helper](https://github.com/zhscn/clangup/blob/main/templates/buck2/common/buck/testing/defs.bzl).
-Give each module a unique GoogleTest suite. By default it matches the
-module name with dots replaced by underscores.
+The template includes the C++20 mtest module and its macro header.
 
 ```python
-load("//buck/testing:defs.bzl", "tested_cxx_module")
+load("//buck/testing:defs.bzl", "mtest_module")
 
-tested_cxx_module(
+mtest_module(
     name = "wire",
     srcs = glob(["**/*.cppm", "**/*.cc"]),
     tests = ["//app:integration"],
@@ -167,10 +173,11 @@ tested_cxx_module(
 )
 ```
 
-In Debug the helper adds the private `ENABLE_TEST` definition, GoogleTest,
-whole-archive linking and the `:unit` runner. The application and tests
-reuse the module objects. The runner limits execution to the `wire` suite
-and fails if no cases match. Check with `./buck2 run //wire:unit -- --gtest_list_tests`.
+In Debug, the helper sets `ENABLE_TEST` and a private `MTEST_SECTION`
+derived from the module name. The application and the unit runner share
+module objects. Only the runner forces extraction of every member of
+the module archive. Verify `./buck2 run //wire:unit -- --list` reports
+`short input`. An empty selection fails.
 
 For integration testing, keep `app/main.cc` as a consumer of the module.
 Add this target to `app/BUCK`. Verify both programs with

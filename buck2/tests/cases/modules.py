@@ -41,9 +41,25 @@ class Modules:
         entries = self.compdb(app)
         self.assertCountEqual(
             [Path(e["file"]).name for e in entries],
-            ["generated.cc", "legacy.cc", "math.cppm", "square.cc", "gtest-all.cc"],
+            [
+                "generated.cc",
+                "legacy.cc",
+                "math.cppm",
+                "square.cc",
+                "mtest.cppm",
+                "runner.cc",
+            ],
         )
-        self.assert_units(["generated.cc", "math.cppm", "square.cc"], ["math.cppm"])
+        self.assert_units(
+            [
+                "generated.cc",
+                "math.cppm",
+                "square.cc",
+                "src/mtest.cppm",
+                "src/runner.cc",
+            ],
+            ["math.cppm", "src/mtest.cppm"],
+        )
         self.assertNotIn("cxx_link_executable", self.actions())
         for entry in entries:
             args = [arg for arg in entry["arguments"] if arg != "-c"]
@@ -263,33 +279,24 @@ class Modules:
 
     def test_release_gtest(self):
         self.use_starter()
-        self.buck2("build", "//...", *RELEASE)
+        self.buck2("build", "//app:app", *RELEASE)
         self.assertNotIn("gtest//:", self.buck2("log", "what-ran"))
-        self.write(
-            "integration/BUCK",
-            """
-            load("@rules_cppm//:defs.bzl", "cxx_module_binary")
-            cxx_module_binary(
-                name="consumer", srcs=["main.cc"],
-                deps=["//math:math", "gtest//:gtest_main"],
-            )
-            sh_test(name="api", test=":consumer", env={"GTEST_FAIL_IF_NO_TEST_LINKED": "1"})
-            """,
-        )
-        self.write(
-            "integration/main.cc",
-            """
-            #include <gtest/gtest.h>
-            import math;
-            TEST(Math, Square) { EXPECT_EQ(square(-3), 9); }
-            """,
-        )
-        self.buck2("test", "//integration:api", *RELEASE)
+        self.buck2("test", "//math:math", *RELEASE)
         cases = self.buck2(
-            "run", "//integration:consumer", *RELEASE, "--", "--gtest_list_tests"
+            "run", "//math:math-test", *RELEASE, "--", "--gtest_list_tests"
         )
         self.assertIn("Square", cases)
-        self.assertNotIn("OppositeSigns", cases)
+        self.replace(
+            "math/test.cc",
+            "TEST(Math, Square)",
+            "void unregistered()",
+        )
+        self.buck2(
+            "test",
+            "//math:integration",
+            *RELEASE,
+            error="does NOT link in any test case",
+        )
 
     def check_module_test_configuration(self):
         self.write(
@@ -313,23 +320,25 @@ class Modules:
         self.write(
             "lib/BUCK",
             """
-            load("//buck/testing:defs.bzl", "tested_cxx_module")
-            tested_cxx_module(name="lib", module="demo.lib", srcs=["lib.cppm","impl.cc"],
-                              unit="cases", suite="Lib", visibility=["PUBLIC"])
+            load("//buck/testing:defs.bzl", "mtest_module")
+            mtest_module(name="lib", module="demo.lib", srcs=["lib.cppm","impl.cc"],
+                              unit="cases", visibility=["PUBLIC"])
             """,
         )
-        self.write("lib/lib.cppm", "export module demo.lib;")
+        self.write("lib/lib.cppm", "export module demo.lib;\nexport int factor();")
         self.write(
             "lib/impl.cc",
             """
             module;
             #ifdef ENABLE_TEST
-            #include <gtest/gtest.h>
+            #include <mtest/mtest.h>
             #endif
             module demo.lib:impl;
             #ifdef ENABLE_TEST
-            TEST(Lib, Fail) { FAIL(); }
+            import mtest;
+            MTEST_CASE("lib only") { MTEST_FAIL("dependency failed"); }
             #endif
+            int factor() { return 3; }
             """,
         )
         self.replace(
@@ -341,38 +350,50 @@ class Modules:
         self.replace(
             "math/square.cc",
             "module math:square.impl;",
-            "module math:square.impl;\nimport base;\nstatic_assert(MATH_VALUE == 1);",
+            "module math:square.impl;\nimport base;\nimport demo.lib;",
         )
-        self.replace("math/square.cc", "multiply(-2, 3)", "multiply(negative(), 3)")
+        self.replace(
+            "math/square.cc",
+            "namespace {",
+            "static_assert(MATH_VALUE == 1);\nnamespace {",
+        )
+        self.replace(
+            "math/square.cc", "multiply(-2, 3)", "multiply(negative(), factor())"
+        )
         self.replace(
             "math/test.cc",
             "import math;",
             "import math;\n#ifdef ENABLE_TEST\n#error Test flags reached the caller\n#endif",
         )
-        for target in ("//app:app", "//math:math-test"):
+        for target in ("//app:app", "//math:unit"):
             graph = self.buck2("cquery", f"deps({target})")
-            self.assertIn("gtest//:gtest ", graph)
-            self.assertNotIn("gtest//:gtest_main", graph)
-            self.assert_program(target, 0)
-
-        self.buck2("test", "//math:math")
-        # Both consumers already built the module. Only the runner needs linking.
+            self.assertIn("mtest//:mtest ", graph)
+            self.assertNotIn("gtest//:", graph)
+        self.assert_program("//app:app", 0)
+        self.assertNotIn("gtest//:", self.buck2("log", "what-ran"))
+        self.buck2("test", "//math:unit")
         self.assert_units([], [])
-        cases = self.buck2("run", "//math:unit", "--", "--gtest_list_tests")
-        self.assertIn("MultiplyOppositeSigns", cases)
-        self.assertNotIn("Lib.", cases)
-        self.buck2("test", "//lib:cases", error="Lib.Fail")
-        self.buck2("run", "//math:unit", "--", "--gtest_filter=*.Multiply*-*Other*")
-        for pattern in ("Lib.*", "", "-math.*"):
-            self.buck2(
-                "run",
-                "//math:unit",
-                "--",
-                f"--gtest_filter={pattern}",
-                error="No tests selected for suite math",
-            )
+        self.assertIn(
+            "gtest//:gtest_main", self.buck2("cquery", "deps(//math:math-test)")
+        )
+        self.buck2("run", "//math:math-test")
+        self.buck2("test", "//math:math")
+        self.assert_units([], [])
+        cases = self.buck2("run", "//math:unit", "--", "--list")
+        self.assertEqual(cases.strip(), "multiply opposite signs")
+        self.buck2("test", "//lib:cases", error="dependency failed")
+        self.buck2("run", "//math:unit", "--", "--filter", "opposite")
+        self.buck2(
+            "run",
+            "//math:unit",
+            "--",
+            "--filter",
+            "lib only",
+            error="mtest: no test cases selected",
+        )
         for mode in (RELEASE, ("-m", "fastbuild")):
             graph = self.buck2("cquery", "deps(//app:app)", *mode)
+            self.assertNotIn("mtest//:", graph)
             self.assertNotIn("gtest//:", graph)
             self.assertNotIn("ENABLE_TEST", str(self.compdb("//app:app", *mode)))
             self.buck2("test", "//math:math", *mode)
@@ -388,20 +409,43 @@ class Modules:
             "//math:math",
             "--include",
             "unit",
-            error="math.MultiplyOppositeSigns",
+            error="[FAIL] multiply opposite signs",
         )
         self.buck2("test", "//math:math", "--include", "integration")
         self.replace("math/square.cc", ", -5);", ", -6);")
-        self.replace("math/test.cc", "!= 9", "!= 8")
+        self.replace("math/test.cc", ", 9);", ", 8);")
         self.buck2("test", "//math:integration", error="1 TESTS FAILED")
         self.buck2("test", "//math:unit")
         self.replace(
-            "math/square.cc", "TEST(math, MultiplyOppositeSigns)", "void unregistered()"
+            "math/square.cc",
+            'MTEST_CASE("multiply opposite signs")',
+            "void unregistered(mtest::context &mtest_ctx)",
         )
-        self.buck2("test", "//math:unit", error="No tests selected for suite math")
-        self.replace("math/test.cc", "!= 8", "!= 9")
+        self.buck2("test", "//math:unit", error="mtest: no test cases selected")
+        # Nothing in the application refers to this partition. Only the runner
+        # needs to extract it from the module archive.
+        self.write(
+            "math/private.cc",
+            """
+            module;
+            #ifdef ENABLE_TEST
+            #include <mtest/mtest.h>
+            #endif
+            module math:private_case.impl;
+            #ifdef ENABLE_TEST
+            import mtest;
+            MTEST_CASE("unreferenced partition") { MTEST_REQUIRE_EQ(2 + 2, 4); }
+            #endif
+            """,
+        )
+        self.assertEqual(
+            self.buck2("run", "//math:unit", "--", "--list").strip(),
+            "unreferenced partition",
+        )
+        self.buck2("test", "//math:unit")
+        self.replace("math/test.cc", ", 8);", ", 9);")
         self.replace("PACKAGE", "cpp_config()", "cpp_config(inline_tests=False)")
-        self.assertNotIn("gtest//:", self.buck2("cquery", "deps(//app:app)"))
+        self.assertNotIn("mtest//:", self.buck2("cquery", "deps(//app:app)"))
         self.buck2("test", "//math:math")
 
     def test_module_test_labels(self):

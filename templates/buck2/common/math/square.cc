@@ -1,9 +1,12 @@
 module;
 #ifdef ENABLE_TEST
-#include <gtest/gtest.h>
+#include <mtest/mtest.h>
 #endif
 
 module math:square.impl;
+#ifdef ENABLE_TEST
+import mtest;
+#endif
 
 namespace {
 int multiply(int x, int y) { return x * y; }
@@ -12,5 +15,5 @@ int multiply(int x, int y) { return x * y; }
 int square(int n) { return multiply(n, n); }
 
 #ifdef ENABLE_TEST
-TEST(math, MultiplyOppositeSigns) { EXPECT_EQ(multiply(-2, 3), -6); }
+MTEST_CASE("multiply opposite signs") { MTEST_CHECK_EQ(multiply(-2, 3), -6); }
 #endif

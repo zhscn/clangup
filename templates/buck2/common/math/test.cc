@@ -1,3 +1,5 @@
+#include <gtest/gtest.h>
+
 import math;
 
-int main() { return square(-3) != 9; }
+TEST(Math, Square) { EXPECT_EQ(square(-3), 9); }

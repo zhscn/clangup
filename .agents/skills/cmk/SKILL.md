@@ -108,13 +108,17 @@ Use `full_lto` for GCC and reserve `thin_lto` for Clang. Set workspace policy
 in the root `PACKAGE`. For example, `cpp_config(aliases = {"release":
 ["release", "no_lto"]})` keeps the other Release settings.
 
-For modules with inline cases, load `tested_cxx_module` from
-`//buck/testing:defs.bzl`. Pass ordinary module attributes and list any
-integration targets in `tests`. The helper registers `:unit` and privately
-selects `ENABLE_TEST`, GoogleTest and `link_whole` in Debug. Give each
-module a unique suite, such as `TEST(math, MultiplyOppositeSigns)`.
-Check the selected cases with `./buck2 run //math:unit -- --gtest_list_tests`.
-The runner fails when no local case matches. Public API tests run in all modes.
+For modules with inline cases, load `mtest_module` from
+`//buck/testing:defs.bzl`. Pass ordinary module attributes and list
+integration targets in `tests`. The template includes `vendor/mtest/`.
+In Debug, guard the macro header, `import mtest;` and `MTEST_CASE` with
+`#ifdef ENABLE_TEST`. The `:unit` runner walks the module's own linker
+section. Check cases with `./buck2 run //math:unit -- --list` or
+`--filter opposite`. An empty selection fails.
+
+Use GoogleTest in a separate importer for public API tests in all modes.
+Load `GTEST_MAIN` from the same helper and add it to the importing
+`cxx_module_binary` dependencies. Only the integration build needs GoogleTest.
 
 Check `cpp_config()` in the root `PACKAGE` and the selected compilation mode
 when diagnosing missing tests. Inline tests default to the root cell.

@@ -67,10 +67,10 @@ class Linking:
         self.write("math/data.txt", "42")
         self.replace(
             "math/BUCK",
-            "tested_cxx_module(",
+            "mtest_module(",
             """
 cxx_flags(name="common", compiler_flags=["-DSHARED=1"])
-tested_cxx_module(
+mtest_module(
     flags=[":common"],
     lang_compiler_flags={"cxx": ["-DLANG=1"]},
     lang_preprocessor_flags={"cxx": ["-DPP=1"]},
@@ -90,15 +90,15 @@ tested_cxx_module(
         )
         self.replace(
             "math/BUCK",
-            'name = "integration",',
-            'name = "integration", env = {"CHECK": "yes"},',
+            'env = {"GTEST_FAIL_IF_NO_TEST_LINKED": "1"},',
+            'env = {"CHECK": "yes"},',
         )
+        self.replace("math/test.cc", "import math;", "#include <cstdlib>\nimport math;")
         self.replace(
             "math/test.cc",
-            "import math;",
-            'import math;\nextern "C" char *getenv(const char*);',
+            "EXPECT_EQ",
+            'ASSERT_NE(std::getenv("CHECK"), nullptr); EXPECT_EQ',
         )
-        self.replace("math/test.cc", "!= 9", '!= 9 || getenv("CHECK") == nullptr')
         self.replace(
             "app/BUCK",
             "cxx_module_binary(",
@@ -485,8 +485,8 @@ tested_cxx_module(
         )
         self.replace(
             "math/square.cc",
-            "module math:square.impl;",
-            'module math:square.impl;\nextern "C" const char *zlibVersion();',
+            "namespace {",
+            'extern "C" const char *zlibVersion();\nnamespace {',
         )
         self.replace(
             "math/square.cc", "return x * y;", "return zlibVersion() ? x * y : 0;"
@@ -518,7 +518,7 @@ tested_cxx_module(
         )
         self.buck2("run", "//app:app")
         self.buck2("test", "//math:integration")
-        self.replace("math/test.cc", "!= 9", "!= 8")
+        self.replace("math/test.cc", ", 9);", ", 8);")
         self.buck2("test", "//math:integration", error="1 TESTS FAILED")
 
     def test_link_only_module(self):

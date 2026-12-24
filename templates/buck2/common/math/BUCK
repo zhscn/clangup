@@ -1,7 +1,7 @@
 load("@rules_cppm//:defs.bzl", "cxx_module_binary")
-load("//buck/testing:defs.bzl", "tested_cxx_module")
+load("//buck/testing:defs.bzl", "GTEST_MAIN", "mtest_module")
 
-tested_cxx_module(
+mtest_module(
     name = "math",
     srcs = glob(["**/*.cppm", "**/*.cc"], exclude = ["test.cc"]),
     headers = glob(["**/*.h", "**/*.hpp"]),
@@ -12,11 +12,12 @@ tested_cxx_module(
 cxx_module_binary(
     name = "math-test",
     srcs = ["test.cc"],
-    deps = [":math"],
+    deps = [":math", GTEST_MAIN],
 )
 
 sh_test(
     name = "integration",
     test = ":math-test",
+    env = {"GTEST_FAIL_IF_NO_TEST_LINKED": "1"},
     labels = ["integration", "buck2_run_from_project_root"],
 )

@@ -9,6 +9,7 @@ and the order of compilation can then change without changing any labels.
 | Source layout | Rule |
 | --- | --- |
 | Primary interface, partitions and implementation units for one name | `cxx_module` |
+| Module with private inline tests in the cmk starter | [`mtest_module`](#module-tests) |
 | Executable with translation units that import named modules | `cxx_module_binary` |
 | Ordinary sources or a public header tree | Prelude `cxx_library` |
 | Executable that uses only textual interfaces | Prelude `cxx_binary` |
@@ -132,30 +133,34 @@ Choose the test by the code it needs to reach.
 
 | Command | What runs |
 | --- | --- |
-| `./buck2 test //math:unit` | GoogleTest cases in implementation partitions, with access to file-local helpers |
-| `./buck2 test //math:integration` | A consumer that imports the same module as the application |
+| `./buck2 test //math:unit` | mtest cases in implementation partitions, with access to file-local helpers |
+| `./buck2 test //math:integration` | GoogleTest cases in a separate importer of the public API |
 | `./buck2 test //math:math` | Both test programs |
 | `./buck2 test //... --include unit` | Test targets labeled `unit` across packages |
 
 These commands use the default Debug mode. Add `-m asan` to run both
 tests with AddressSanitizer. With `-m release` or `-m fastbuild`,
 `./buck2 test //math:math` runs only the integration test. Buck2 reports test
-programs. GoogleTest reports individual cases inside the unit test program.
+programs. Each runner reports its individual cases.
 
 ### Compile test-only code
 
 A separate importer cannot name a function in an anonymous namespace.
 Put its unit test in the same [implementation partition](../../templates/buck2/common/math/square.cc).
-Include GoogleTest in the global module fragment. Write the case after
-the module declaration, where it can call the private helper directly.
+Include the macro header in the global module fragment. Import `mtest`
+alongside the partition's other imports. Guard the header, import and
+case with the same private flag.
 
 ```cpp
 module;
 #ifdef ENABLE_TEST
-#include <gtest/gtest.h>
+#include <mtest/mtest.h>
 #endif
 
 module math:square.impl;
+#ifdef ENABLE_TEST
+import mtest;
+#endif
 
 namespace {
 int multiply(int x, int y) { return x * y; }
@@ -164,53 +169,48 @@ int multiply(int x, int y) { return x * y; }
 int square(int n) { return multiply(n, n); }
 
 #ifdef ENABLE_TEST
-TEST(math, MultiplyOppositeSigns) { EXPECT_EQ(multiply(-2, 3), -6); }
+MTEST_CASE("multiply opposite signs") { MTEST_CHECK_EQ(multiply(-2, 3), -6); }
 #endif
 ```
 
-The [primary interface](../../templates/buck2/common/math/math.cppm)
-declares only `square`. The application, integration test and Prelude
-`cxx_test` runner reuse the same module objects and BMIs in Debug.
-Use the project template's [`tested_cxx_module`](../../templates/buck2/common/buck/testing/defs.bzl)
-for modules with inline tests. Pass the same module attributes as for
-`cxx_module`. List only the dependencies, flags and additional tests the
-module needs.
+Use the project's [`mtest_module`](../../templates/buck2/common/buck/testing/defs.bzl)
+for modules with inline cases. Pass ordinary `cxx_module` attributes and
+list any additional test targets in `tests`.
 
 ```python
-load("//buck/testing:defs.bzl", "tested_cxx_module")
+load("//buck/testing:defs.bzl", "mtest_module")
 
-tested_cxx_module(
+mtest_module(
     name = "math",
     srcs = ["math.cppm", "square.cc"],
-    deps = ["//base:base"],
-    preprocessor_flags = ["-DMATH_VALUE=1"],
     tests = [":integration"],
     visibility = ["PUBLIC"],
 )
 ```
 
-In Debug the helper privately defines `ENABLE_TEST` for scanning and
-compilation, adds [GoogleTest](../../templates/buck2/common/vendor/gtest/BUCK)
-and sets `link_whole` to retain objects that only register cases.
-It associates a Prelude `cxx_test` named `unit` with the module. For
-multiple tested modules in one package, give each runner a distinct
-target name with `unit = "math_unit"`. Use plain `cxx_module` for a
-module with no inline tests.
+In Debug, the helper privately defines `ENABLE_TEST` and `MTEST_SECTION`
+for scanning and compilation. The [macros](../../templates/buck2/common/vendor/mtest/include/mtest/mtest.h)
+put case pointers in a linker section named after a hash of the C++ module
+name. The [runner](../../templates/buck2/common/vendor/mtest/src/main.cc)
+walks just that section, so dependencies can register cases with the same
+names. Only the unit runner forces all members of the module's static PIC
+archive into the link. This retains partitions containing only private
+tests. The application keeps its usual link policy.
 
-Give each module one GoogleTest suite shared by all its partitions.
-The default suite is the C++ module name with dots replaced by underscores.
-For example, use `TEST(math, MultiplyOppositeSigns)` for `math`.
-Set `suite = "NetHttp"` to use `TEST(NetHttp, ...)` for `net.http`.
-Keep suite names unique across the linked modules. Dependencies can
-register cases in the same executable, so the [runner](../../templates/buck2/common/buck/testing/unit.cc)
-excludes other suites from both execution and listing. A filter can
-narrow the selected suite. Running zero matching cases fails the test.
+Use `MTEST_CHECK_EQ` to report a mismatch and continue, or
+`MTEST_REQUIRE_EQ` to end the current case on failure. The runner accepts
+a case-sensitive substring via `--filter` or `MTEST_FILTER`. An empty
+selection fails, including when the module registered no cases.
 
 ```sh
-./buck2 run //math:unit -- --gtest_list_tests
-./buck2 run //math:unit -- --gtest_filter=math.MultiplyOppositeSigns
-cmk compdb //math:unit
+./buck2 run //math:unit -- --list
+./buck2 run //math:unit -- --filter opposite
+cmk compdb //math:math
 ```
+
+For multiple tested modules in one package, set `unit = "math_unit"`
+to give a runner its own target name. Use `cxx_module` directly for a
+module with no inline cases.
 
 The root [PACKAGE](../../templates/buck2/common/PACKAGE) calls
 `cpp_config()`. It enables inline tests in the root cell and disables
@@ -228,29 +228,47 @@ Release and fastbuild omit the inline cases in every package.
 
 ### Test the public interface
 
-The [integration test](../../templates/buck2/common/math/test.cc) imports
-`math` and checks `square(-3)`. Use the same configuration as
-the application to check the same compiled module. A test that
-imports a module needs `cxx_module_binary` for dependency scanning and
-compilation. Prelude's `sh_test` runs the resulting program directly
-and checks its exit status.
+The [integration test](../../templates/buck2/common/math/test.cc) uses
+GoogleTest in an ordinary translation unit. It imports the same `math`
+module as the application and exercises only the public interface.
+
+```cpp
+#include <gtest/gtest.h>
+
+import math;
+
+TEST(Math, Square) { EXPECT_EQ(square(-3), 9); }
+```
+
+Use `cxx_module_binary` for import scanning and Prelude's `sh_test` to
+run the binary. The [GoogleTest package](../../templates/buck2/common/vendor/gtest/BUCK)
+supplies the entry point. The environment flag makes a missing test
+registration fail under Buck2.
 
 ```python
-cxx_module_binary(name = "math-test", srcs = ["test.cc"], deps = [":math"])
+load("@rules_cppm//:defs.bzl", "cxx_module_binary")
+load("//buck/testing:defs.bzl", "GTEST_MAIN")
+
+cxx_module_binary(
+    name = "math-test",
+    srcs = ["test.cc"],
+    deps = [":math", GTEST_MAIN],
+)
+
 sh_test(
     name = "integration",
     test = ":math-test",
+    env = {"GTEST_FAIL_IF_NO_TEST_LINKED": "1"},
     labels = ["integration", "buck2_run_from_project_root"],
 )
 ```
 
-The starter pins GoogleTest in a separate `gtest` cell. A recursive
-`./buck2 build //... -m release` visits the root cell and follows its
-dependencies, so it skips GoogleTest unless a target needs it. To use
-GoogleTest for a separate integration suite in any mode, add
-`"gtest//:gtest_main"` to the importing binary's `deps` and replace the
-test program's `main` with GoogleTest cases. Use `"gtest//:gtest"` when
-the program supplies its own entry point.
+`GTEST_MAIN` selects the workspace's `gtest//:gtest_main` when configured.
+A library loaded as a source cell can also use its own `//vendor/gtest:gtest_main`
+package. Building just the application or unit runner skips GoogleTest.
+A recursive `./buck2 build //...` includes the integration binary in every mode.
+Run `./buck2 run //math:math-test -- --gtest_filter=Math.Square` to select
+one case.
 
 Exclude the test entry point from the module's `srcs`. To check module
 declarations, pass `cmk modules check` a module target such as

@@ -79,12 +79,15 @@ class Instrumentation:
         raw = list((self.work / ".coverage").glob("*.profraw"))
         self.assertGreaterEqual(len(raw), 2)
         self.llvm_output("profdata", "merge", "-sparse", *raw, "-o", "merged.profdata")
-        for target in ("//math:unit", "//math:math-test"):
+        for target, source, line in [
+            ("//math:unit", "math/square.cc", "MTEST_CASE"),
+            ("//math:math-test", "math/test.cc", r"TEST\(Math"),
+        ]:
             exe = self.output(target, "-m", "coverage")
             report = self.llvm_output(
-                "cov", "show", exe, "-instr-profile=merged.profdata"
+                "cov", "show", exe, "-instr-profile=merged.profdata", source
             )
-            self.assertRegex(report, r"\|\s*1\|int main\(")
+            self.assertRegex(report, rf"\|\s*1\|{line}")
 
     def test_clang_coverage(self):
         self.use_starter()

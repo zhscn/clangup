@@ -63,23 +63,26 @@ Run the following commands in `demo/`.
 ./buck2 run //app:app -m release
 ```
 
-The default Debug configuration includes two [tests](modules.md#module-tests). The
-unit test calls a private helper in `math/square.cc`. The integration
-test imports `math` and checks `square(-3)`. Both programs and the
-application share the same Debug build of `math`. Its first build
-downloads and compiles [GoogleTest 1.17.0](../../templates/buck2/common/vendor/gtest/BUCK),
-even if you only run the application.
+The default Debug configuration runs two [tests](modules.md#module-tests).
+The application and both tests share one Debug build of `math`.
 
-Release and fastbuild omit the inline tests. The separate `gtest` cell
-is available to explicit dependencies in every mode. Run
+- `./buck2 test //math:unit` runs a private helper's inline case using
+  [mtest](../../templates/buck2/common/vendor/mtest/), included in the
+  template. The application and unit runner can build before GoogleTest
+  has been downloaded.
+- `./buck2 test //math:integration` runs a separate importer that checks
+  `square(-3)`. Its first build fetches
+  [GoogleTest 1.17.0](../../templates/buck2/common/vendor/gtest/BUCK).
+
+Release and fastbuild omit inline cases. Run
 `./buck2 test //math:math -m release` to check the public API in Release.
-The application checks `square(4)` and exits silently on success. If the build fails, see
-[workspace setup](workspace.md#check-a-configured-toolchain).
+The application checks `square(4)` and exits silently on success. If the
+build fails, see [workspace setup](workspace.md#check-a-configured-toolchain).
 
 ## How the targets fit together
 
 The [math package](../../templates/buck2/common/math/BUCK) defines
-the module with [`tested_cxx_module`](modules.md#module-tests) and a separate
+the module with [`mtest_module`](modules.md#module-tests) and a separate
 consumer for integration testing. For a library with no inline cases,
 use `cxx_module` directly. Exclude program entry points from its source list.
 
