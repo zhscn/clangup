@@ -27,7 +27,14 @@ jobs:
           export PATH="$RUNNER_TEMP/bin:$PATH"
           mkdir -p "$RUNNER_TEMP/bin"
           CGO_ENABLED=0 go build -trimpath -o "$RUNNER_TEMP/bin/" ./cmd/...
+          if [[ "$RUNNER_OS" == macOS ]]; then
+            echo "SDKROOT=$(xcrun --sdk macosx --show-sdk-path)" >> "$GITHUB_ENV"
+          fi
+          clangup config clang --runtime libcxx | jq -e '
+            .toolchain.component == "clang" and .runtime.component == "libcxx" and
+            .toolchain.version == .runtime.version and .linkage == "static"'
           prefix=$(cmk toolchain clang --runtime libcxx)
+          test -s "$prefix/toolchain.cmake"
           echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
           echo "$prefix/bin" >> "$GITHUB_PATH"
           for tool in cmake@4.5.2 ninja@1.13.2; do
@@ -59,6 +66,9 @@ jobs:
           cmk run hello
           cmk test --locked
           cmk run -c Asan hello
-      - name: Check ARM64 module scanning in a CMake recipe
+      - name: Check ARM64 module scanning with glibc and musl
         if: runner.os == 'Linux' && runner.arch == 'X64'
-        run: bash .github/scripts/verify-cross-recipe.sh
+        run: |
+          for sysroot in el8 musl; do
+            bash .github/scripts/verify-cross-recipe.sh clang libcxx "$sysroot"
+          done

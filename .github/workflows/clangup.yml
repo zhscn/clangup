@@ -1,20 +1,15 @@
 name: clangup
 
 on:
+  workflow_dispatch:
   pull_request:
     paths:
-      - .github/workflows/clangup.yml
-      - .github/workflows/*-component.yml
-      - .github/workflows/component.yml
-      - .github/workflows/delete-component-release.yml
-      - .github/workflows/*-target.yml
+      - .github/workflows/*.yml
       - .github/actions/*-stage/**
       - .github/scripts/*.sh
       - docker/clangup-seed/version.env
-      - .github/workflows/clangup-release.yml
-      - .github/workflows/cmk-integration.yml
       - install.sh
-      - tools/*.py
+      - tools/**
       - cmd/**
       - internal/**
       - templates/**
@@ -25,18 +20,12 @@ on:
     branches:
       - main
     paths:
-      - .github/workflows/clangup.yml
-      - .github/workflows/*-component.yml
-      - .github/workflows/component.yml
-      - .github/workflows/delete-component-release.yml
-      - .github/workflows/*-target.yml
+      - .github/workflows/*.yml
       - .github/actions/*-stage/**
       - .github/scripts/*.sh
       - docker/clangup-seed/version.env
-      - .github/workflows/clangup-release.yml
-      - .github/workflows/cmk-integration.yml
       - install.sh
-      - tools/*.py
+      - tools/**
       - cmd/**
       - internal/**
       - templates/**
@@ -49,7 +38,34 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  published-tools:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    outputs:
+      ready: ${{ steps.probe.outputs.ready }}
+    steps:
+      - name: Check whether the initial component rollout has reached Ninja
+        id: probe
+        shell: bash
+        run: |
+          if [[ "$GITHUB_EVENT_NAME" != workflow_dispatch ]]; then
+            status=$(curl -sS --retry 3 --max-time 30 -o /dev/null -w '%{http_code}' \
+              https://dl.clangup.dev/tools/ninja/1.13.2/release.json)
+            case "$status" in
+              200) ;;
+              404)
+                echo "::warning::Ninja is not published. Run clangup manually after bootstrapping the distribution."
+                echo "ready=false" >> "$GITHUB_OUTPUT"
+                exit 0 ;;
+              *) echo "Ninja manifest returned HTTP $status" >&2; exit 1 ;;
+            esac
+          fi
+          echo "ready=true" >> "$GITHUB_OUTPUT"
+
   integration:
+    needs: published-tools
+    if: needs.published-tools.outputs.ready == 'true'
     permissions:
       contents: read
     uses: ./.github/workflows/cmk-integration.yml
@@ -84,7 +100,7 @@ jobs:
           python3 -m py_compile distribution/build/*.py
           python3 -m unittest discover -s distribution/build -p 'test_*.py'
           python3 -m unittest discover -s distribution/llvm -p 'test_*.py'
-          for script in .github/scripts/*.sh distribution/{build,llvm,gcc,sdk}/*.sh; do
+          for script in .github/scripts/*.sh distribution/{build,llvm,gcc,sdk}/*.sh tools/cmake/*.sh; do
             bash -n "$script"
           done
 
@@ -101,5 +117,11 @@ jobs:
         env:
           CGO_ENABLED: "0"
         run: |
-          go build -trimpath -o /tmp/clangup ./cmd/clangup
-          go build -trimpath -o /tmp/cmk ./cmd/cmk
+          mkdir -p "$RUNNER_TEMP/bin"
+          go build -trimpath -o "$RUNNER_TEMP/bin/" ./cmd/...
+          echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
+
+      - name: Verify local component installation and GCC linkage
+        run: |
+          if ! command -v ninja; then sudo apt-get update && sudo apt-get install -y ninja-build; fi
+          bash .github/scripts/verify-gcc-linkage.sh

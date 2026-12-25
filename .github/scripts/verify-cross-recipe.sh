@@ -4,6 +4,12 @@
 set -euo pipefail
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
+sysroot=${3:-el8}
+case ${sysroot%@*} in
+    el8) libc=gnu; check='__GLIBC__ != 2 || __GLIBC_MINOR__ != 28' ;;
+    musl) libc=musl; check='defined(__GLIBC__)' ;;
+    *) echo "Expected an EL8 or musl sysroot, got $sysroot" >&2; exit 1 ;;
+esac
 cd "$work"
 mkdir sub
 cat > sub/CMakeLists.txt <<'CMAKE'
@@ -19,10 +25,10 @@ cat > sub/c.c <<'C'
 #endif
 int value(void) { return 42; }
 C
-cat > sub/nested.cppm <<'CPP'
+cat > sub/nested.cppm <<CPP
 module;
 #include <features.h>
-#if !defined(__aarch64__) || __GLIBC_MINOR__ != 28
+#if !defined(__aarch64__) || $check
 #include "unexpected-platform.h"
 #endif
 export module nested;
@@ -41,8 +47,8 @@ toolchain:
   linux:
     compiler: ${1:-clang}
     runtime: ${2:-libcxx}
-    sysroot: ${3:-el8}
-    target: aarch64-unknown-linux-gnu
+    sysroot: $sysroot
+    target: aarch64-unknown-linux-$libc
 dependencies:
   sub:
     script: recipe.sh
@@ -70,3 +76,9 @@ cmk config
 cmk build
 cmk build --locked
 readelf -h build/app | grep -E 'Machine:.*AArch64'
+headers=$(readelf -lW build/app)
+if [[ $libc == musl ]]; then
+    [[ $headers != *INTERP* ]]
+else
+    [[ $headers == *ld-linux-aarch64.so.1* ]]
+fi
