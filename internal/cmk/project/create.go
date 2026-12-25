@@ -32,7 +32,7 @@ func create(dest, base, preset string, finish func(string) error) error {
 	return os.Rename(work, dest)
 }
 
-// Published archives already include the module sources in the preset.
+// Some cached archives already include the module sources in the preset.
 func copyModuleSources(work, root string) error {
 	common := filepath.Join(root, "common")
 	if _, err := os.Stat(common); err != nil {

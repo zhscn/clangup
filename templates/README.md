@@ -39,15 +39,15 @@ published templates.
 ## Distribution
 
 The [publication workflow](../.github/workflows/templates.yml) runs when
-templates change on main and supports manual dispatch. It copies the shared files into
-`cmake/modules/` and includes the Buck2 layer from the v0.10.2 release.
-Older v1 clients check for both layers before creating any project.
-Tine maintains the current Buck2 starter separately. The workflow tests the
-extracted files and publishes one archive for all hosts. The upload Worker verifies the digest and writes
+templates change on main and supports manual dispatch. It archives `README.md`,
+`common/` and `cmake/` from the same Git tree. Local and published templates
+use the same layout. The workflow tests both CMake presets from the extracted
+archive before publishing it for all hosts.
+
+The upload Worker verifies the digest and writes
 `templates/v1/<sha256>.tar.zst` before replacing the
 [public index](https://dl.clangup.dev/templates/v1/latest.json). The index
-records the archive SHA-256 and source commit. Keep the layout and
-placeholders compatible with existing v1 clients.
+records the archive SHA-256 and source commit.
 
 The [clangup installer](../internal/clangup/templates/templates.go) stores
 the index and verified trees under `$CLANGUP_HOME/templates/v1/`.

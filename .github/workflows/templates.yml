@@ -28,19 +28,8 @@ jobs:
           go-version-file: go.mod
       - name: Pack tracked templates and test the extracted archive
         run: |
-          # v1 clients copy just the backend's common files and selected preset.
-          tree="$RUNNER_TEMP/template-source"
-          mkdir "$tree"
-          git archive HEAD:templates | tar -xf - -C "$tree"
-          cp -R "$tree/common/." "$tree/cmake/modules/"
-          # Released v1 clients require the original Buck2 files even for CMake projects.
-          git fetch --depth=1 origin refs/tags/v0.10.2
-          git archive FETCH_HEAD:templates buck2 | tar -xf - -C "$tree"
-          test -x "$tree/buck2/common/buck2"
-          test -f "$tree/buck2/clang/buck/toolchains/BUCK"
-          test -f "$tree/buck2/gcc/buck/toolchains/BUCK"
-          tar --sort=name --mtime=@0 --owner=0 --group=0 --numeric-owner \
-            -C "$tree" -cf - README.md buck2 cmake | zstd -q -o "$RUNNER_TEMP/templates.tar.zst"
+          git -c tar.umask=0022 archive --mtime=2000-01-01T00:00:00Z HEAD:templates README.md common cmake |
+            zstd -q -o "$RUNNER_TEMP/templates.tar.zst"
           export CMK_TEMPLATE_DIR="$RUNNER_TEMP/templates"
           mkdir "$CMK_TEMPLATE_DIR"
           tar -xf "$RUNNER_TEMP/templates.tar.zst" -C "$CMK_TEMPLATE_DIR"
