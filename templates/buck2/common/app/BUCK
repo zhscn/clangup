@@ -1,8 +1,0 @@
-load("@rules_cppm//:defs.bzl", "cxx_module_binary")
-
-cxx_module_binary(
-    name = "app",
-    srcs = glob(["**/*.cc"]),
-    headers = glob(["**/*.h", "**/*.hpp"]),
-    deps = ["//math:math"],
-)

@@ -54,22 +54,12 @@ func newModulesCMakeCommand() *cobra.Command {
 func newModulesCheckCommand() *cobra.Command {
 	var options moduleCheckOptions
 	var asJSON bool
-	var buck buckSelection
 	command := &cobra.Command{
-		Use:   "check [dir... | //pkg:target... | //...]",
+		Use:   "check [dir...]",
 		Short: "Check C++ module file sets, visibility, partition imports and exports, and naming",
 		Args:  cobra.ArbitraryArgs,
 		RunE: func(command *cobra.Command, args []string) error {
-			tools, err := buck.workspace(command, args, "modules")
-			if err != nil {
-				return exitErr(2, err)
-			}
-			var report *moduleCheckReport
-			if tools != nil {
-				report, err = tools.CheckModules(args, options.Options)
-			} else {
-				report, err = checkCMakeModules(args, options)
-			}
+			report, err := checkCMakeModules(args, options)
 			if err != nil {
 				return exitErr(2, err)
 			}
@@ -79,7 +69,6 @@ func newModulesCheckCommand() *cobra.Command {
 	flags := command.Flags()
 	addTreeFlags(flags, &options.treeOptions)
 	registerTreeFlagCompletions(command, &options.treeOptions)
-	addBuckModifiers(command, &buck)
 	flags.BoolVar(&options.Advisory, "advisory", false, "Review unused module edges and public visibility in configured graphs")
 	flags.BoolVar(&options.StrictNames, "strict-names", false, "Also verify module names match directory paths")
 	flags.StringVar(&options.ModuleName, "module", "", "Root module name for --strict-names")

@@ -155,8 +155,8 @@ func newRootCommand(version string, rawArgs ...string) *cobra.Command {
 		newNewCommand(), newInitCommand(), newSyncCommand(), newUpdateCommand(),
 		newAddCommand(), newDevCommand(), newConfigCommand(), newBuildCommand(rawArgs...),
 		newEnsureConfiguredCommand(),
-		newRunCommand(rawArgs...), newTestCommand(), newInstallCommand(), newTUCommand(), newPrepareCommand(), newCompDBCommand(),
-		newFmtCommand(), newLintCommand(), newCheckCommand(), newImpactCommand(), newModulesCommand(), newEnvCommand(),
+		newRunCommand(rawArgs...), newTestCommand(), newInstallCommand(), newTUCommand(), newPrepareCommand(),
+		newFmtCommand(), newLintCommand(), newCheckCommand(), newModulesCommand(), newEnvCommand(),
 		newShellCommand(), newCleanCommand(), newDoctorCommand(), newSchemaCommand(), newVersionCommand(version),
 	)
 	return root
@@ -167,16 +167,10 @@ func newNewCommand() *cobra.Command {
 	command := &cobra.Command{
 		Use:     "new <name>",
 		Aliases: []string{"n"},
-		Short:   "Create a CMake or Buck2 project",
+		Short:   "Create a CMake project",
 		Args:    cobra.ExactArgs(1),
 		RunE: func(command *cobra.Command, args []string) error {
 			flags := command.Flags()
-			if flags.Changed("gcc") && !flags.Changed("buck2") {
-				return fmt.Errorf("--gcc requires --buck2")
-			}
-			if flags.Changed("buck2") && options.RulesVersion == "" {
-				return fmt.Errorf("use --buck2 or --buck2=%s", rulesVersionExample)
-			}
 			options.ToolchainSet = flags.Changed("toolchain")
 			options.LauncherSet = flags.Changed("launcher")
 			options.AsanSet = flags.Changed("asan")
@@ -190,13 +184,7 @@ func newNewCommand() *cobra.Command {
 	flags.StringVar(&options.Launcher, "launcher", "", "Compiler launcher (ccache, sccache, or 'none')")
 	flags.BoolVar(&options.Asan, "asan", true, "Include an Asan build configuration")
 	flags.StringSliceVar(&options.Configs, "configs", nil, "Extra build configurations (asan,ubsan,tsan,fuzz,hardening, or none)")
-	flags.StringVar(&options.RulesVersion, "buck2", "", "Create a Buck2 project with the latest stable rules_cppm tag or a specific `version` (e.g. --buck2="+rulesVersionExample+")")
-	flags.BoolVar(&options.BuckGCC, "gcc", false, "Select the GCC toolchain for a Buck2 project")
-	flags.Lookup("buck2").NoOptDefVal = "latest"
 	flags.BoolVar(&options.Modules, "modules", false, "Scaffold a C++23 module library, application, inline unit tests and an API test")
-	for _, flag := range []string{"modules", "asan", "configs", "toolchain", "launcher"} {
-		command.MarkFlagsMutuallyExclusive("buck2", flag)
-	}
 	command.MarkFlagsMutuallyExclusive("asan", "configs")
 	registerNewFlagCompletions(command)
 	return command
@@ -411,29 +399,27 @@ func newInstallCommand() *cobra.Command {
 	return command
 }
 
+func newCheckCommand() *cobra.Command {
+	var options variantOptions
+	var syntax bool
+	cmd := &cobra.Command{Use: "check --syntax [path...]", Short: "Run Clang syntax and semantic checks for a CMake tree", RunE: func(cmd *cobra.Command, args []string) error {
+		if !syntax {
+			return exitErr(2, fmt.Errorf("use cmk check --syntax for compiler checks"))
+		}
+		return exitErr(2, cmdSyntax(args, options, cmd.ErrOrStderr()))
+	}}
+	addVariantFlags(cmd, &options)
+	cmd.Flags().BoolVar(&syntax, "syntax", false, "Run syntax and semantic checks")
+	return cmd
+}
+
 func newPrepareCommand() *cobra.Command {
 	var options variantOptions
-	var buck buckSelection
-
-	command := &cobra.Command{
-		Use:   "prepare [source...] | prepare [//pkg:target] <source>",
-		Short: "Prepare tooling inputs with Ninja or a Buck2 target",
-		Args:  cobra.ArbitraryArgs,
-		RunE: func(command *cobra.Command, args []string) error {
-			workspace, err := buck.workspace(command, args, "prepare")
-			if err != nil {
-				return exitErr(2, err)
-			}
-			if workspace != nil {
-				return buckPrepare(workspace, args)
-			}
-			return cmdPrepare(args, options)
-		},
-	}
-	addVariantFlags(command, &options)
-	addBuckModifiers(command, &buck)
-	command.Flags().BoolVar(&buck.Force, "buck2", false, "Find the Buck2 owner of one source file")
-	return command
+	cmd := &cobra.Command{Use: "prepare [source...]", Short: "Prepare tooling inputs with Ninja", RunE: func(_ *cobra.Command, args []string) error {
+		return cmdPrepare(args, options)
+	}}
+	addVariantFlags(cmd, &options)
+	return cmd
 }
 
 func newTUCommand() *cobra.Command {
@@ -454,22 +440,8 @@ func newTUCommand() *cobra.Command {
 
 func newFmtCommand() *cobra.Command {
 	var options fmtOptions
-	var buck buckSelection
 	options.Jobs = defaultJobs()
-	command := &cobra.Command{Use: "fmt [path... | label...]", Aliases: []string{"f"}, Short: "Format source files with clang-format (Buck2 defaults to configured workspace sources)", Args: cobra.ArbitraryArgs, RunE: func(command *cobra.Command, args []string) error {
-		workspace, err := buck.workspace(command, args, "fmt")
-		if err != nil {
-			return exitErr(2, err)
-		}
-		if workspace != nil {
-			buck.JSON = options.JSON
-			buck.Diff = options.Diff
-			buck.All = options.All
-			if len(args) == 0 && !command.Flags().Changed("fix") {
-				buck.Fix = !options.Check && !options.DryRun && !options.Diff
-			}
-			return buckCheck(workspace, "fmt", args, buck.CheckOptions)
-		}
+	command := &cobra.Command{Use: "fmt [path...]", Aliases: []string{"f"}, Short: "Format source files with clang-format", Args: cobra.ArbitraryArgs, RunE: func(command *cobra.Command, args []string) error {
 		if len(args) > 0 && options.HasAny() {
 			return exitErr(2, fmt.Errorf("pass path(s), or one format scope"))
 		}
@@ -479,7 +451,7 @@ func newFmtCommand() *cobra.Command {
 		return cmdFmt(args, options, command.OutOrStdout(), command.ErrOrStderr())
 	}}
 	flags := command.Flags()
-	flags.BoolVarP(&options.All, "all", "a", false, "Recheck every configured Buck2 source, or format all tracked files outside Buck2")
+	flags.BoolVarP(&options.All, "all", "a", false, "Format all tracked files")
 	flags.BoolVarP(&options.Staged, "staged", "s", false, "Format only staged files")
 	flags.BoolVarP(&options.Unstaged, "unstaged", "u", false, "Format only unstaged files")
 	flags.StringVar(&options.Commit, "commit", "", "Format files changed by one commit")
@@ -492,29 +464,13 @@ func newFmtCommand() *cobra.Command {
 	flags.BoolVar(&options.JSON, "json", false, "Emit machine-readable JSON output")
 	flags.BoolVarP(&options.Verbose, "verbose", "v", false, "Print verbose output")
 	command.MarkFlagsMutuallyExclusive("all", "staged", "unstaged", "commit", "branch")
-	addBuckChecks(command, &buck)
-	command.Flags().BoolVar(&buck.Fix, "fix", false, "Apply Buck2 formatting changes (labels are read-only by default)")
-	for _, flag := range []string{"check", "dry-run", "diff"} {
-		command.MarkFlagsMutuallyExclusive("fix", flag)
-	}
 	return command
 }
 
 func newLintCommand() *cobra.Command {
 	var options lintOptions
-	var buck buckSelection
 	options.Jobs = defaultJobs()
-	command := &cobra.Command{Use: "lint [path... | label...]", Aliases: []string{"l"}, Short: "Lint source files with clang-tidy (Buck2 defaults to configured workspace targets)", Args: cobra.ArbitraryArgs, RunE: func(command *cobra.Command, args []string) error {
-		workspace, err := buck.workspace(command, args, "lint")
-		if err != nil {
-			return exitErr(2, err)
-		}
-		if workspace != nil {
-			buck.JSON = options.JSON
-			buck.Fix = options.Fix
-			buck.All = options.All
-			return buckCheck(workspace, "lint", args, buck.CheckOptions)
-		}
+	command := &cobra.Command{Use: "lint [path...]", Aliases: []string{"l"}, Short: "Lint source files with clang-tidy", Args: cobra.ArbitraryArgs, RunE: func(command *cobra.Command, args []string) error {
 		if len(args) > 0 && (options.Interactive || options.HasAny()) {
 			return exitErr(2, fmt.Errorf("pass path(s), or one lint scope"))
 		}
@@ -527,7 +483,7 @@ func newLintCommand() *cobra.Command {
 	addTreeFlags(flags, &options.treeOptions)
 	registerTreeFlagCompletions(command, &options.treeOptions)
 	flags.BoolVarP(&options.Interactive, "interactive", "i", false, "Select a file from compile_commands.json")
-	flags.BoolVarP(&options.All, "all", "a", false, "Recheck every configured Buck2 translation unit, or lint all tracked files with CMake")
+	flags.BoolVarP(&options.All, "all", "a", false, "Lint all tracked files")
 	flags.BoolVarP(&options.Staged, "staged", "s", false, "Lint only staged files")
 	flags.BoolVarP(&options.Unstaged, "unstaged", "u", false, "Lint only unstaged files")
 	flags.StringVar(&options.Commit, "commit", "", "Lint files changed by one commit")
@@ -539,7 +495,6 @@ func newLintCommand() *cobra.Command {
 	flags.BoolVar(&options.JSON, "json", false, "Emit machine-readable JSON output")
 	flags.BoolVarP(&options.Verbose, "verbose", "v", false, "Print verbose output")
 	command.MarkFlagsMutuallyExclusive("interactive", "all", "staged", "unstaged", "commit", "branch")
-	addBuckChecks(command, &buck)
 	return command
 }
 

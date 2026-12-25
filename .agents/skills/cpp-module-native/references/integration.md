@@ -8,8 +8,8 @@ declaration (`module M:P;`) have different meanings. The extension or first occu
 ## Buck2 and rules_cppm
 
 Check the workspace's [rules_cppm](https://github.com/zhscn/rules_cppm) version and
-toolchain. Run `cmk new demo --buck2` for a standalone Clang project or add `--gcc` for
-GCC 16. cmk supplies the template. Buck2 builds the generated workspace.
+toolchain. Run `tine new demo` for a standalone Clang project or add `--gcc` for
+GCC 16. Tine supplies the template. Buck2 builds the generated workspace.
 
 - Use one `cxx_module` per named module, including its primary interface, partitions, and
   implementations. Set `module` when the target and module names differ. List sources in
@@ -22,21 +22,21 @@ GCC 16. cmk supplies the template. Buck2 builds the generated workspace.
   CMI for every partition. Inspect `reason`, `imports`, and `indirect` in `[plan]` and
   compare the actual commands in `[compilation-database]`. Keep separate entries for
   different configurations of the same source.
-- For editor navigation, use `cmk compdb //app:app -m release` with Clang and
+- For editor navigation, use `tine compdb //app:app -m release` with Clang and
   clangd. Add `--source-only` for clice to build its own PCMs. Check references
   in unopened consumers before a project-wide rename. clangd's background
   index needs compatible Clang BMIs to follow imports reliably.
-- In trusted workspaces, use cmk for source checks and reverse dependency analysis.
+- In trusted workspaces, use tine for source checks and reverse dependency analysis.
   Substitute the project's labels below.
 
 ```sh
-cmk modules check //wire:wire
-cmk modules check //wire/... -m release
-cmk impact //app:app
+tine modules check //wire:wire
+tine modules check //wire/... -m release
+tine impact //app:app
 ```
 
-The built-in cmk checker reads the selected configuration's sources and dependencies. An
-explicit target must provide `ModuleCompilationInfo`. For package or subtree patterns, cmk
+The built-in Tine checker reads the selected configuration's sources and dependencies. An
+explicit target must provide `ModuleCompilationInfo`. For package or subtree patterns, tine
 selects targets that provide module information.
 
 ## CMake and cmk
@@ -73,10 +73,10 @@ input.
 
 ## Existing APIs and build diagnostics
 
-For Clang semantic checks, run `cmk check --syntax` with the build's configuration.
+Use the same configuration for Clang semantic checks and compilation.
 With CMake, `cmk check --syntax -c Debug src/` selects translation units from the
 compilation database. With Buck2 and rules_cppm v0.7.0 or newer, use
-`cmk check --syntax //app:app --deps` to check the application and its dependencies.
+`tine check --syntax //app:app --deps` to check the application and its dependencies.
 Both prepare imported BMIs. Build the application to verify linking.
 
 - To preserve header consumers, include the original header in the global module fragment

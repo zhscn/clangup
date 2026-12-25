@@ -1,6 +1,6 @@
 ---
 name: cmk
-description: Configure, build, test, format, and lint CMake projects with cmk. Use for Buck2 scaffolding and rules_cppm module checks, cmk.yaml projects, CmkModules.cmake targets and module checks, Rust/C++ interop with Cargo, CXX or Buck2 advanced linking, explicit cmk requests, or changes to cmk itself.
+description: Configure, build, test, format, and lint CMake projects with cmk. Use for cmk.yaml projects, CmkModules.cmake targets and module checks, Rust/C++ interop with Cargo, CXX, explicit cmk requests, or changes to cmk itself.
 ---
 
 # cmk Workflow
@@ -22,8 +22,7 @@ The first run downloads from R2. The index stays fresh for 24 hours by default.
 Set `CMK_TEMPLATE_TTL` to a duration such as `30m` or `48h`, or use `0` to
 refresh the index on every creation. An unchanged digest reuses the installed files.
 If a refresh fails offline, cmk warns and reuses the installed tree.
-Use `CMK_TEMPLATE_DIR` for a trusted local template tree. Buck2 also
-needs Git access to the selected rules_cppm tag.
+Use `CMK_TEMPLATE_DIR` for a trusted local template tree.
 
 - Use `cmk new <name> -y` for a new project or `cmk init` to adopt an existing
   project when requested. In scripts, pass the executable target explicitly,
@@ -78,7 +77,7 @@ needs Git access to the selected rules_cppm tag.
 
 ## Clang settings
 
-For CMake and Buck2, look for `.clang-format` (or `_clang-format`) and
+For CMake, look for `.clang-format` (or `_clang-format`) and
 `.clang-tidy` starting in the source directory and walking up. Check
 `.clang-format-ignore` before investigating skipped files. For nested
 styles, use `BasedOnStyle: InheritParentConfig` or `InheritParentConfig: true`
@@ -90,109 +89,6 @@ For CMake projects in Git, `cmk fmt --all` and `cmk lint --all` select tracked
 files. Check a new module project before staging with `cmk fmt --check src app tests`
 and `cmk lint src app tests`. Outside Git, `--all` walks the workspace.
 
-## Buck2 projects
-
-Use `cmk new demo --buck2` in a new directory outside other Buck2 workspaces.
-cmk copies the Buck2 template and uses Git to fetch the latest stable
-rules_cppm cell into `buck/rules_cppm/`. Use `--buck2=v0.7.0` for a fixed
-tag. Read `buck/rules_cppm/VERSION` for the tag and commit. Add `--gcc` for GCC 16.
-The Clang and GCC templates use Python 3.11+ for build actions.
-Use the project's `./buck2` for builds and tests. Check
-DotSlash on PATH. Set the absolute `llvm_prefix` or `gcc_prefix` under
-`[rules_cppm]` in `.buckconfig.local` for machine-specific paths. An explicit
-toolchain `prefix` takes precedence. Run `./buck2 test //math:math` and
-`./buck2 run //app:app -m release`. Inspect executed commands with
-`./buck2 log what-ran`. The chosen compiler preset supplies
-`buck/config/backend.bzl` and the registration in `buck/toolchains/`.
-Use `full_lto` for GCC and reserve `thin_lto` for Clang. Set workspace policy
-in the root `PACKAGE`. For example, `cpp_config(aliases = {"release":
-["release", "no_lto"]})` keeps the other Release settings.
-
-For modules with inline cases, load `mtest_module` from
-`//buck/testing:defs.bzl`. Pass ordinary module attributes and list
-integration targets in `tests`. The template includes `vendor/mtest/`.
-In Debug, guard the macro header, `import mtest;` and `MTEST_CASE` with
-`#ifdef ENABLE_TEST`. The `:unit` runner walks the module's own linker
-section. Run `./buck2 run //math:unit -- --list-ids` and select by
-`--filter opposite`, `--exact 'multiply opposite signs'` or `--id file:line`.
-Use the printed ID for duplicate names. An empty selection fails. Cases
-share a process by default. For a crash or hang, check the last `[RUN]`
-line and rerun with `--isolate --timeout 5s` after the Buck2 separator.
-
-Use GoogleTest in a separate importer for public API tests in all modes.
-Load `GTEST_MAIN` from the same helper and add it to the importing
-`cxx_module_binary` dependencies. Only the integration build needs GoogleTest.
-
-Check `cpp_config()` in the root `PACKAGE` and the selected compilation mode
-when diagnosing missing tests. Inline tests default to the root cell.
-Use `cpp_config(inline_tests = False)` for the project or
-`set_inline_tests(False)` from `//buck/config:defs.bzl` in a child `PACKAGE`.
-For Clang coverage, look in `.coverage/` or set `LLVM_PROFILE_FILE` for an
-isolated run.
-
-For Buck2 module targets, write `import std;` or `import std.compat;`
-in the source. Check the vendored `rules_cppm` version first. With v0.5.0,
-add the matching standard target to `deps`. With implicit standard modules,
-keep ABI flags in the C++ toolchain and inspect `cpp_std` actions with
-`./buck2 log what-ran` for each configuration.
-
-The starter defaults to local execution. For a trusted REAPI service, check
-that the project has the root `remote` flag file and `buck/platforms/`.
-From the root, use `./buck2 build @remote //app:app -m release` to prefer
-workers for this invocation. Keep the default platform local. Local-only
-editor actions can run alongside remote builds. After a test build, check
-`test.run` in `./buck2 log what-ran` separately. The test process runs
-locally by default.
-Keep `[buck2_re_client]` settings in `~/.buckconfig.d/remote` or override
-them per checkout in `.buckconfig.local`. See the
-[remote execution guide](https://github.com/zhscn/clangup/blob/main/docs/buck2/workspace.md#remote-execution-and-shared-caching)
-for endpoint setup and worker requirements.
-
-In trusted workspaces use `cmk modules check //app:app -m release` to
-check the selected dependency graph. Repeat modifiers in build order.
-Use `//pkg/...` for a subtree. With no labels cmk selects targets providing
-`ModuleCompilationInfo` under `//...`. Explicit
-labels select Buck2 even beside `cmk.yaml`. Directory arguments check
-the CMake helper conventions. cmk reads `ModuleCompilationInfo.graph`
-through BXL and may run source generators. Use `--strict-names`, `--advisory` and `--json` as needed.
-
-In a Buck2 workspace, `cmk fmt`, `cmk lint` and `cmk check` default to
-configured C++ targets under `//...`. BXL includes untracked files owned by
-those targets. Buck2 reuses unchanged results. Use `--all` to rerun checks
-on the same inputs. Lint requires Clang.
-
-For compiler feedback, run `cmk check --syntax` or
-`cmk check --syntax //app:app --deps -m release`. These request native
-Clang `[check]` subtargets and reuse Buck2 action results. Module targets
-require `rules_cppm` v0.7.0 or newer. Inspect
-`./buck2 audit subtargets //app:app` if the vendored module rules lack
-`[check]`. Keep `--all` and `--json` for formatting and lint.
-
-Use `cmk check --json` or `cmk fmt --diff` for read-only checks. Bare
-`cmk fmt` edits files in place. With labels, `cmk fmt //app:app` and
-`cmk lint //app:app -m release` are read-only by default. Pass `--fix`
-only for authorized edits. With explicit labels, `--deps` expands the
-selection to dependencies. Explicit paths or Git scopes for `cmk fmt`
-can edit files outside the graph. Leave `cmk.yaml` out of Buck2-only workspaces.
-
-For whole-project indexing in a trusted rules_cppm v0.6.0+ workspace,
-run `cmk compdb //app:app -m release`. It exports the configured graph to
-the workspace root and prints the absolute database path. Use `-o <file>`
-to keep configurations separate or protect an existing CMake database.
-Use `--source-only` for clice, including while a module is broken. For
-clangd, keep the full Clang database and pass
-`--experimental-modules-support --compile-commands-dir=<database-directory>`.
-With GCC or source-only commands, clangd can miss references in unopened
-importers. Refresh after changes to flags, dependencies, imports or generated
-inputs. See [editor setup](https://github.com/zhscn/clangup/blob/main/docs/buck2/tools.md#index-a-configured-project).
-
-For a source with one owner use `cmk prepare app/main.cc`. Pass `--buck2`
-when a CMake project shares the workspace. For a
-specific target use `cmk prepare //app:app main.cc`. Both forms support
-ordinary Prelude C++ sources and module units. Inspect possible rebuilds
-with `cmk impact //app:app`. cmk loads its embedded BXL through a temporary
-external cell configuration. Keep project cells and BUCK files unchanged.
-
 ## C++ modules
 
 For a new module project, use `cmk new myapp --modules -y` (CMake 3.30+).
@@ -200,7 +96,7 @@ From `myapp/`, run `cmk run myapp`, `cmk test` and `cmk test -c Release`.
 The static library owns `src/`. Its application and public API test are
 ordinary consumers. Keep `tests/greet_test.cc` active in every configuration.
 
-The CMake and Buck2 starters bundle the same mtest sources. The CMake
+The CMake
 starter uses `add_subdirectory(vendor/mtest EXCLUDE_FROM_ALL)` and
 `mtest_add_module(myapp_lib myapp CONFIGURATIONS Debug Asan)` under
 `if(BUILD_TESTING)`. Pass the static target followed by the C++ module
@@ -337,32 +233,21 @@ that share dependencies.
   callback archive at the final link (CMake 3.24+ on Linux). For `RESCAN`,
   check that the group actually contains the required archives. Duplicate
   Rust runtime definitions call for checking aggregation first.
-- **Buck2.** Follow the [Prelude Rust guide](https://github.com/zhscn/clangup/blob/main/docs/buck2/extensions.md#advanced-rust-linking)
-  for separate `rust_library` targets and native links with
-  `advanced_unstable_linking = True`. Leave nightly features enabled.
-  The pinned Prelude sets `RUSTC_BOOTSTRAP=1` for unstable interfaces even
-  with stable rustc. Check compiler and Prelude versions together. Use
-  `rust_binary` for Rust main or `cxx_module_binary` for a C++ main that
-  imports modules. Check archive order separately from Rust dependency sharing.
 - **Verify.** Inspect the final link inputs. Expect one aggregate Rust archive
-  with cmk or individual rlibs with advanced linking. Run the same CLI and
+  with cmk. Run the same CLI and
   RPC tests for each supported entry point and configuration. Cover errors,
   cancellation, bounded streaming and shutdown with work in flight.
 
 ## Developing cmk
 
-Maintain CMake and Buck2 starters under
-[templates/](https://github.com/zhscn/clangup/tree/main/templates).
-Each backend combines `common/` with a preset. Set
-`CMK_TEMPLATE_DIR="$PWD/templates"` at the repository root to try local
-changes with `cmk new`. The [template tests](https://github.com/zhscn/clangup/blob/main/docs/buck2/development.md#run-the-test-suite)
-use the checkout. The main branch publishes templates independently of CLI releases.
+Maintain CMake starters under `templates/`. Set `CMK_TEMPLATE_DIR="$PWD/templates"`
+at the repository root to try local changes with `cmk new`. The main branch
+publishes templates independently of CLI releases.
 
 Run development commands from the root of the clangup repository. The
 implementation lives in `internal/cmk` and the entry point in `cmd/cmk`.
 Module parsing and graph checks live in `internal/cmk/cxxmodules`. CMake
-source selection lives in `modules_cmake.go` and Buck2 manifest handling in
-`bucktools/manifest.go`. Both adapters use `checks` for clang-tidy diagnostics.
+source selection lives in `modules_cmake.go`.
 Format edited Go files with `gofmt` and verify Go changes with
 `go test ./...`. To exercise changed behavior against another project, build
 a temporary binary from `./cmd/cmk`; the installed binary may be older.

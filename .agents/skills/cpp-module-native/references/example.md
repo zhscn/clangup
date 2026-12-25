@@ -129,7 +129,7 @@ the partitions unless `detail/` forms a separate Buck package. Check package bou
 and adjust the sources if needed. Run `./buck2 run //app:app` to verify the consumer, then
 inspect imports and BMI decisions with `./buck2 build '//wire:wire[plan]' --show-output`.
 
-To test `subtract_header` directly with the cmk starter, replace the
+To test `subtract_header` directly with the Tine starter, replace the
 declaration and imports at the top of `wire/size.cc` with these lines.
 
 ```cpp
@@ -158,8 +158,8 @@ MTEST_CASE("short input") {
 #endif
 ```
 
-In a cmk Buck2 project, replace the `wire/BUCK` declaration with the
-[starter's helper](https://github.com/zhscn/clangup/blob/main/templates/buck2/common/buck/testing/defs.bzl).
+In a Tine project, replace the `wire/BUCK` declaration with the
+starter's `buck/testing/defs.bzl` helper.
 The template includes the C++20 mtest module and its macro header.
 
 ```python

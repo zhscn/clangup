@@ -1,7 +1,7 @@
 # Project templates
 
-`cmk new` combines the backend defaults with one preset. Both module
-starters also include the [shared mtest sources](common/vendor/mtest/).
+`cmk new` combines the backend defaults with one preset. The module
+starter also includes the [mtest sources](common/vendor/mtest/).
 The project owns the resulting files. Later template updates affect only
 new projects.
 
@@ -9,28 +9,20 @@ new projects.
 | --- | --- | --- |
 | `cmk new demo` | [CMake](cmake/common/) | [Executable](cmake/default/) |
 | `cmk new demo --modules` | [CMake](cmake/common/) | [Module library, app, unit and API tests](cmake/modules/) |
-| `cmk new demo --buck2` | [Buck2](buck2/common/) | [Clang](buck2/clang/) |
-| `cmk new demo --buck2 --gcc` | [Buck2](buck2/common/) | [GCC](buck2/gcc/) |
 
 Edit mtest headers, module sources and the runner in `common/vendor/mtest/`.
-The [CMake adapter](cmake/modules/vendor/mtest/) and
-[Buck2 targets](buck2/common/vendor/mtest/BUCK) live in separate layers.
+Keep the [CMake adapter](cmake/modules/vendor/mtest/) in the module preset.
 Each module project receives a self-contained `vendor/mtest/` with its own
 build files. The plain CMake executable omits mtest.
 
 Keep each file in one layer. Use regular files and directories. The CMake
 renderer substitutes `{name}` with the project name and `{mod}` with the
 sanitized module identifier. cmk generates `cmk.yaml` from the selected
-settings and supplies `CmkModules.cmake` for module projects. Buck2 files
-are copied literally. cmk fetches the selected `rules_cppm` tag separately
-and copies its rules into `buck/rules_cppm/`. The generated
-`buck/rules_cppm/VERSION` records the tag and full commit ID on separate lines.
+settings and supplies `CmkModules.cmake` for module projects.
 
 ## Test local changes
 
-Point `CMK_TEMPLATE_DIR` at the directory containing `common/`, `cmake/` and `buck2/`.
-From the repository root, use a temporary directory outside any existing
-Buck2 workspace.
+Point `CMK_TEMPLATE_DIR` at the directory containing `common/` and `cmake/`.
 
 ```sh
 work=$(mktemp -d)
@@ -38,21 +30,19 @@ go build -o "$work/cmk" ./cmd/cmk
 export CMK_TEMPLATE_DIR="$PWD/templates"
 "$work/cmk" new "$work/app" -y
 "$work/cmk" new "$work/lib" --modules -y
-"$work/cmk" new "$work/llvm" --buck2
-"$work/cmk" new "$work/gnu" --buck2 --gcc
 go test ./internal/clangup/templates ./internal/cmk
 ```
 
 The override bypasses template downloads and caching. Unset it to use
-published templates. See the [Buck2 test suite](../docs/buck2/development.md)
-for compiler and workspace checks.
+published templates.
 
 ## Distribution
 
 The [publication workflow](../.github/workflows/templates.yml) runs when
-templates change on main and supports manual dispatch. It copies the shared files from the Git tree into
-`cmake/modules/` and `buck2/common/` before packing the v1 archive. This lets
-installed clients keep using their two-layer layout. The workflow tests the
+templates change on main and supports manual dispatch. It copies the shared files into
+`cmake/modules/` and includes the Buck2 layer from the v0.10.2 release.
+Older v1 clients check for both layers before creating any project.
+Tine maintains the current Buck2 starter separately. The workflow tests the
 extracted files and publishes one archive for all hosts. The upload Worker verifies the digest and writes
 `templates/v1/<sha256>.tar.zst` before replacing the
 [public index](https://dl.clangup.dev/templates/v1/latest.json). The index

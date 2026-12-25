@@ -1,8 +1,0 @@
-load("@rules_cppm//:defs.bzl", "cxx_module")
-genrule(name="api", out="api.h", cmd="mkdir -p $OUT && cp $(location :header) $OUT/ffi.h")
-export_file(name="header", src="api.in")
-prebuilt_cxx_library(name="api_headers", header_only=True, header_dirs=[":api"])
-cxx_module(name="numbers", exported_linker_flags=["-lc++"], srcs=["numbers.cppm","api.cc"], deps=[":api_headers"])
-rust_binary(name="rustapp", srcs=["main.rs"], deps=[":numbers"])
-rust_library(name="counter", srcs=["lib.rs"])
-cxx_binary(name="cppapp", srcs=["main.cc"], deps=[":counter"], linker_flags=["-ldl","-lm"])

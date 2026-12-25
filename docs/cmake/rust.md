@@ -140,8 +140,7 @@ and brings in the Rust archive transitively.
 If linking fails, inspect the undefined symbol first. A module suffix on
 the definition points to the linkage issue below. Matching symbols in a
 skipped archive member point to extraction order. Duplicate Rust runtime
-symbols warrant checking for multiple bundled archives. See also
-[Buck2's per-crate linking model](../buck2/extensions.md#advanced-rust-linking).
+symbols warrant checking for multiple bundled archives.
 
 ## 3. Using a Rust crate from a C++ module
 

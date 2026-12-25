@@ -33,13 +33,18 @@ jobs:
           mkdir "$tree"
           git archive HEAD:templates | tar -xf - -C "$tree"
           cp -R "$tree/common/." "$tree/cmake/modules/"
-          cp -R "$tree/common/." "$tree/buck2/common/"
+          # Released v1 clients require the original Buck2 files even for CMake projects.
+          git fetch --depth=1 origin refs/tags/v0.10.2
+          git archive FETCH_HEAD:templates buck2 | tar -xf - -C "$tree"
+          test -x "$tree/buck2/common/buck2"
+          test -f "$tree/buck2/clang/buck/toolchains/BUCK"
+          test -f "$tree/buck2/gcc/buck/toolchains/BUCK"
           tar --sort=name --mtime=@0 --owner=0 --group=0 --numeric-owner \
             -C "$tree" -cf - README.md buck2 cmake | zstd -q -o "$RUNNER_TEMP/templates.tar.zst"
           export CMK_TEMPLATE_DIR="$RUNNER_TEMP/templates"
           mkdir "$CMK_TEMPLATE_DIR"
           tar -xf "$RUNNER_TEMP/templates.tar.zst" -C "$CMK_TEMPLATE_DIR"
-          go test -count=1 ./internal/clangup/templates ./internal/cmk -run 'Test(Templates|New|LauncherPlatforms)'
+          go test -count=1 ./internal/clangup/templates ./internal/cmk -run 'Test(Templates|New)'
       - name: Publish the tested tree and verify public downloads
         env:
           UPLOAD_ENDPOINT: ${{ vars.CLANGUP_UPLOAD_ENDPOINT }}

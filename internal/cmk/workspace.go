@@ -12,8 +12,7 @@ import (
 // Discovery only looks for markers. Commands choose which project owns
 // their inputs before loading configuration or touching build state.
 type workspaceRoots struct {
-	cwd, managed, cache, buck string
-	buckDefault               bool
+	cwd, managed, cache string
 }
 
 func discoverRoots() (workspaceRoots, error) {
@@ -29,30 +28,12 @@ func discoverRoots() (workspaceRoots, error) {
 		if roots.cache == "" && fileExists(filepath.Join(dir, "CMakeCache.txt")) {
 			roots.cache = dir
 		}
-		if roots.buck == "" && fileExists(filepath.Join(dir, ".buckconfig")) {
-			roots.buck = dir
-			roots.buckDefault = roots.managed == "" && roots.cache == ""
-		}
 		parent := filepath.Dir(dir)
 		if parent == dir {
 			return roots, nil
 		}
 		dir = parent
 	}
-}
-
-func findBuckRoot(explicit bool) (string, error) {
-	r, err := discoverRoots()
-	if err != nil {
-		return "", err
-	}
-	if !explicit && !r.buckDefault {
-		return "", nil
-	}
-	if r.buck == "" {
-		return "", fmt.Errorf("no Buck2 workspace (.buckconfig) found")
-	}
-	return filepath.EvalSymlinks(r.buck)
 }
 
 func (r workspaceRoots) projectRoot() string {
@@ -92,9 +73,6 @@ func openSourceWorkspace() (*sourceWorkspace, error) {
 	r, err := discoverRoots()
 	if err != nil {
 		return nil, err
-	}
-	if r.buckDefault {
-		return &sourceWorkspace{Root: r.buck}, nil
 	}
 	w := &sourceWorkspace{Root: r.projectRoot()}
 	if r.managed != "" {

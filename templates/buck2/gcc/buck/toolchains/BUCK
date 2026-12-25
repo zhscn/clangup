@@ -1,3 +1,0 @@
-load(":defs.bzl", "gcc_toolchains")
-
-gcc_toolchains()

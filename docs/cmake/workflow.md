@@ -9,7 +9,7 @@
 | Build configurations (`Debug`, `Release`, `Asan`, …) | `cmk.yaml` |
 | Machine-local environment overrides | `cmk.user.yaml` (gitignored) |
 
-> Looking for **Buck2** (`cmk new --buck2`, `cmk check //app:app`, `cmk impact`)? See the [Buck2 guide](../buck2/README.md) and [Buck2 developer tools](../buck2/tools.md).
+
 
 ## 1. Creating or adopting a project
 
@@ -227,7 +227,7 @@ Run `cmk build` to verify code generation and linking.
 
 ### `cmk fmt` and `cmk lint`
 
-In a CMake workspace, both commands default to C/C++ files (`.c`, `.cc`, `.cpp`, `.cxx`, `.h`, `.hpp`, `.cppm`, `.ixx`, …) changed relative to `HEAD`, using the project toolchain's `clang-format` and `clang-tidy`. [Buck2 workspaces](../buck2/tools.md#optional-developer-tools) select files from the configured build graph.
+In a CMake workspace, both commands default to C/C++ files (`.c`, `.cc`, `.cpp`, `.cxx`, `.h`, `.hpp`, `.cppm`, `.ixx`, …) changed relative to `HEAD`, using the project toolchain's `clang-format` and `clang-tidy`.
 
 ```sh
 # Formatting (clang-format)
@@ -254,11 +254,6 @@ Key details:
 - **Automatic preparation**: `cmk lint` writes a per-configuration filtered compilation database under `<build-dir>/.cmk/lint/` and automatically prepares required C++ module BMIs and generated Rust headers before running `clang-tidy`. It deduplicates identical diagnostics across translation units (such as shared headers).
 - **Workspace independence for `cmk fmt`**: Path-based `cmk fmt` reads the toolchain selector without touching `cmk.lock`, build trees, or dependencies. With `--json`, progress and verbose messages go to `stderr`.
 
-### Mixed CMake and Buck2 workspaces
-
-Use `-b`, `-p`, or `-c` to select a CMake build tree for `cmk prepare`, `cmk modules check`, or `cmk lint`. A file path alone does not force `cmk lint` to use CMake. See [backend selection](../buck2/tools.md#mixed-cmake-and-buck2-workspaces) for path and label handling.
-
-See [Buck2 developer tools](../buck2/tools.md) for Buck2 `fmt`, `lint`, `check`, `prepare`, `impact`, and `modules check`.
 
 ### Project environment (`cmk env` & `cmk shell`)
 

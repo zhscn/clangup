@@ -2,7 +2,7 @@
 
 `cmk` pairs `clangup` toolchains and CMake 4.5+ module scanning with an optional standalone directory-based CMake helper (`CmkModules.cmake`), static layout and dependency graph checks (`cmk modules check`), and tooling preparation (`cmk prepare`).
 
-> Using **Buck2** instead of CMake? See [Buck2 modules and targets](../buck2/modules.md) and [Buck2 module validation](../buck2/tools.md#module-validation).
+
 
 ## 1. Standard library modules (`import std;`) and scanning
 
@@ -180,8 +180,7 @@ Run `cmk config` and `cmk modules check` after layout edits (use the configured 
 
 ### Testing module code
 
-The [CMake starter](../../templates/cmake/modules/) and the
-[Buck2 starter](../buck2/modules.md#module-tests) use the same
+The [CMake starter](../../templates/cmake/modules/) includes the
 [mtest implementation](../../templates/common/vendor/mtest/). Each generated
 project owns a copy under `vendor/mtest/`. No test framework download is needed
 for the CMake starter. For a project directory named `mtest`, cmk uses `mtest_app`
@@ -307,7 +306,7 @@ With a configured build tree, `cmk modules check` reads CMake File API `codemode
 - **Directory mode (pre-configure)**: Pass one library root per directory argument (mutually exclusive with `-b`/`-p`/`-c`). Assumes `CmkModules.cmake` library conventions across all platform subdirectories. Match custom helper options with `--interface-ext`, `--source-ext`, `--private-dir`, and `--platform-dir`.
 - **Graph completeness**: CMake codemodel 2.9+ exposes direct and forwarded compile dependencies, enabling full cross-target provider and visibility checks (`std` and `std.compat` built-in targets are recognized automatically). Targets with older codemodel replies, unresolved dependencies, or generated/out-of-tree C++ sources suppress missing-provider and unused-edge findings to avoid false positives.
 - **Conditional imports**: `cmk` parses module preambles before preprocessing. Imports inside `#if`/`#ifdef`/`#ifndef`/`#elif`/`#else` count as possible uses (preventing false unused-dependency suggestions) while suppressing diagnostics that require knowing which branch is active. Build each relevant configuration to verify active conditional imports.
-- **Buck2 workspaces**: Passing Buck2 labels (`//app:app`, `//...`) or `-m <modifier>` checks the configured `rules_cppm` graph via BXL. See [Buck2 module validation](../buck2/tools.md#module-validation).
+
 
 ### Diagnostic codes
 

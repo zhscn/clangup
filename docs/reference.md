@@ -5,7 +5,6 @@ This document specifies `cmk.yaml`, `cmk.user.yaml`, `cmk.lock`, and `cmk.dev.ya
 For task-oriented guides, see the [Documentation Index](README.md):
 - **Toolchains**: [Managing toolchains (`clangup`)](toolchains.md)
 - **CMake projects**: [Daily CMake workflow](cmake/workflow.md) · [C++20/23 modules](cmake/cxx-modules.md) · [Dependencies & recipes](cmake/dependencies.md) · [In-tree Rust crates](cmake/rust.md)
-- **Buck2 projects**: [Buck2 guide](buck2/README.md) · [Buck2 developer tools & `cmk` checks](buck2/tools.md)
 
 **Sections:** [1. `cmk.yaml`](#1-cmkyaml-specification) · [2. Injection & staleness](#2-toolchain-injection-and-staleness-model) · [3. Dependency store & recipes](#3-dependency-store-and-recipe-contract) · [4. Project state files](#4-project-state-files) · [5. CLI reference](#5-cli-reference) · [6. Environment & paths](#6-environment-variables-and-filesystem-layout)
 
@@ -345,7 +344,7 @@ Exports are collected in dependency name order before project, preset, and CLI a
 
 - `0`: success (including `cmk modules check` with advisory-only findings)
 - `1`: check, lint, or format findings, or a general error such as an unknown flag or a missing `cmk.yaml` for `cmk config`
-- `2`: commands that distinguish findings from execution failures use this code when a check cannot run (for example, `cmk lint` on a Buck2 target configured with GCC)
+- `2`: commands that distinguish findings from execution failures use this code when a check cannot run
 - `128 + signal`: child killed by forwarded `SIGINT`/`SIGTERM`/`SIGHUP`
 - Child's own exit code: passed through by `cmk run` and `cmk shell -- <cmd...>`
 
@@ -366,7 +365,6 @@ Exports are collected in dependency name order before project, preset, and CLI a
 #### Project creation, configuration & builds
 
 - **`cmk new <name> [-y|--yes] [--toolchain <sel|system>] [--launcher <ccache|sccache|none>] [--asan[=false] | --configs <list>] [--modules]`** (`n`) — Create a C++23 CMake project (pins CMake `4.5.1` and Ninja `1.13.2`; `--asan` defaults to `true`). `--configs` accepts comma-separated `asan`, `ubsan`, `tsan`, `fuzz`, `hardening`, or `none`. `--modules` generates a static module library, an app and [CTest targets](cmake/cxx-modules.md#testing-module-code) for inline mtest cases in Debug and Asan and an API test in every configuration. The module starter requires CMake 3.30+.
-- **`cmk new <name> --buck2[=<version>] [--gcc]`** (`n`) — Create a standalone [Buck2 `rules_cppm` project](buck2/README.md#start-a-project) using the highest stable `rules_cppm` tag (`v0.5.0+`) or an exact tag (e.g. `--buck2=v0.7.0`). Add `--gcc` for GCC 16. Mutually exclusive with CMake template flags.
 - **`cmk init [-f|--force] [-y|--yes] [--toolchain <sel|system>] [--launcher <ccache|sccache|none>] [--asan] [--gitignore]`** — Generate `cmk.yaml` in an existing CMake project (`--asan` defaults to `false`; leaves `cmake.version`/`cmake.ninja` commented out).
 - **`cmk config [-p <preset> | -b <dir>] [--fresh | --if-stale] [-- <cmake-args...>]`** (`c`) — Configure a managed CMake build tree (`--if-stale` rejects extra CMake arguments; hidden alias `cmk ensure-configured` exists for tooling).
 - **`cmk build [target...] [-t|--target <t>]... [--clean-first] [-i|--interactive] [-- <tool-args...>]`** (`b`) — Build targets.
@@ -383,22 +381,15 @@ Exports are collected in dependency name order before project, preset, and CLI a
 - **`cmk dev [dep [path]] [--drop [dep...]]`** — List, set, or drop local dependency overlays in `cmk.dev.yaml`.
 - **`cmk clean [--prune | --all]`** — List store entries, prune unreferenced non-dev entries, or wipe the store and downloads cache.
 
-#### Modules, formatting, linting & Buck2 BXL tools
+#### Modules, formatting and linting
 
 - **`cmk modules cmake [-o|--output <file>]`** — Print or write the embedded standalone `CmkModules.cmake` helper.
-- **`cmk modules check [dir... | //pkg:target... | //...] [-b <dir> | -p <preset>] [-c <config>] [-m|--modifier <name>]... [--advisory] [--strict-names] [--module <name>] [--interface-ext <ext>]... [--source-ext <ext>]... [--private-dir <name>] [--platform-dir <name>] [--json]`** — Validate C++ module file sets, visibility, partition imports/re-exports, cross-target providers, and optional naming across CMake trees, directories, or Buck2 `rules_cppm` workspaces. See [diagnostic codes](cmake/cxx-modules.md#diagnostic-codes).
-- **`cmk compdb <label...> [-m|--modifier <name>]... [--source-only] [-o|--output <file>]`** — Export a [Buck2 compilation database](buck2/tools.md#index-a-configured-project) for the configured dependency graph and print its absolute path. The default file is `compile_commands.json` in the workspace root. Use `--source-only` to materialize sources and headers while skipping module scans and BMI builds.
-- **`cmk prepare [source...]`** (CMake/Ninja) or **`cmk prepare [--buck2] <path> | cmk prepare <label> <source> [-m <modifier>]...`** (Buck2) — Materialize generated Rust headers, Ninja `.modmap`/BMIs, or a Buck2 single-TU `compile_commands.json`.
+- **`cmk modules check [dir...] [-b <dir> | -p <preset>] [-c <config>] [--advisory] [--strict-names] [--module <name>] [--interface-ext <ext>]... [--source-ext <ext>]... [--private-dir <name>] [--platform-dir <name>] [--json]`** — Validate C++ module file sets, visibility, partition imports/re-exports, cross-target providers, and optional naming in CMake trees or directories. See [diagnostic codes](cmake/cxx-modules.md#diagnostic-codes).
+- **`cmk prepare [source...]`** — Prepare generated headers, Ninja module maps and BMIs for editor use.
 - **`cmk fmt [path...] [-a|--all | -s|--staged | -u|--unstaged | --commit <rev> | --branch[=<base>]] [-j|--jobs <n>] [-d|--dry-run | --check] [--diff] [--json] [-v|--verbose]`** (`f`) — Format C/C++ files in place with `clang-format` (honors `.clang-format-ignore`).
-- **`cmk fmt [label... | -a|--all] [-m <modifier>]... [--deps] [--diff | --check | --dry-run | --fix] [--json]`** (`f`) — Format configured Buck2 sources in place. Explicit labels default to read-only unless you pass `--fix`.
 - **`cmk lint [path...] [-b|-p|-c] [-i|--interactive | -a|--all | -s|--staged | -u|--unstaged | --commit <rev> | --branch[=<base>]] [-j|--jobs <n>] [--fix] [-W|--warnings-as-errors] [--json] [-v|--verbose]`** (`l`) — Run `clang-tidy` on CMake translation units (deduplicating header diagnostics; parallel `--export-fixes` + `clang-apply-replacements` when `--fix` & `jobs > 1`).
-- **`cmk lint [label... | -a|--all] [-m <modifier>]... [--deps] [--fix] [--json]`** (`l`) — Run `clang-tidy` on Buck2 targets using configured commands, generated headers, and BMIs.
 - **`cmk check --syntax [path...] [-b <dir> | -p <preset>] [-c <config>] [-j <n>] [-v] [--locked | --no-config]`** — Run [CMake semantic checks](cmake/workflow.md#cmk-check---syntax) with `clang-check` for the selected translation units.
-- **`cmk check --syntax [label...] [-m <modifier>]... [--deps]`** — Request [Buck2 Clang checks](buck2/tools.md#clang-syntax-and-semantic-checks) under `//...` or for the named targets. Use `--deps` with labels to check dependency sources.
-- **`cmk check [label... | -a|--all] [-m <modifier>]... [--deps] [--json]`** — Combined read-only Buck2 formatting and lint check (`targets` + `diagnostics` JSON).
-- **`cmk impact <label> [-m <modifier>]...`** — Print the configured Buck2 module import graph and reverse `importers` map as JSON.
 
-In a [Buck2 workspace](buck2/tools.md#optional-developer-tools), `fmt`, `lint` and the combined `check` default to configured C++ targets under `//...` and reuse cached results. `--all` reruns checks for the same selection. Use `--deps` with explicit labels. Paths and explicit Git scopes for `fmt` use the standalone formatter.
 
 #### Environment, diagnostics & meta
 
@@ -479,14 +470,13 @@ Removed releases listed under `channels.<channel>.deleted` report `release_delet
 
 | Variable | Default | Purpose |
 | --- | --- | --- |
-| `CMK_TEMPLATE_DIR` | Unset | Use a local [template tree](../templates/README.md) for `cmk new`. This bypasses the R2 template cache. Buck2 still fetches `rules_cppm` via Git. |
+| `CMK_TEMPLATE_DIR` | Unset | Use a local [template tree](../templates/README.md) for `cmk new`. This bypasses the R2 template cache. |
 | `CMK_TEMPLATE_TTL` | `24h` | Lifetime of the template index in `$CLANGUP_HOME/templates/v1/`. Use a non-negative Go duration such as `30m` or `48h`. Set `0` to check R2 on every `cmk new`. An unchanged digest reuses the installed files. |
 | `CMK_STORE_DIR` | `$XDG_DATA_HOME/cmk/store` or `~/.local/share/cmk/store` | Content-addressed dependency store (`<name>-<stamp16>`), `.locks/`, and mutable `dev/` entries |
-| `CMK_CACHE_DIR` | `$XDG_CACHE_HOME/cmk` or `~/.cache/cmk` | Shared cache root (downloaded dependency archives live under `downloads/`; Buck2 BXL git bundles live under `<UserCacheDir>/cmk/bxl/`) |
+| `CMK_CACHE_DIR` | `$XDG_CACHE_HOME/cmk` or `~/.cache/cmk` | Shared cache root (downloaded dependency archives live under `downloads/`) |
 | `CMK_DEFAULT_JOBS` | `max(NumCPU - 1, 1)` | Default parallelism when `-j/--jobs` is omitted |
 | `CMK_MAX_DEPTH` | `2` | Directory scan depth when discovering CMake build trees |
 | `CMK_SHELL` | Unset (`1` inside `cmk shell`) | Prevents nested `cmk shell` invocations |
-| `BUCK2` | `<root>/buck2` or `buck2` on `PATH` | Explicit Buck2 executable override for `cmk` Buck2 commands |
 | `CC`, `CXX` | Discovered on `PATH` | Fallback compilers when no `clangup` selector applies |
 | `LLVM_SYMBOLIZER_PATH` | `<clangup-prefix>/bin/llvm-symbolizer` | Respected if already set; otherwise auto-injected from the selected `clangup` toolchain |
 | `CCACHE_BASEDIR`, `CCACHE_NOHASHDIR` | `${PROJECT_ROOT}`, `true` | Respected if already set; otherwise auto-injected when `cmake.launcher` is `ccache` |

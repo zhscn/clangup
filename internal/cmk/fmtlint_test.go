@@ -683,8 +683,8 @@ func TestFormatNestedWorkspaceGitPaths(t *testing.T) {
 	if err := os.Mkdir(sub, 0755); err != nil {
 		t.Fatal(err)
 	}
-	for _, name := range []string{"cmk.yaml", "outer.cc", "nested/.buckconfig", "nested/中文.cc", "nested/ leading.cc", "nested/line\nbreak.cc"} {
-		if err := os.WriteFile(filepath.Join(root, name), []byte("bad: true\n"), 0644); err != nil {
+	for _, name := range []string{"cmk.yaml", "outer.cc", "nested/cmk.yaml", "nested/中文.cc", "nested/ leading.cc", "nested/line\nbreak.cc"} {
+		if err := os.WriteFile(filepath.Join(root, name), []byte("version: 1\n"), 0644); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -703,9 +703,5 @@ func TestFormatNestedWorkspaceGitPaths(t *testing.T) {
 		}
 	}
 	check("--staged")
-	// A CMake marker at the same depth selects Git files for --all.
-	if err := os.WriteFile("cmk.yaml", []byte("version: 1\n"), 0644); err != nil {
-		t.Fatal(err)
-	}
 	check("--all")
 }

@@ -32,8 +32,7 @@ func create(dest, base, preset string, finish func(string) error) error {
 	return os.Rename(work, dest)
 }
 
-// A checkout shares module sources across backends. Published v1 archives
-// already include them in the backend layers consumed by released clients.
+// Published archives already include the module sources in the preset.
 func copyModuleSources(work, root string) error {
 	common := filepath.Join(root, "common")
 	if _, err := os.Stat(common); err != nil {
@@ -43,42 +42,6 @@ func copyModuleSources(work, root string) error {
 		return err
 	}
 	return os.CopyFS(work, os.DirFS(common))
-}
-
-type BuckRules struct {
-	Checkout string
-	Tag      string
-	Commit   string
-}
-
-func Buck(dest, root string, source BuckRules, gcc bool) error {
-	rules := filepath.Join(source.Checkout, "rules")
-	if info, err := os.Lstat(rules); err != nil || !info.IsDir() {
-		return fmt.Errorf("expected a rules_cppm rules/ directory (v0.5.0 or newer)")
-	}
-	preset := "clang"
-	if gcc {
-		preset = "gcc"
-	}
-	return create(dest, filepath.Join(root, "buck2"), preset, func(work string) error {
-		if err := copyModuleSources(work, root); err != nil {
-			return err
-		}
-		if err := os.Chmod(filepath.Join(work, "buck2"), 0755); err != nil {
-			return err
-		}
-		cell := filepath.Join(work, "buck/rules_cppm")
-		if source.Tag != "" {
-			if err := os.MkdirAll(cell, 0755); err != nil {
-				return err
-			}
-			version := source.Tag + "\n" + source.Commit + "\n"
-			if err := os.WriteFile(filepath.Join(cell, "VERSION"), []byte(version), 0644); err != nil {
-				return err
-			}
-		}
-		return os.CopyFS(cell, os.DirFS(rules))
-	})
 }
 
 func CMake(dest, root, name, module, config string, helper []byte) error {

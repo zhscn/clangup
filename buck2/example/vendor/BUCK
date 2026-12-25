@@ -1,6 +1,0 @@
-
-cxx_library(
-    name = "zlib",
-    exported_linker_flags = ["-lz"],
-    visibility = ["PUBLIC"],
-)

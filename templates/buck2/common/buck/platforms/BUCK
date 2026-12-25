@@ -1,7 +1,0 @@
-load(":defs.bzl", "remote_platform")
-
-remote_platform(
-    name = "remote",
-    properties = json.decode(read_root_config("remote", "properties", "{}")),
-    visibility = ["PUBLIC"],
-)

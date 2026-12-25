@@ -2,7 +2,7 @@
 
 Two executables can depend on the same library and still need different builds of it. When the build system uses configuration as an input to dependency graph evaluation, it can build the library once per required configuration. Consumers with matching requirements can share the result.
 
-For CMake projects with `cmk`, **start with one policy per CMake configuration or build tree**. That covers most uses of libc++ hardening and AddressSanitizer (ASan). When policies must coexist in one configuration, a project can select compiler options per target — CMake 4.5.1 and Clang can build separate standard library modules for those targets, though ordinary libraries that need both policies at once still require separate targets. If your project needs true multi-configuration dependency graphs out of the box, see the [Buck2 `rules_cppm` configuration guide](../buck2/configuration.md).
+For CMake projects with `cmk`, **start with one policy per CMake configuration or build tree**. That covers most uses of libc++ hardening and AddressSanitizer (ASan). When policies must coexist in one configuration, a project can select compiler options per target — CMake 4.5.1 and Clang can build separate standard library modules for those targets, though ordinary libraries that need both policies at once still require separate targets.
 
 ## One dependency graph, two builds
 
@@ -221,7 +221,7 @@ Profiles would follow CMake's existing usage requirements. Selecting `cmk::asan`
 
 A general solution would start at `regular` and `hardened`, carry each configuration down the dependency edges, and apply transitions for tools and other exceptions. The two paths through `foo` and `bar` would resolve to one `core` instance per configuration. Both applications could select the same build of the generator.
 
-For `cmk` to do this automatically over CMake, it would need a model of ordinary CMake targets, their dependency edges, the actions they produce and the outputs each variant owns, kept consistent with arbitrary CMake logic. That cost makes a second graph difficult to justify for CMake; for projects that genuinely require configured dependency graphs (such as building `//app:app?debug` and `//app:app?release+asan` side-by-side with shared configured module variants), `cmk` instead provides first-class [Buck2 `rules_cppm` support](../buck2/configuration.md#selecting-complete-module-variants).
+For `cmk` to do this automatically over CMake, it would need a model of ordinary CMake targets, their dependency edges, the actions they produce and the outputs each variant owns, kept consistent with arbitrary CMake logic. That cost makes a second graph difficult to justify for CMake. Buck2 can build `//app:app?debug` and `//app:app?release+asan` together with a separate configured graph for each.
 
 ## Recommended division of responsibilities
 

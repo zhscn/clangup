@@ -153,7 +153,6 @@ func install(client *toolchain.Client, base, dir, digest string) (string, error)
 func check(root string) error {
 	for _, file := range []string{
 		"cmake/common/.gitignore", "cmake/default/CMakeLists.txt", "cmake/modules/CMakeLists.txt",
-		"buck2/common/buck2", "buck2/clang/buck/toolchains/BUCK", "buck2/gcc/buck/toolchains/BUCK",
 	} {
 		info, err := os.Lstat(filepath.Join(root, file))
 		if err != nil {

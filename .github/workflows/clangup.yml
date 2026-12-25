@@ -17,7 +17,6 @@ on:
       - tools/*.py
       - cmd/**
       - internal/**
-      - buck2/**
       - templates/**
       - channels/**
       - go.mod
@@ -40,7 +39,6 @@ on:
       - tools/*.py
       - cmd/**
       - internal/**
-      - buck2/**
       - templates/**
       - channels/**
       - go.mod
