@@ -1,0 +1,87 @@
+From: /bin/cat <maoyaoye@foxmail.com>
+Subject: [PATCH] [clang][modules] Allow merging module-local class members across modules (#236509)
+Upstream: https://github.com/llvm/llvm-project/commit/dee6af34fe3f9c815273fd02664c1823d44c50bc
+
+diff --git a/clang/lib/AST/ASTContext.cpp b/clang/lib/AST/ASTContext.cpp
+index 2228811546c0..d72c735aeda8 100644
+--- a/clang/lib/AST/ASTContext.cpp
++++ b/clang/lib/AST/ASTContext.cpp
+@@ -7745,10 +7745,18 @@ bool ASTContext::isSameEntity(const NamedDecl *X, const NamedDecl *Y) const {
+     return false;
+
+   // If either X or Y are local to the owning module, they are only possible to
+-  // be the same entity if they are in the same module.
+-  if (X->isModuleLocal() || Y->isModuleLocal())
+-    if (!isInSameModule(X->getOwningModule(), Y->getOwningModule()))
++  // be the same entity if they are in the same module, or if they are members
++  // of a lambda closure type. Closure types are merged by identity, and a class
++  // definition determines its members, so the members of a merged closure type
++  // are the same entity even if they are module-local to different modules.
++  // Two distinct closure types are still not merged, so their members are never
++  // compared.
++  if (X->isModuleLocal() || Y->isModuleLocal()) {
++    auto *RD = dyn_cast<CXXRecordDecl>(X->getDeclContext());
++    if (!isInSameModule(X->getOwningModule(), Y->getOwningModule()) &&
++        !(RD && RD->isLambda()))
+       return false;
++  }
+
+   // Two typedefs refer to the same entity if they have the same underlying
+   // type.
+diff --git a/clang/test/Modules/merge-lambda-call-operator.cppm b/clang/test/Modules/merge-lambda-call-operator.cppm
+new file mode 100644
+index 000000000000..feeee93634a0
+--- /dev/null
++++ b/clang/test/Modules/merge-lambda-call-operator.cppm
+@@ -0,0 +1,51 @@
++// Test that a lambda closure type instantiated from a variable template in two
++// modules is merged together with its members. The closure types are merged by
++// identity, but the instantiated call operator is module-local to each
++// instantiating module and used to be rejected by ASTContext::isSameEntity.
++// That left the merged class with two distinct 'operator()' declarations,
++// which was diagnosed as a false ODR violation.
++
++// RUN: rm -rf %t
++// RUN: mkdir -p %t
++// RUN: split-file %s %t
++//
++// RUN: %clang_cc1 -std=c++20 -I%t %t/m_a.cppm -emit-reduced-module-interface -o %t/m_a.pcm
++// RUN: %clang_cc1 -std=c++20 -I%t %t/m_b.cppm -emit-reduced-module-interface -o %t/m_b.pcm
++// RUN: %clang_cc1 -std=c++20 -I%t %t/main.cpp -fmodule-file=m_a=%t/m_a.pcm \
++// RUN:     -fmodule-file=m_b=%t/m_b.pcm -fsyntax-only -verify
++//
++// Full module interfaces.
++// RUN: %clang_cc1 -std=c++20 -I%t %t/m_a.cppm -emit-module-interface -o %t/m_a_full.pcm
++// RUN: %clang_cc1 -std=c++20 -I%t %t/m_b.cppm -emit-module-interface -o %t/m_b_full.pcm
++// RUN: %clang_cc1 -std=c++20 -I%t %t/main.cpp -fmodule-file=m_a=%t/m_a_full.pcm \
++// RUN:     -fmodule-file=m_b=%t/m_b_full.pcm -fsyntax-only -verify
++
++//--- template.h
++#pragma once
++template <typename T>
++inline auto var = [](T x) { return x; };
++
++//--- m_a.cppm
++module;
++#include "template.h"
++export module m_a;
++export auto Trigger1() {
++  return var<int>;
++}
++
++//--- m_b.cppm
++module;
++#include "template.h"
++export module m_b;
++export auto Trigger2() {
++  return var<int>;
++}
++
++//--- main.cpp
++// expected-no-diagnostics
++import m_a;
++import m_b;
++
++void use() {
++  static_assert(__is_same(decltype(Trigger1()), decltype(Trigger2())));
++}

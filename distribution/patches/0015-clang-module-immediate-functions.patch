@@ -1,0 +1,85 @@
+From: Corentin Jabot <corentinjabot@gmail.com>
+Subject: [PATCH] [Clang] Correctly serialize immediate functions in modules. (#251037)
+Upstream: https://github.com/llvm/llvm-project/commit/280a6ec5a644dbdd002a6a1310b14936e06d6055
+
+diff --git a/clang/lib/Serialization/ASTReaderDecl.cpp b/clang/lib/Serialization/ASTReaderDecl.cpp
+index 701f182711eb..a9902c2266a4 100644
+--- a/clang/lib/Serialization/ASTReaderDecl.cpp
++++ b/clang/lib/Serialization/ASTReaderDecl.cpp
+@@ -1078,6 +1078,8 @@ void ASTDeclReader::VisitFunctionDecl(FunctionDecl *FD) {
+   FD->setUsesSEHTry(FunctionDeclBits.getNextBit());
+   FD->setIsDestroyingOperatorDelete(FunctionDeclBits.getNextBit());
+   FD->setIsTypeAwareOperatorNewOrDelete(FunctionDeclBits.getNextBit());
++  FD->setBodyContainsImmediateEscalatingExpressions(
++      FunctionDeclBits.getNextBit());
+
+   FD->EndRangeLoc = readSourceLocation();
+   if (FD->isExplicitlyDefaulted())
+diff --git a/clang/lib/Serialization/ASTWriterDecl.cpp b/clang/lib/Serialization/ASTWriterDecl.cpp
+index d8f5ed9afdde..e6aa3a05f8e2 100644
+--- a/clang/lib/Serialization/ASTWriterDecl.cpp
++++ b/clang/lib/Serialization/ASTWriterDecl.cpp
+@@ -882,6 +882,7 @@ void ASTDeclWriter::VisitFunctionDecl(FunctionDecl *D) {
+   FunctionDeclBits.addBit(D->usesSEHTry());
+   FunctionDeclBits.addBit(D->isDestroyingOperatorDelete());
+   FunctionDeclBits.addBit(D->isTypeAwareOperatorNewOrDelete());
++  FunctionDeclBits.addBit(D->BodyContainsImmediateEscalatingExpressions());
+   Record.push_back(FunctionDeclBits);
+
+   Record.AddSourceLocation(D->getEndLoc());
+@@ -2487,13 +2488,15 @@ getFunctionDeclAbbrev(serialization::DeclCode Code) {
+   Abv->Add(BitCodeAbbrevOp(BitCodeAbbrevOp::Fixed, 11)); // IDNS
+   Abv->Add(BitCodeAbbrevOp(
+       BitCodeAbbrevOp::Fixed,
+-      28)); // Packed Function Bits: StorageClass, Inline, InlineSpecified,
+-            // VirtualAsWritten, Pure, HasInheritedProto, HasWrittenProto,
+-            // Deleted, Trivial, TrivialForCall, Defaulted, ExplicitlyDefaulted,
+-            // IsIneligibleOrNotSelected, ImplicitReturnZero, Constexpr,
+-            // UsesSEHTry, SkippedBody, MultiVersion, LateParsed,
+-            // FriendConstraintRefersToEnclosingTemplate, Linkage,
+-            // ShouldSkipCheckingODR
++      30)); // Packed Function Bits: Linkage, StorageClass, InlineSpecified,
++            // Inline, SkippedBody, VirtualAsWritten, Pure, HasInheritedProto,
++            // HasWrittenProto, Deleted, Trivial, TrivialForCall, Defaulted,
++            // ExplicitlyDefaulted, IsIneligibleOrNotSelected, Constexpr,
++            // ImplicitReturnZero, MultiVersion, LateParsed,
++            // InstantiatedFromMemberTemplate,
++            // FriendConstraintRefersToEnclosingTemplate, UsesSEHTry,
++            // IsDestroyingOperatorDelete, IsTypeAwareOperatorNewOrDelete,
++            // BodyContainsImmediateEscalatingExpressions
+   Abv->Add(BitCodeAbbrevOp(BitCodeAbbrevOp::VBR, 6));    // LocEnd
+   Abv->Add(BitCodeAbbrevOp(BitCodeAbbrevOp::Fixed, 32)); // ODRHash
+   // This Array slurps the rest of the record. Fortunately we want to encode
+diff --git a/clang/test/PCH/immediate-escalation.cpp b/clang/test/PCH/immediate-escalation.cpp
+new file mode 100644
+index 000000000000..69fcec65aca4
+--- /dev/null
++++ b/clang/test/PCH/immediate-escalation.cpp
+@@ -0,0 +1,27 @@
++// RUN: rm -rf %t
++// RUN: split-file %s %t
++// RUN: %clang_cc1 -std=c++23 -x c++-header -emit-pch %t/header.h -o %t/header.pch
++// RUN: %clang_cc1 -std=c++23 -include-pch %t/header.pch -verify %t/main.cpp
++
++//--- header.h
++consteval int id(int x) { return x; }
++template <class T> constexpr int esc(T x) { return id(x); }
++int inst = esc(1);
++
++struct S {
++  template <class T> constexpr int esc(T x) const { return id(x); }
++};
++int inst2 = S{}.esc(1);
++
++//--- main.cpp
++int use(int x) { // expected-note {{declared here}}
++  return esc(x); // expected-error {{call to immediate function 'esc<int>' is not a constant expression}} \
++                 // expected-note@header.h:2 {{'esc<int>' is an immediate function because its body contains a call to a consteval function 'id' and that call is not a constant expression}} \
++                 // expected-note {{function parameter 'x' with unknown value cannot be used in a constant expression}}
++}
++
++int use2(S s, int x) { // expected-note {{declared here}}
++  return s.esc(x); // expected-error {{call to immediate function 'S::esc<int>' is not a constant expression}} \
++                   // expected-note@header.h:6 {{'esc<int>' is an immediate function because its body contains a call to a consteval function 'id' and that call is not a constant expression}} \
++                   // expected-note {{function parameter 'x' with unknown value cannot be used in a constant expression}}
++}

@@ -67,7 +67,7 @@ endif()
 set(CMAKE_CXX_STANDARD 23)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 add_library(answer STATIC)
-target_sources(answer PUBLIC FILE_SET CXX_MODULES FILES answer.cppm)
+target_sources(answer PUBLIC FILE_SET CXX_MODULES FILES answer.cppm consumer.cppm)
 add_executable(probe main.cc)
 target_link_libraries(probe PRIVATE answer)
 if(CMAKE_CXX_STDLIB_MODULES_JSON)
@@ -78,16 +78,51 @@ CMAKE
 cat >"$work/answer.cppm" <<'CPP'
 export module answer;
 export int value() { return 42; }
+
+export inline int constructions = 0;
+export struct Argument { ~Argument() {} };
+export template<class T> struct Object {
+    Object(int, const Argument& = Argument()) { ++constructions; }
+    ~Object() {}
+};
+static_assert(sizeof(Object<int>) > 0);
+CPP
+cat >"$work/consumer.cppm" <<'CPP'
+export module consumer;
+import answer;
+// Instantiate the default argument in a different module from its declaration.
+export inline void instantiate() { Object<int> object(0); }
 CPP
 cat >"$work/main.cc" <<'CPP'
 import answer;
+import consumer;
 #ifdef HAVE_STD_MODULE
 import std;
 import std.compat;
-int main() { return ::abs(value()) != 42 || std::to_string(value()) != "42"; }
 #else
-int main() { return value() != 42; }
+#include <cstdio>
 #endif
+
+// LLVM #240633. Throwing after initialization must leave the guard set.
+void exercise() {
+    static const Object<int> object = 0;
+    throw 1;
+}
+
+int main() {
+    for (int i = 0; i < 2; ++i) {
+        try { exercise(); } catch (int) {}
+    }
+    if (constructions != 1) {
+        std::printf("Expected one local static initialization, got %d\n", constructions);
+        return 2;
+    }
+#ifdef HAVE_STD_MODULE
+    return ::abs(value()) != 42 || std::to_string(value()) != "42";
+#else
+    return value() != 42;
+#endif
+}
 CPP
 
 if [[ -f "$prefix/toolchain.cmake" ]]; then

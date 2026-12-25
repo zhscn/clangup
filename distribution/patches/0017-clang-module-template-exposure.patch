@@ -1,0 +1,108 @@
+From: Chuanqi Xu <yedeng.yd@linux.alibaba.com>
+Subject: [PATCH] [C++20] [Modules] Reuse cached template exposures in TU-local checks (#254746)
+Upstream: https://github.com/llvm/llvm-project/commit/6a91d7b249eddf17beb5503973a4a08e854be080
+
+diff --git a/clang/lib/Sema/SemaModule.cpp b/clang/lib/Sema/SemaModule.cpp
+index caa61a99a691..e4d21dbb000d 100644
+--- a/clang/lib/Sema/SemaModule.cpp
++++ b/clang/lib/Sema/SemaModule.cpp
+@@ -1178,7 +1178,7 @@ bool ExposureChecker::isTULocal(const NamedDecl *D) {
+   // - a specialization of a TU-local template,
+   // - a specialization of a template with any TU-local template argument, or
+   ArrayRef<TemplateArgument> TemplateArgs;
+-  NamedDecl *PrimaryTemplate = nullptr;
++  const TemplateDecl *PrimaryTemplate = nullptr;
+   if (auto *CTSD = dyn_cast<ClassTemplateSpecializationDecl>(D)) {
+     TemplateArgs = CTSD->getTemplateArgs().asArray();
+     PrimaryTemplate = CTSD->getSpecializedTemplate();
+@@ -1202,6 +1202,11 @@ bool ExposureChecker::isTULocal(const NamedDecl *D) {
+     // Following off, we only check for specializations.
+     return false;
+
++  // A recursive check can cache a negative result for a specialization
++  // before we discover that the templated declaration is an exposure.
++  if (ExposureSet.contains(PrimaryTemplate->getTemplatedDecl()))
++    return true;
++
+   if (KnownNonExposureSet.count(D))
+     return false;
+
+@@ -1229,8 +1234,7 @@ bool ExposureChecker::isTULocal(const NamedDecl *D) {
+   // [basic.link]p15.5
+   // - a specialization of a template whose (possibly instantiated) declaration
+   // is an exposure.
+-  if (ExposureSet.count(PrimaryTemplate) ||
+-      checkExposure(PrimaryTemplate, /*Diag=*/false))
++  if (checkExposure(PrimaryTemplate, /*Diag=*/false))
+     return true;
+
+   // Avoid calling checkExposure again since it is expensive.
+diff --git a/clang/test/Modules/Exposure-mutual-recursion.cppm b/clang/test/Modules/Exposure-mutual-recursion.cppm
+new file mode 100644
+index 000000000000..34f1ebee4ae4
+--- /dev/null
++++ b/clang/test/Modules/Exposure-mutual-recursion.cppm
+@@ -0,0 +1,28 @@
++// RUN: %clang_cc1 -std=c++20 -fsyntax-only -verify %s
++// RUN: %clang_cc1 -std=c++20 -fsyntax-only -verify -DB_FIRST %s
++
++export module M;
++static void local() {}
++
++// Checking b first can cache a negative result for b<0> while a<0> is
++// still being checked. Both calls below should warn in either order.
++#ifdef B_FIRST
++template <int> inline void b();
++template <int> inline void a();
++#else
++template <int> inline void a();
++template <int> inline void b();
++#endif
++
++template <int N> inline void a() {
++  if (N)
++    b<0>();
++  local();
++}
++
++template <int> inline void b() { a<0>(); }
++
++inline void use() {
++  a<0>(); // expected-warning {{TU local entity 'a<0>' is exposed}}
++  b<0>(); // expected-warning {{TU local entity 'b<0>' is exposed}}
++}
+diff --git a/clang/test/Modules/Exposure.cppm b/clang/test/Modules/Exposure.cppm
+index 651a89e22fb3..066c9d73c9ea 100644
+--- a/clang/test/Modules/Exposure.cppm
++++ b/clang/test/Modules/Exposure.cppm
+@@ -23,3 +23,30 @@ void f0() {
+ inline void f1() {
+     g<1>(); // expected-warning {{TU local entity 'g<1>' is exposed}}
+ }
++
++template <int> void recurse();
++inline void before() {
++    recurse<0>(); // expected-warning {{TU local entity 'recurse<0>' is exposed}}
++}
++
++// Each specialization leads back to the same template body. Without caching
++// the exposure, the checker visits every permutation of these calls.
++template <int N> void recurse() {
++    if constexpr (N == 0) {
++        recurse<1>();
++        recurse<2>();
++        recurse<3>();
++        recurse<4>();
++        recurse<5>();
++        recurse<6>();
++        recurse<7>();
++        recurse<8>();
++        recurse<9>();
++    }
++    its();
++}
++
++inline void after() {
++    recurse<0>(); // expected-warning {{TU local entity 'recurse<0>' is exposed}}
++    recurse<1>(); // expected-warning {{TU local entity 'recurse<1>' is exposed}}
++}

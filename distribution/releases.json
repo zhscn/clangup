@@ -20,7 +20,13 @@
         "0009-clang-module-guide-lookup.patch",
         "0010-clang-module-tag-reference.patch",
         "0011-clang-module-reduced-local-type.patch",
-        "0012-clang-module-guide-ownership.patch"
+        "0012-clang-module-guide-ownership.patch",
+        "0013-clang-module-default-arg-cleanups.patch",
+        "0014-clang-module-transitive-options.patch",
+        "0015-clang-module-immediate-functions.patch",
+        "0016-clang-module-lambda-members.patch",
+        "0017-clang-module-template-exposure.patch",
+        "0018-clang-module-string-literal-bytes.patch"
       ],
       "linux": ["0001-clang-linux-libcxx-manifest.patch"]
     }

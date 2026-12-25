@@ -1,0 +1,70 @@
+From: Echoes <2353036486@qq.com>
+Subject: [PATCH] [Clang] Validate options of transitively imported C++20 modules (#254911)
+Upstream: https://github.com/llvm/llvm-project/commit/64c41754d504403311cc333e8aa322736fb3e8c3
+
+diff --git a/clang/lib/Serialization/ASTReader.cpp b/clang/lib/Serialization/ASTReader.cpp
+index 1a437f3ebab9..33c583f9b790 100644
+--- a/clang/lib/Serialization/ASTReader.cpp
++++ b/clang/lib/Serialization/ASTReader.cpp
+@@ -3373,10 +3373,10 @@ ASTReader::ReadControlBlock(ModuleFile &F,
+         continue;
+
+       case OPTIONS_BLOCK_ID:
+-        // If we're reading the first module for this group, check its options
+-        // are compatible with ours. For modules it imports, no further checking
+-        // is required, because we checked them when we built it.
+-        if (Listener && !ImportedBy) {
++        // The importer already checked its dependencies, but -fmodule-file
++        // can select a different BMI for a C++20 named module. Recheck its
++        // options even on a transitive import.
++        if (Listener && (!ImportedBy || F.StandardCXXModule)) {
+           // Should we allow the configuration of the module file to differ from
+           // the configuration of the current translation unit in a compatible
+           // way?
+diff --git a/clang/test/Modules/transitive-config-mismatch.cppm b/clang/test/Modules/transitive-config-mismatch.cppm
+new file mode 100644
+index 000000000000..a19417d06834
+--- /dev/null
++++ b/clang/test/Modules/transitive-config-mismatch.cppm
+@@ -0,0 +1,41 @@
++// Regression test for issue #254399.
++
++// RUN: rm -rf %t
++// RUN: split-file %s %t
++
++// Build the consumer against the provider with exceptions disabled.
++// RUN: %clang_cc1 -std=c++20 -emit-module-interface %t/provider.cppm \
++// RUN:   -o %t/provider.pcm
++// RUN: %clang_cc1 -std=c++20 -fexceptions -fcxx-exceptions \
++// RUN:   -emit-module-interface %t/provider.cppm -o %t/provider-exceptions.pcm
++// RUN: %clang_cc1 -std=c++20 -fmodule-file=provider=%t/provider.pcm \
++// RUN:   -emit-module-interface %t/consumer.cppm -o %t/consumer.pcm
++
++// A consistent set of BMI files is accepted.
++// RUN: %clang_cc1 -std=c++20 -fmodule-file=consumer=%t/consumer.pcm \
++// RUN:   -fmodule-file=provider=%t/provider.pcm -fsyntax-only %t/main.cpp
++
++// Override the transitive provider with the exceptions-enabled BMI.
++// RUN: not %clang_cc1 -std=c++20 -fmodule-file=consumer=%t/consumer.pcm \
++// RUN:   -fmodule-file=provider=%t/provider-exceptions.pcm \
++// RUN:   -fsyntax-only %t/main.cpp 2>&1 | FileCheck %s
++
++// CHECK: error: exception handling was enabled in precompiled file '{{.*}}provider-exceptions.pcm' but is currently disabled
++// CHECK: error: precompiled file '{{.*}}consumer.pcm' cannot be loaded due to a configuration mismatch with the current compilation
++
++//--- provider.cppm
++export module provider;
++
++export template <typename T> struct Wrap {
++  T value;
++};
++export using IntWrap = Wrap<int>;
++
++//--- consumer.cppm
++export module consumer;
++import provider;
++
++export IntWrap ConsumerValue();
++
++//--- main.cpp
++import consumer;

@@ -45,10 +45,10 @@ the installed manifest and builds both standard modules.
 
 ## C++ named modules in Clang 23.1.8
 
-Both components apply the same [frontend patches](../patches/) on Linux and
-macOS. Rebuild module files and precompiled headers when switching package
-revisions. The compiler version stays at 23.1.8 even when the declarations
-written to a BMI change.
+The Linux and macOS Clang packages share the same [frontend patches](../patches/).
+The compiler version stays at 23.1.8 even when the data written to a BMI
+changes. Rebuild module files and precompiled headers when switching compiler
+revisions so importers see all serialized function properties.
 
 | Affected code | Upstream fixes |
 | --- | --- |
@@ -56,14 +56,21 @@ written to a BMI change.
 | A module registers objects through static initialization | [Retain side effects of unused internal variables](https://github.com/llvm/llvm-project/pull/218304). |
 | Templates use declarations omitted from reduced BMIs | [Retain operators for dependent lookup and placement allocation](https://github.com/llvm/llvm-project/pull/219145) and [handle local types whose enclosing body was omitted](https://github.com/llvm/llvm-project/pull/238239). |
 | The same type enters through different headers or modules | [Merge anonymous enums](https://github.com/llvm/llvm-project/pull/214121), [resolve tags through using declarations](https://github.com/llvm/llvm-project/pull/221147), [compare the underlying types in ODR checks](https://github.com/llvm/llvm-project/pull/221839) and [distinguish tag references from redeclarations](https://github.com/llvm/llvm-project/pull/194546). |
-| Lambda definitions are compared across modules | [Profile only the call operator](https://github.com/llvm/llvm-project/pull/220203). |
+| Lambda definitions are compared across modules | [Profile only the call operator](https://github.com/llvm/llvm-project/pull/220203) and [merge its declarations when two modules instantiate the same closure](https://github.com/llvm/llvm-project/pull/236509). |
 | Class template argument deduction crosses a module boundary | [Keep deduction guides available to lookup](https://github.com/llvm/llvm-project/pull/222246) and [preserve their ownership and canonical identity](https://github.com/llvm/llvm-project/pull/246565). |
+| Another module instantiates a default argument | [Preserve temporary object cleanup](https://github.com/llvm/llvm-project/pull/240633) so a later exception cannot reset the initialization guard of a local static. |
+| A module indirectly imports a BMI built with incompatible options | [Check compiler options on transitive imports](https://github.com/llvm/llvm-project/pull/254911). |
+| An imported function template calls a `consteval` function | [Serialize the information needed to enforce immediate invocation](https://github.com/llvm/llvm-project/pull/251037). |
+| Mutually recursive templates expose a translation-unit-local entity | [Report the exposure regardless of declaration order](https://github.com/llvm/llvm-project/pull/254746). |
+| Build hosts differ in the signedness of `char` | [Serialize string literal bytes as unsigned values](https://github.com/llvm/llvm-project/pull/254287) so hosts encode non-ASCII bytes consistently. |
 
 Each patch records its upstream commit and includes the corresponding
-`clang/test/Modules` regression cases. When updating LLVM, check for equivalent
+regression cases in `clang/test/Modules` or `clang/test/PCH`. When updating LLVM, check for equivalent
 fixes on the release branch and run those cases against the new baseline.
 The [package check](../build/verify-cmake-modules.sh) also exercises the
-redeclaration case with full and reduced BMIs under a timeout.
+redeclaration case with full and reduced BMIs under a timeout. It runs a
+named module consumer twice through an exception path and checks that the
+function-local static is constructed exactly once.
 
 ## Running a release
 
