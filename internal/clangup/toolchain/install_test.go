@@ -24,6 +24,27 @@ func TestInstallArchive(t *testing.T) {
 	}
 }
 
+func TestInstallRuntimeSources(t *testing.T) {
+	if !Supports("libcxx@23.1.8-1", "source") || Supports("clang", "source") || Supports("el7", "source") {
+		t.Fatal("unexpected source component selection")
+	}
+	files := []archiveEntry{
+		{name: "version", contents: "23.1.8"},
+		{name: "build-linux.sh", contents: "build"},
+		{name: "llvm/LICENSE.TXT", contents: "license"},
+	}
+	for _, project := range []string{"runtimes", "libcxx", "libcxxabi", "libunwind", "compiler-rt", "openmp"} {
+		files = append(files, archiveEntry{name: "llvm/" + project + "/CMakeLists.txt", contents: "project"})
+	}
+	dest := filepath.Join(t.TempDir(), "source")
+	if err := InstallArchive(makeArchive(t, files[1:]), dest, false, "libcxx", "source"); err == nil {
+		t.Fatal("accepted source package missing its version")
+	}
+	if err := InstallArchive(makeArchive(t, files), dest, false, "libcxx", "source"); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestInstallRejectsEscapingSymlink(t *testing.T) {
 	archive := makeArchive(t, []archiveEntry{
 		{name: "bin/clang", contents: "clang", mode: 0o755},

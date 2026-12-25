@@ -82,7 +82,7 @@ func newComponentCommand(name string) *cobra.Command {
 		cmd.Args = cobra.MaximumNArgs(1)
 		cmd.Flags().BoolVar(&force, "force", false, "replace an existing installation")
 	}
-	cmd.Flags().StringVar(&target, "target", "", "target triple")
+	cmd.Flags().StringVar(&target, "target", "", "target triple or source for libcxx")
 	cmd.Flags().StringVar(&format, "format", "text", outputFormatHelp)
 	return cmd
 }
@@ -119,7 +119,7 @@ func newPathCommand() *cobra.Command {
 			return nil
 		},
 	}
-	command.Flags().StringVar(&target, "target", "", "target triple")
+	command.Flags().StringVar(&target, "target", "", "target triple or source for libcxx")
 	command.Flags().StringVar(&format, "format", "text", outputFormatHelp)
 	return command
 }

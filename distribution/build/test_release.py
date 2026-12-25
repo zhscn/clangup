@@ -18,7 +18,7 @@ class ReleaseTest(unittest.TestCase):
     def test_sdk_targets_follow_the_libc_baseline(self):
         self.assertEqual(
             release.ARTIFACTS["libcxx"],
-            set(release.SYSROOTS) | {"arm64-apple-darwin"},
+            set(release.SYSROOTS) | {"arm64-apple-darwin", "source"},
         )
         for triple, root in release.SYSROOTS.items():
             with self.subTest(target=triple):
@@ -35,6 +35,16 @@ class ReleaseTest(unittest.TestCase):
             release.resolve("el7", "aarch64-unknown-linux-gnu")
         with self.assertRaises(SystemExit):
             release.resolve("clang", "x86_64-unknown-linux-musl")
+
+    def test_runtime_sources_share_the_binary_release(self):
+        src = release.resolve("libcxx", "source")
+        binary = release.resolve("libcxx", "x86_64-unknown-linux-gnu")
+        self.assertEqual(src["release"], binary["release"])
+        self.assertEqual(src["source"]["llvm"], binary["source"]["llvm"])
+        self.assertNotIn("sysroot", src["source"])
+        self.assertEqual(src["runtime_requirements"]["triple"], "source")
+        with self.assertRaises(SystemExit):
+            release.resolve("el7", "source")
 
     def test_linux_driver_and_host_requirements(self):
         for component in release.COMPONENTS:

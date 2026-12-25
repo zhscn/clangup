@@ -53,7 +53,7 @@ func (c Config) Normalize(host string) (Config, error) {
 	if err := toolchain.ValidateSelector(c.Runtime, toolchain.Runtime); err != nil {
 		return c, err
 	}
-	if !toolchain.Supports(c.Runtime, c.Target) {
+	if c.Target == "source" || !toolchain.Supports(c.Runtime, c.Target) {
 		return c, fmt.Errorf("%s cannot use %s for %s", c.Compiler, c.Runtime, c.Target)
 	}
 	if c.Linkage == "" {

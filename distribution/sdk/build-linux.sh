@@ -1,8 +1,12 @@
 #!/usr/bin/env bash
 # Build target libraries using the host Clang and an unpacked libc sysroot.
 set -euo pipefail
-src=${CLANGUP_SOURCE:?LLVM source tree}
-host=${CLANGUP_PREFIX:?host compiler prefix}
+src=$(realpath "${CLANGUP_SOURCE:-$(dirname "$0")/llvm}")
+host=$(realpath "${CLANGUP_PREFIX:?host compiler prefix}")
+if [[ -z ${CLANGUP_SOURCE:-} && $(<"$src/../version") != $("$host/bin/clang" -dumpversion) ]]; then
+    echo "Runtime sources must match the Clang version" >&2
+    exit 1
+fi
 target=${1:?target triple}
 root=$(realpath "${2:?sysroot}")
 out=$(realpath -m "${3:?runtime prefix}")
@@ -32,27 +36,43 @@ common=(
     -DCMAKE_AR="$host/bin/llvm-ar" -DCMAKE_RANLIB="$host/bin/llvm-ranlib"
 )
 resource="$out/resource"
-cmake -S "$src/compiler-rt/lib/builtins" -B "$work/builtins" "${common[@]}" \
-    -DCMAKE_INSTALL_PREFIX="$resource" -DLLVM_CMAKE_DIR="$src/llvm/cmake/modules" \
-    -DCOMPILER_RT_BUILD_CRT=ON -DCOMPILER_RT_DEFAULT_TARGET_ONLY=ON \
-    -DCMAKE_C_FLAGS="--no-default-config $extra" -DCMAKE_ASM_FLAGS=--no-default-config
-ninja -C "$work/builtins" -j "$jobs" install
-# musl needs target builtins for its final link. Its installed headers suffice
-# for the preceding bootstrap step.
-if [[ $musl == ON && ! -e $root/usr/lib/libc.a ]]; then
-    make -C "$work/musl" -j "$jobs" LIBCC="$resource/lib/$target/libclang_rt.builtins.a"
-    make -C "$work/musl" DESTDIR="$root" install
-    ln -sfn ../usr/lib/libc.so "$root/lib/ld-musl-$arch.so.1"
-fi
-if [[ ${5:-} == --sysroot-only ]]; then
-    exit 0
+mode=${5:-}
+instrument=()
+if [[ $mode == --msan ]]; then
+    [[ $musl == OFF ]] || { echo "MSan requires a glibc sysroot" >&2; exit 1; }
+    seed=$(realpath "${6:?base runtime prefix}")
+    test -s "$seed/resource/lib/$target/libclang_rt.msan.a"
+    mkdir -p "$out/lib/$target" "$out/include"
+    cp -a "$seed/resource" "$out/"
+    cp -a "$seed/include"/omp*.h "$out/include/"
+    cp -a "$seed/lib/$target"/libomp.{so,a} "$out/lib/$target/"
+    # The reporting path walks the stack through libunwind. Instrumenting
+    # its register reads can recursively trigger another report.
+    instrument=(-DLLVM_USE_SANITIZER=MemoryWithOrigins -DLIBUNWIND_ADDITIONAL_COMPILE_FLAGS=-fno-sanitize=memory)
+else
+    [[ -z $mode || $mode == --sysroot-only ]] || { echo "unknown mode $mode" >&2; exit 1; }
+    cmake -S "$src/compiler-rt/lib/builtins" -B "$work/builtins" "${common[@]}" \
+        -DCMAKE_INSTALL_PREFIX="$resource" -DLLVM_CMAKE_DIR="$src/llvm/cmake/modules" \
+        -DCOMPILER_RT_BUILD_CRT=ON -DCOMPILER_RT_DEFAULT_TARGET_ONLY=ON \
+        -DCMAKE_C_FLAGS="--no-default-config $extra" -DCMAKE_ASM_FLAGS=--no-default-config
+    ninja -C "$work/builtins" -j "$jobs" install
+    # musl needs target builtins for its final link. Its installed headers suffice
+    # for the preceding bootstrap step.
+    if [[ $mode == --sysroot-only && $musl == ON && ! -e $root/usr/lib/libc.a ]]; then
+        make -C "$work/musl" -j "$jobs" LIBCC="$resource/lib/$target/libclang_rt.builtins.a"
+        make -C "$work/musl" DESTDIR="$root" install
+        ln -sfn ../usr/lib/libc.so "$root/lib/ld-musl-$arch.so.1"
+    fi
+    if [[ $mode == --sysroot-only ]]; then
+        exit 0
+    fi
 fi
 base="--no-default-config --gcc-toolchain=$root/usr -resource-dir=$resource"
 builtin_headers=$("$host/bin/clang" -print-resource-dir)/include
 flags="$base -isystem $builtin_headers"
 link="-fuse-ld=lld -nostdlib++ --rtlib=compiler-rt --unwindlib=none"
 cmake -S "$src/runtimes" -B "$work/runtimes" "${common[@]}" \
-    -DCMAKE_POSITION_INDEPENDENT_CODE=ON \
+    -DCMAKE_POSITION_INDEPENDENT_CODE=ON "${instrument[@]}" \
     "-DLIBCXX_ADDITIONAL_COMPILE_FLAGS=-flto=thin;-ffat-lto-objects" \
     "-DLIBCXXABI_ADDITIONAL_COMPILE_FLAGS=-flto=thin;-ffat-lto-objects" \
     -DCMAKE_INSTALL_PREFIX="$out" -DCMAKE_CXX_FLAGS="$flags -nostdinc++" \
@@ -66,6 +86,10 @@ cmake -S "$src/runtimes" -B "$work/runtimes" "${common[@]}" \
     -DLIBCXX_HAS_ATOMIC_LIB=OFF -DLIBCXX_INSTALL_MODULES=ON \
     -DLLVM_INCLUDE_TESTS=OFF -DLIBCXX_INCLUDE_BENCHMARKS=OFF
 ninja -C "$work/runtimes" -j "$jobs" install-cxx install-cxxabi install-unwind
+
+if [[ $mode == --msan ]]; then
+    exit 0
+fi
 
 # The remaining runtimes need a working target C++ library and unwinder.
 # Keep the target headers ahead of the compiler's builtin headers.

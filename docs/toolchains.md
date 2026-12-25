@@ -105,6 +105,25 @@ toolchain:
 
 Linux uses LLD for these configurations. The default `static` linkage embeds the C++ runtime. A glibc build still loads glibc dynamically. A static musl build links the complete program statically. With `--linkage shared`, deploy the matching shared libraries from `runtime/lib/<target>` and arrange the loader search path. A shared musl executable requires the target musl loader. Use one C++ ABI runtime across shared libraries that exchange C++ objects or exceptions.
 
+### Build a Linux runtime from source
+
+Use the binary runtime for ordinary builds. MemorySanitizer (MSan) tracks which bytes have been initialized. When an uninstrumented libc++ function writes to a buffer, MSan can miss the write and report a false positive in the caller. Build libc++ and libc++abi with matching instrumentation for these programs.
+
+Each libcxx release includes a target-independent source package. Use `source` as the package selector with `ensure` or `path`. Pass a Linux target triple to the build script and to `clangup config`. For example, to build for x86-64 glibc, install CMake, Ninja and Python, then run the following commands from a writable directory.
+
+```sh
+target=x86_64-unknown-linux-gnu
+export CLANGUP_PREFIX=$(clangup ensure clang@23.1.8-1)
+src=$(clangup ensure libcxx@23.1.8-1 --target source)
+root=$(clangup ensure el7 --target "$target")
+base=$(clangup ensure libcxx@23.1.8-1 --target "$target")
+bash "$src/build-linux.sh" "$target" "$root" "$PWD/msan" "$PWD/build-msan" --msan "$base"
+```
+
+The script checks the upstream Clang version. Use a fresh output and build directory for each configuration. Set `CLANGUP_JOBS` to change the default of four Ninja jobs. To build the complete base runtime for a supported glibc or musl target, omit `--msan "$base"`. The MSan step requires glibc. It reuses the base compiler-rt and OpenMP, instruments libc++ and libc++abi with origin tracking, and builds libunwind with instrumentation disabled so the sanitizer can print stack traces.
+
+Point the compiler at the resulting prefix for all translation units, including standard library modules. Use the target and generic C++ headers in that order, `-B$prefix/lib/$target` during compilation and linking, and `-L$prefix/lib/$target` and `-resource-dir=$prefix/resource` for linking. See [manifest selection](internals/linux-libcxx-module-manifest.md) for the driver query. Enable `-fsanitize=memory` for compilation and linking, and instrument other libraries that exchange memory with the application.
+
 ### OpenMP and instrumentation
 
 With `--runtime libcxx`, Linux builds use the selected target’s compiler-rt even when using system headers. This keeps builtins, sanitizers and profiling libraries consistent with the target libc. A bare Clang installation has its own native compiler-rt. On macOS, Clang uses its Darwin resources and the Apple SDK.
@@ -190,6 +209,7 @@ Set `CLANGUP_HOME` to choose the installation root. Each component, release and 
 ```text
 toolchains/clang/23.1.8-1/x86_64-unknown-linux-gnu/
 runtimes/libcxx/23.1.8-1/aarch64-unknown-linux-musl/
+runtimes/libcxx/23.1.8-1/source/
 sysroots/musl/1.2.5-1/aarch64-unknown-linux-musl/
 ```
 

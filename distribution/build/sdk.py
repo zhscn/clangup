@@ -5,7 +5,13 @@ import json
 from pathlib import Path
 
 from release import ARTIFACTS, COMPONENTS, resolve
-from run import package, validate_libcxx_layout, validate_payload, write_target_output
+from run import (
+    package,
+    require_files,
+    validate_libcxx_layout,
+    validate_payload,
+    write_target_output,
+)
 
 
 def main():
@@ -18,6 +24,7 @@ def main():
     args = parser.parse_args()
     if args.matrix:
         runners = {
+            "source": "ubuntu-24.04",
             "x86_64": "ubuntu-24.04",
             "aarch64": "ubuntu-24.04-arm",
             "arm64": "macos-15",
@@ -36,7 +43,24 @@ def main():
     if not all((args.target, args.prefix, args.output)):
         parser.error("packaging requires a target, prefix and output directory")
     spec = resolve(args.component, args.target)
-    if args.component == "libcxx":
+    if args.target == "source":
+        require_files(
+            args.prefix,
+            (
+                "build-linux.sh",
+                "version",
+                "llvm/LICENSE.TXT",
+                "llvm/runtimes/CMakeLists.txt",
+                "llvm/libcxx/CMakeLists.txt",
+                "llvm/libcxxabi/CMakeLists.txt",
+                "llvm/libunwind/CMakeLists.txt",
+                "llvm/compiler-rt/CMakeLists.txt",
+                "llvm/openmp/CMakeLists.txt",
+            ),
+        )
+        if (args.prefix / "version").read_text().strip() != spec["release"]["version"]:
+            parser.error("runtime source version mismatch")
+    elif args.component == "libcxx":
         validate_libcxx_layout(args.prefix, args.target)
     validate_payload(args.prefix)
     args.output.mkdir(parents=True, exist_ok=True)

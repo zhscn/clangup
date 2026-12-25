@@ -27,7 +27,7 @@ SYSROOTS = {
 }
 ARTIFACTS = {
     **{name: set(TARGETS) for name in COMPONENTS},
-    "libcxx": set(TARGETS) | set(SYSROOTS),
+    "libcxx": set(TARGETS) | set(SYSROOTS) | {"source"},
     **{
         name: {t for t, root in SYSROOTS.items() if name == root}
         for name in set(SYSROOTS.values())
@@ -157,7 +157,10 @@ def sdk_spec(component: str, triple: str) -> dict:
         fail(f"unsupported {component} target {triple}")
     pins = load_json(ROOT / "releases.json")
     source = {}
-    if triple in SYSROOTS:
+    if triple == "source":
+        host = {"os": "any", "arch": "any"}
+        source["builder"] = sha256_file(ROOT / "sdk/build-linux.sh")
+    elif triple in SYSROOTS:
         root = SYSROOTS[triple]
         source["sysroot"] = {"component": root, **pins["sysroots"][root]}
         source["inputs"] = sha256_file(ROOT / "sdk/sources.sha256")

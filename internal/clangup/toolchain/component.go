@@ -49,7 +49,7 @@ func Supports(component, target string) bool {
 	case "clang", "gcc":
 		return gnu || target == "arm64-apple-darwin"
 	case "libcxx":
-		return gnu || musl || target == "arm64-apple-darwin"
+		return target == "source" || gnu || musl || target == "arm64-apple-darwin"
 	case "el7":
 		return target == x
 	case "el8":
@@ -87,6 +87,13 @@ func checkPayload(root, component, target string) error {
 		cc, cxx := CompilerPaths(component)
 		files = []string{cc, cxx}
 	case Runtime:
+		if target == "source" {
+			files = []string{"build-linux.sh", "version", "llvm/LICENSE.TXT", "llvm/runtimes/CMakeLists.txt"}
+			for _, name := range []string{"libcxx", "libcxxabi", "libunwind", "compiler-rt", "openmp"} {
+				files = append(files, filepath.Join("llvm", name, "CMakeLists.txt"))
+			}
+			break
+		}
 		lib := RuntimeLibDir("", target)
 		files = []string{
 			filepath.Join(RuntimeHeaderDir("", target), "__config_site"),

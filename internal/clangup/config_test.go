@@ -20,6 +20,7 @@ func TestConfigConstraints(t *testing.T) {
 		{Compiler: "clang", Target: arm, Runtime: "libcxx", Sysroot: "el7"},
 		{Compiler: "clang", Runtime: "libcxx", Linkage: "dynamic"},
 		{Compiler: "clang", Target: mac, Runtime: "libcxx"},
+		{Compiler: "clang", Target: "source", Runtime: "libcxx"},
 	} {
 		if _, err := c.Normalize(host); err == nil {
 			t.Errorf("accepted %+v", c)

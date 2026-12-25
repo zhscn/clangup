@@ -92,3 +92,16 @@ python3 distribution/build/release.py clang --target x86_64-unknown-linux-gnu
 ```
 
 Once an unpatched release passes the directory-order, static-linking, and installed-toolchain checks, remove the patch and its entry in the Linux patch list. Verify `-print-file-name` independently before changing `-B`, since CMake uses that separate lookup.
+
+## Verify a project-built libc++
+
+When the project builds libc++, supply its library directory first on the compile command. A build rule that queries the manifest before compiling the standard library sees only the compiler flags. Run the query with the same driver, target, sysroot and search paths as the module build. For example, the following check adds a second installation to make a search-order error visible.
+
+```sh
+lib="$prefix/lib/$target"
+manifest=$("$CLANGUP_PREFIX/bin/clang++" --target="$target" --sysroot="$root" \
+    -stdlib=libc++ -B"$lib" -B"$base/lib/$target" -print-library-module-manifest-path)
+test "$manifest" -ef "$lib/libc++.modules.json"
+```
+
+Use `clang -module-file-info std.pcm` to inspect the actual input files. Both `std.cppm` and the target's `__config_site` should come from the chosen prefix. For `std.compat.pcm`, supply `-fmodule-file=std=std.pcm` as well. Keep the BMIs separate when switching between ordinary and instrumented libraries.
