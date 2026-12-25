@@ -16,7 +16,7 @@ func TestInstallArchive(t *testing.T) {
 		{name: "bin/cc", link: "clang"},
 	})
 	destination := filepath.Join(t.TempDir(), "toolchain")
-	if err := InstallArchive(archive, destination, false, "default"); err != nil {
+	if err := InstallArchive(archive, destination, false, "clang", ""); err != nil {
 		t.Fatal(err)
 	}
 	if target, err := os.Readlink(filepath.Join(destination, "bin", "cc")); err != nil || target != "clang" {
@@ -30,7 +30,7 @@ func TestInstallRejectsEscapingSymlink(t *testing.T) {
 		{name: "bin/clang++", contents: "clang++", mode: 0o755},
 		{name: "bin/escape", link: "../../outside"},
 	})
-	if err := InstallArchive(archive, filepath.Join(t.TempDir(), "toolchain"), false, "default"); err == nil {
+	if err := InstallArchive(archive, filepath.Join(t.TempDir(), "toolchain"), false, "clang", ""); err == nil {
 		t.Fatal("escaping symlink was accepted")
 	}
 }
@@ -39,10 +39,10 @@ func TestInstallArchiveReplacesManagedDestination(t *testing.T) {
 	first := makeArchive(t, []archiveEntry{{name: "bin/clang", contents: "old", mode: 0o755}, {name: "bin/clang++", contents: "old", mode: 0o755}})
 	second := makeArchive(t, []archiveEntry{{name: "bin/clang", contents: "new", mode: 0o755}, {name: "bin/clang++", contents: "new", mode: 0o755}})
 	destination := filepath.Join(t.TempDir(), "toolchain")
-	if err := InstallArchive(first, destination, false, "default"); err != nil {
+	if err := InstallArchive(first, destination, false, "clang", ""); err != nil {
 		t.Fatal(err)
 	}
-	if err := InstallArchive(second, destination, true, "default"); err != nil {
+	if err := InstallArchive(second, destination, true, "clang", ""); err != nil {
 		t.Fatal(err)
 	}
 	contents, err := os.ReadFile(filepath.Join(destination, "bin", "clang"))
@@ -102,10 +102,10 @@ func TestInstallGCCArchive(t *testing.T) {
 		{name: "bin/g++", contents: "g++", mode: 0o755},
 	})
 	prefix := filepath.Join(t.TempDir(), "gcc")
-	if err := InstallArchive(archive, prefix, false, "gcc"); err != nil {
+	if err := InstallArchive(archive, prefix, false, "gcc", "x86_64-unknown-linux-gnu"); err != nil {
 		t.Fatal(err)
 	}
-	record := InstallRecord{Channel: "gcc", Version: "16.2.0", Release: 1, Target: "x86_64-unknown-linux-gnu", Prefix: prefix}
+	record := InstallRecord{Component: "gcc", Version: "16.2.0", Release: 1, Target: "x86_64-unknown-linux-gnu", Prefix: prefix}
 	t.Setenv("CLANGUP_HOME", t.TempDir())
 	if err := RecordInstall(record); err != nil {
 		t.Fatal(err)

@@ -19,7 +19,7 @@ func saveToolchainUpgrade(p *Project, next string) error {
 		return err
 	}
 	key := p.Cfg.Toolchain.keyFor(runtime.GOOS, runtime.GOARCH)
-	updated, err := replaceToolchainSelector(data, key, p.Cfg.Toolchain[key], next)
+	updated, err := replaceToolchainSelector(data, key, p.Cfg.Toolchain[key].Compiler, next)
 	if err != nil {
 		return fmt.Errorf("%s: %w", path, err)
 	}
@@ -69,6 +69,9 @@ func replaceToolchainSelector(data []byte, key, old, next string) ([]byte, error
 		return nil, fmt.Errorf("expected a YAML document")
 	}
 	value := mappingValue(mappingValue(doc.Content[0], "toolchain"), key)
+	if value != nil && value.Kind == yaml.MappingNode {
+		value = mappingValue(value, "compiler")
+	}
 	if value == nil || value.Kind != yaml.ScalarNode || value.Anchor != "" {
 		return nil, fmt.Errorf("toolchain.%s: use a direct selector to update this entry", key)
 	}

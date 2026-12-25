@@ -7,7 +7,7 @@ This directory builds and publishes standalone host tool archives distributed vi
 | Tool | Workflow | Purpose |
 | --- | --- | --- |
 | Patched CMake (`4.5.2-clangup.1`) | [`.github/workflows/cmake-release.yml`](../.github/workflows/cmake-release.yml) | CMake 4.5.2 built with [`cmake/unused-partition-bmis.patch`](cmake/unused-partition-bmis.patch) so Unix Clang + Ninja skips generating BMIs for unimported private C++20 module implementation partitions. |
-| Ninja (`1.13.2`) | [`.github/workflows/ninja-release.yml`](../.github/workflows/ninja-release.yml) | Linux builds use the `libcxx` channel to link libc++ statically and load glibc dynamically. CI checks the required glibc symbol versions (≤ 2.17 on x86-64, ≤ 2.28 on aarch64). |
+| Ninja (`1.13.2`) | [`.github/workflows/ninja-release.yml`](../.github/workflows/ninja-release.yml) | Linux builds use the `libcxx` component to link libc++ statically and load glibc dynamically. CI checks the required glibc symbol versions (≤ 2.17 on x86-64, ≤ 2.28 on aarch64). |
 
 Both tools publish for all three supported host triples: `x86_64-unknown-linux-gnu`, `aarch64-unknown-linux-gnu`, and `arm64-apple-darwin`.
 

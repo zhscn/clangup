@@ -13,6 +13,7 @@ import (
 
 func stubToolchainUpdate(t *testing.T, wantSelector string) {
 	t.Helper()
+	t.Setenv("CMK_CACHE_DIR", t.TempDir())
 	ensure := clangupEnsure
 	t.Cleanup(func() { clangupEnsure = ensure })
 	clangupEnsure = func(selector, target string) (*clangup.ResolveResult, error) {
@@ -24,7 +25,7 @@ func stubToolchainUpdate(t *testing.T, wantSelector string) {
 			version = "23.1.4"
 		}
 		return &clangup.ResolveResult{
-			Channel: "libcxx", Version: version, Release: 1, Target: target,
+			Component: "clang", Version: version, Release: 1, Target: target,
 			ManifestSHA256: strings.Repeat("a", 64), ArtifactSHA256: strings.Repeat("b", 64),
 			Install: &clangup.InstallResult{Prefix: ".", CC: configFileName, CXX: configFileName},
 		}, nil
@@ -32,7 +33,7 @@ func stubToolchainUpdate(t *testing.T, wantSelector string) {
 }
 
 func TestUpdateToolchain(t *testing.T) {
-	const old, latest = "libcxx@23.1.4-1", "libcxx@23.1.5-1"
+	const old, latest = "clang@23.1.4-1", "clang@23.1.5-1"
 	host, osKey := platform.Host(), platform.OS(runtime.GOOS)
 	other := "linux-x86_64"
 	if host == other {
@@ -42,11 +43,12 @@ func TestUpdateToolchain(t *testing.T) {
 		name, selectors, wantSelector, wantPin string
 		all                                    bool
 	}{
-		{"platform", "  default: " + old + "\n  " + osKey + ": " + old + "\n  " + host + ": 'SELECT'  # keep", "libcxx", latest, false},
-		{"os", "  default: " + old + "\n  " + osKey + ": \"SELECT\"", "libcxx", latest, false},
-		{"default", "  {default: SELECT, " + other + ": " + old + "}", "libcxx", latest, false},
-		{"floating", "  default: libcxx", "libcxx", latest, false},
-		{"current", "  default: " + latest, "libcxx", latest, false},
+		{"platform", "  default: " + old + "\n  " + osKey + ": " + old + "\n  " + host + ": 'SELECT'  # keep", "clang", latest, false},
+		{"os", "  default: " + old + "\n  " + osKey + ": \"SELECT\"", "clang", latest, false},
+		{"mapping", "  default: {compiler: SELECT}  # keep", "clang", latest, false},
+		{"default", "  {default: SELECT, " + other + ": " + old + "}", "clang", latest, false},
+		{"floating", "  default: clang", "clang", latest, false},
+		{"current", "  default: " + latest, "clang", latest, false},
 		{"general update", "  default: SELECT", old, old, true},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
@@ -93,12 +95,12 @@ func TestUpdateToolchain(t *testing.T) {
 }
 
 func TestUpdateToolchainFailurePreservesProject(t *testing.T) {
-	const config = "version: 1\ntoolchain: {default: libcxx@23.1.4-1}\ndependencies:\n  fmt:\n    script: fmt.sh\n    source: {git: ./missing, ref: main}\n"
+	const config = "version: 1\ntoolchain: {default: clang@23.1.4-1}\ndependencies:\n  fmt:\n    script: fmt.sh\n    source: {git: ./missing, ref: main}\n"
 	const lock = "version: 1\n"
 	for _, failure := range []string{"install", "dependency", "lock"} {
 		t.Run(failure, func(t *testing.T) {
 			t.Chdir(t.TempDir())
-			stubToolchainUpdate(t, "libcxx")
+			stubToolchainUpdate(t, "clang")
 			if err := os.WriteFile(configFileName, []byte(config), 0o644); err != nil {
 				t.Fatal(err)
 			}
@@ -140,7 +142,7 @@ func TestUpdateToolchainFailurePreservesProject(t *testing.T) {
 }
 
 func TestDeletedPinRequiresExplicitUpgrade(t *testing.T) {
-	const selector = "libcxx@23.1.7-1"
+	const selector = "clang@23.1.7-1"
 	lock := &Lock{}
 	pin := lock.toolchainFor(runtime.GOOS, runtime.GOARCH)
 	*pin = LockToolchain{Selector: selector, Target: hostTarget(), ArtifactSHA256: "pinned"}
@@ -151,12 +153,12 @@ func TestDeletedPinRequiresExplicitUpgrade(t *testing.T) {
 		if requested != selector || target != hostTarget() {
 			t.Fatalf("unexpected toolchain request %s for %s", requested, target)
 		}
-		return nil, &clangup.DeletedReleaseError{Channel: "libcxx", Exact: "23.1.7-1", Current: "23.1.8-1"}
+		return nil, &clangup.DeletedReleaseError{Component: "clang", Exact: "23.1.7-1", Current: "23.1.8-1"}
 	}
 	clangupEnsure, clangupLocate = deleted, deleted
-	for _, name := range []string{"libcxx", selector} {
-		_, dirty, resolveErr := resolveToolchain(name, lock)
-		_, locateErr := locateToolchain(name, lock)
+	for _, name := range []string{"clang", selector} {
+		_, dirty, resolveErr := resolveToolchain(compilerSpec{Compiler: name}, lock)
+		_, locateErr := locateToolchain(compilerSpec{Compiler: name}, lock)
 		for _, err := range []error{resolveErr, locateErr} {
 			var de *clangup.DeletedReleaseError
 			if !errors.As(err, &de) || !strings.Contains(err.Error(), "cmk update toolchain") || !strings.Contains(err.Error(), selector) {
@@ -165,6 +167,27 @@ func TestDeletedPinRequiresExplicitUpgrade(t *testing.T) {
 		}
 		if *pin != before || dirty {
 			t.Fatalf("deleted pin changed: %+v", pin)
+		}
+	}
+}
+
+func TestTargetToolchainMapping(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("Linux targets")
+	}
+	root := t.TempDir()
+	const spec = "version: 1\ntoolchain:\n  linux: {compiler: clang, runtime: libcxx, target: aarch64-unknown-linux-gnu, sysroot: el8, linkage: shared}\n"
+	if err := validateRenderedConfig(spec, root); err != nil {
+		t.Fatal(err)
+	}
+	for before, after := range map[string]string{
+		"runtime: libcxx": "runtime: gcc",
+		"sysroot: el8":    "sysroot: el7",
+		"linkage: shared": "linkage: dynamic",
+		"compiler: clang": "other: clang",
+	} {
+		if err := validateRenderedConfig(strings.Replace(spec, before, after, 1), root); err == nil {
+			t.Errorf("accepted %s", after)
 		}
 	}
 }

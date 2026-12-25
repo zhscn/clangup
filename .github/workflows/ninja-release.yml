@@ -16,12 +16,12 @@ on:
       linux_toolchain:
         description: clangup toolchain selector used on Linux (statically links libc++)
         required: false
-        default: "libcxx"
+        default: "clang"
         type: string
       macos_toolchain:
         description: clangup toolchain selector used on macOS
         required: false
-        default: "libcxx"
+        default: "clang"
         type: string
       publish:
         description: Upload and publish to R2
@@ -65,7 +65,7 @@ jobs:
       - name: Build clangup binary
         run: |
           mkdir -p out/bin
-          CGO_ENABLED=0 go build -o out/bin/clangup ./cmd/clangup
+          CGO_ENABLED=0 go build -o out/bin/cmk ./cmd/cmk
       - uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3
         with:
           registry: ghcr.io
@@ -91,8 +91,7 @@ jobs:
             -e CLANGUP_CONFIG_HOME=/tmp/clangup-config \
             "$BUILDER_IMAGE" \
             bash -euxo pipefail -c '
-              /work/out/bin/clangup install "$TOOLCHAIN_SELECTOR"
-              prefix="$(/work/out/bin/clangup path "$TOOLCHAIN_SELECTOR")"
+              prefix="$(/work/out/bin/cmk toolchain "$TOOLCHAIN_SELECTOR" --runtime libcxx)"
               mkdir -p /tmp/ninja-build /tmp/ninja-stage/bin
               cd /tmp/ninja-build
               curl -fsSL -o "v${NINJA_VERSION}.tar.gz" "https://github.com/ninja-build/ninja/archive/refs/tags/v${NINJA_VERSION}.tar.gz"
@@ -160,9 +159,8 @@ jobs:
           MACOSX_DEPLOYMENT_TARGET: "13.0"
         run: |
           mkdir -p out/bin out/targets/arm64-apple-darwin /tmp/ninja-build /tmp/ninja-stage/bin
-          go build -o out/bin/clangup ./cmd/clangup
-          ./out/bin/clangup install "$TOOLCHAIN_SELECTOR"
-          prefix="$(./out/bin/clangup path "$TOOLCHAIN_SELECTOR")"
+          go build -o out/bin/cmk ./cmd/cmk
+          prefix="$(./out/bin/cmk toolchain "$TOOLCHAIN_SELECTOR" --runtime libcxx)"
           export SDKROOT="$(xcrun --show-sdk-path)"
           cd /tmp/ninja-build
           curl -fsSL -o "v${NINJA_VERSION}.tar.gz" "https://github.com/ninja-build/ninja/archive/refs/tags/v${NINJA_VERSION}.tar.gz"

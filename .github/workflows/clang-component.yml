@@ -1,0 +1,26 @@
+name: clang component
+
+on:
+  workflow_dispatch:
+    inputs:
+      reuse_run_id:
+        description: "Reuse Linux packages and compatible macOS PGO profiles from this main run (blank builds all targets)"
+        type: string
+        required: false
+
+concurrency:
+  group: clang-component
+  cancel-in-progress: false
+
+jobs:
+  release:
+    if: github.ref == 'refs/heads/main'
+    permissions:
+      contents: read
+      actions: read
+      packages: read
+      id-token: write
+    uses: ./.github/workflows/component.yml
+    with:
+      component: clang
+      reuse_run_id: ${{ inputs.reuse_run_id }}

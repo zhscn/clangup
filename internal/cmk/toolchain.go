@@ -15,7 +15,7 @@ import (
 )
 
 // Toolchain describes the system compilers or a clangup installation.
-// ID includes the exact channel release, target and artifact digest so
+// ID includes the exact component release, target and artifact digest so
 // dependency stamps change whenever the selected toolchain changes.
 type Toolchain struct {
 	ID                string
@@ -35,46 +35,18 @@ var (
 	clangupLocate = clangup.Locate
 )
 
-func exactSelector(result *clangup.ResolveResult) string {
-	return fmt.Sprintf("%s@%s-%d", result.Channel, result.Version, result.Release)
-}
-
-func effectiveSelector(selector string, pin *LockToolchain) string {
-	if pin == nil || pin.Selector == "" {
-		return selector
-	}
-	if strings.Contains(selector, "@") {
-		return selector
-	}
-	if strings.HasPrefix(pin.Selector, selector+"@") {
-		return pin.Selector
+func effectiveSelector(selector, pin string) string {
+	if selector != "" && strings.HasPrefix(pin, selector+"@") {
+		return pin
 	}
 	return selector
 }
 
-func toolchainFromResult(result *clangup.ResolveResult) (*Toolchain, error) {
-	if result == nil || result.Channel == "" ||
-		result.Version == "" || result.Release < 1 || result.Target == "" ||
-		result.Install == nil || result.Install.Prefix == "" ||
-		result.Install.CC == "" || result.Install.CXX == "" {
-		return nil, fmt.Errorf("clangup returned an incomplete ensure result")
+func componentPin(r *clangup.ResolveResult) ComponentPin {
+	if r == nil {
+		return ComponentPin{}
 	}
-	if !fileExists(result.Install.CC) || !fileExists(result.Install.CXX) {
-		return nil, fmt.Errorf("clangup toolchain is missing its C/C++ compiler")
-	}
-	selector := exactSelector(result)
-	return &Toolchain{
-		ID:                selector + "#" + result.Target + ":sha256:" + result.ArtifactSHA256,
-		Selector:          selector,
-		DeletedUpstream:   result.RemoteStatus == toolchain.Deleted,
-		Root:              result.Install.Prefix,
-		CC:                result.Install.CC,
-		CXX:               result.Install.CXX,
-		File:              result.Install.ToolchainFile,
-		CXXStdlib:         result.CXXStdlib(),
-		StdlibModulesJSON: result.Install.StdlibModulesJSON,
-		Tools:             result.Install.Tools,
-	}, nil
+	return ComponentPin{Selector: r.ExactSelector(), ManifestSHA256: r.ManifestSHA256, ArtifactSHA256: r.ArtifactSHA256}
 }
 
 func toolchainError(err error) error {
@@ -85,66 +57,69 @@ func toolchainError(err error) error {
 	return err
 }
 
-// resolveToolchain resolves and installs the requested channel through
-// clangup's Go consumer API. A floating channel is pinned to the exact release
-// and target returned by clangup.
-func resolveToolchain(selector string, lock *Lock) (tc *Toolchain, lockDirty bool, err error) {
-	if selector == "" {
+func resolveToolchain(spec compilerSpec, lock *Lock) (*Toolchain, bool, error) {
+	return configuredToolchain(spec, lock, true)
+}
+
+func locateToolchain(spec compilerSpec, lock *Lock) (*Toolchain, error) {
+	tc, _, err := configuredToolchain(spec, lock, false)
+	return tc, err
+}
+
+func configuredToolchain(spec compilerSpec, lock *Lock, install bool) (*Toolchain, bool, error) {
+	if spec.Compiler == "" {
 		tc, err := systemToolchain()
 		return tc, false, err
 	}
-	if runtime.GOOS != "linux" && runtime.GOOS != "darwin" {
-		return nil, false, fmt.Errorf("clangup toolchains are unavailable on %s", runtime.GOOS)
-	}
-	lockDirty = lock.dirty
 	pin := lock.toolchainFor(runtime.GOOS, runtime.GOARCH)
-	requested := effectiveSelector(selector, pin)
-	target := pin.Target
-	if target == "" {
-		target = hostTarget()
+	cfg := clangup.Config(spec)
+	cfg.Compiler = effectiveSelector(cfg.Compiler, pin.Selector)
+	cfg.Runtime = effectiveSelector(cfg.Runtime, pin.Runtime.Selector)
+	cfg.Sysroot = effectiveSelector(cfg.Sysroot, pin.Sysroot.Selector)
+	resolve := clangupLocate
+	if install {
+		resolve = clangupEnsure
 	}
-	result, err := clangupEnsure(requested, target)
+	v, err := clangup.Configure(cfg, resolve)
 	if err != nil {
 		return nil, false, toolchainError(err)
 	}
-	tc, err = toolchainFromResult(result)
-	if err != nil {
+	if v == nil {
+		return nil, false, nil
+	}
+	if !fileExists(v.CC) || !fileExists(v.CXX) {
+		return nil, false, fmt.Errorf("clangup toolchain is missing its C/C++ compiler")
+	}
+	r := v.Compiler
+	next := LockToolchain{
+		Selector: r.ExactSelector(), Target: v.Target, Linkage: v.Linkage,
+		ManifestSHA256: r.ManifestSHA256, ArtifactSHA256: r.ArtifactSHA256,
+		Runtime: componentPin(v.Runtime), Sysroot: componentPin(v.Sysroot),
+	}
+	deleted := false
+	for _, part := range []*clangup.ResolveResult{r, v.Runtime, v.Sysroot} {
+		if part != nil && part.RemoteStatus == toolchain.Deleted {
+			deleted = true
+		}
+	}
+	stdlib := r.CXXStdlib()
+	if v.Runtime != nil {
+		stdlib = "libc++"
+	}
+	tc := &Toolchain{
+		ID:       next.Selector + "#" + v.Target + ":sha256:" + v.ID,
+		Selector: next.Selector, DeletedUpstream: deleted,
+		Root: r.Install.Prefix, CC: v.CC, CXX: v.CXX,
+		CXXStdlib: stdlib, StdlibModulesJSON: v.StdlibModulesJSON, Tools: r.Install.Tools,
+	}
+	if err := tc.adapt(v, install); err != nil {
 		return nil, false, err
 	}
-	if pin.Selector != tc.Selector ||
-		pin.Target != result.Target ||
-		pin.ManifestSHA256 != result.ManifestSHA256 ||
-		pin.ArtifactSHA256 != result.ArtifactSHA256 {
-		*pin = LockToolchain{
-			Selector:       tc.Selector,
-			Target:         result.Target,
-			ManifestSHA256: result.ManifestSHA256,
-			ArtifactSHA256: result.ArtifactSHA256,
-		}
-		lockDirty = true
+	dirty := *pin != next || lock.dirty
+	if install {
+		*pin = next
 	}
-	return tc, lockDirty, nil
-}
-
-// locateToolchain reports an already installed toolchain without changing
-// local state. It is used by doctor; a missing installation returns nil.
-func locateToolchain(selector string, lock *Lock) (*Toolchain, error) {
-	if selector == "" {
-		return systemToolchain()
-	}
-	requested := effectiveSelector(selector, lock.toolchainFor(runtime.GOOS, runtime.GOARCH))
-	target := lock.toolchainFor(runtime.GOOS, runtime.GOARCH).Target
-	if target == "" {
-		target = hostTarget()
-	}
-	resolved, err := clangupLocate(requested, target)
-	if err != nil {
-		return nil, toolchainError(err)
-	}
-	if resolved == nil || resolved.Install == nil {
-		return nil, nil
-	}
-	return toolchainFromResult(resolved)
+	return tc, dirty, nil
 }
 
 func hostTarget() string { return platform.HostTarget() }
@@ -298,7 +273,7 @@ func (p *Project) toolchainEnv(tc *Toolchain, inheritedPath string, extraBins ..
 	return tc.environment(p.tools, inheritedPath, extraBins...)
 }
 
-// The clangup file sets both compilers unconditionally. When the project
+// The generated toolchain file sets both compilers unconditionally. When the project
 // selects a compiler explicitly, supply only the remaining default. A
 // custom toolchain file may also select its own scanner.
 func (tc *Toolchain) cmakeArgs(userArgs []string) []string {

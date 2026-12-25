@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-root="${RUNNER_TEMP:?}/clangup-$CHANNEL-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+root="${RUNNER_TEMP:?}/clangup-$COMPONENT-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
 mkdir -p "$root/home" out/stage
 export CLANGUP_BUILD_COMMIT=$GITHUB_SHA
 
 args=(
-  --channel "$CHANNEL" --target "$TARGET"
+  --component "$COMPONENT" --target "$TARGET"
   --source .cache/sources/llvm-project.tar.xz
   --source-date-epoch "$(git log -1 --format=%ct)"
 )
@@ -52,7 +52,7 @@ if [[ $RUNNER_OS == macOS ]]; then
   export CLANGUP_BOOTSTRAP_IDENTITY
   CLANGUP_BOOTSTRAP_IDENTITY="$(xcodebuild -version | tr '\n' ' ')"
   export CLANGUP_BUILD_ENVIRONMENT_IDENTITY="$CLANGUP_BOOTSTRAP_IDENTITY"
-  python3 channels/build/run.py "${args[@]}" --work "$root/work" --output out/stage \
+  python3 distribution/build/run.py "${args[@]}" --work "$root/work" --output out/stage \
     --jobs "$(sysctl -n hw.ncpu)"
 else
   tar=tar
@@ -66,7 +66,7 @@ else
     --mount type=bind,src="$PWD/out/stage",dst=/out \
     -e CLANGUP_BUILD_COMMIT -e CLANGUP_BUILD_ENVIRONMENT_IDENTITY \
     -e CLANGUP_BOOTSTRAP_KIND=seed-image -e CLANGUP_BOOTSTRAP_IDENTITY -e HOME=/build/home \
-    "$CLANGUP_CONTAINER_IMAGE" python3 channels/build/run.py "${args[@]}" \
+    "$CLANGUP_CONTAINER_IMAGE" python3 distribution/build/run.py "${args[@]}" \
       --work /build/work --output /out --jobs "$(nproc)" --link-jobs 2
 fi
 
@@ -90,27 +90,18 @@ case "$STAGE" in
         baseline=8
       fi
       mkdir -p verify/prefix
-      tar --use-compress-program=unzstd -xf out/stage/toolchain.tar.zst -C verify/prefix
+      tar --use-compress-program=unzstd -xf out/stage/component.tar.zst -C verify/prefix
       docker run --rm --network host \
         --mount type=bind,src="$PWD/verify/prefix",dst=/opt/clangup,readonly \
         --mount type=bind,src="$PWD",dst=/workspace,readonly \
-        "quay.io/centos/centos:$baseline" bash /workspace/channels/build/verify-clang-el.sh \
-          "el$baseline" /opt/clangup "$CHANNEL"
-      module_flags=()
-      if [[ $CHANNEL == default ]]; then
-        module_flags+=(-DCMAKE_CXX_FLAGS=-stdlib=libc++)
-      fi
-      bash .github/scripts/verify-cmake-modules.sh "$CLANGUP_CONTAINER_IMAGE" "${module_flags[@]}"
+        "quay.io/centos/centos:$baseline" bash /workspace/distribution/build/verify-clang-el.sh \
+          "el$baseline" /opt/clangup
+      bash .github/scripts/verify-cmake-modules.sh "$CLANGUP_CONTAINER_IMAGE"
     elif [[ $RUNNER_OS == macOS ]]; then
       mkdir -p verify/prefix
-      "$tar" --use-compress-program=unzstd -xf out/stage/toolchain.tar.zst -C verify/prefix
-      require_modules=OFF
-      if [[ $CHANNEL == libcxx ]]; then
-        require_modules=ON
-        bash channels/build/verify-macos-libcxx.sh verify/prefix
-      fi
-      bash channels/build/verify-cmake-modules.sh verify/prefix \
-        -DREQUIRE_LIBCXX_MODULES="$require_modules" \
+      "$tar" --use-compress-program=unzstd -xf out/stage/component.tar.zst -C verify/prefix
+      bash distribution/build/verify-cmake-modules.sh verify/prefix \
+        -DREQUIRE_LIBCXX_MODULES=OFF \
         -DCMAKE_OSX_SYSROOT="$(xcrun --sdk macosx --show-sdk-path)"
     fi
     ;;

@@ -39,7 +39,7 @@ package in `cmk.yaml` with CMake 3.20+ and Cargo on `PATH`.
 version: 1
 
 toolchain:
-  default: libcxx
+  default: {compiler: clang, runtime: libcxx}
 
 rust:
   rust_cli:

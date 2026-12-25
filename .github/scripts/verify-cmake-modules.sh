@@ -20,5 +20,5 @@ tar -xzf "$work/cmake.tar.gz" -C "$work" --strip-components=1
 docker run --rm --network none \
   --mount type=bind,src="$PWD/verify/prefix",dst=/opt/clangup,readonly \
   --mount type=bind,src="$work",dst=/opt/cmake,readonly \
-  --mount type=bind,src="$PWD/channels/build/verify-cmake-modules.sh",dst=/verify.sh,readonly \
+  --mount type=bind,src="$PWD/distribution/build/verify-cmake-modules.sh",dst=/verify.sh,readonly \
   "$image" bash -c 'export PATH=/opt/cmake/bin:$PATH; exec bash /verify.sh /opt/clangup "$@"' verify "$@"

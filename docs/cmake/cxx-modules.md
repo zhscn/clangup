@@ -8,18 +8,13 @@
 
 With a `clangup` toolchain, `cmk` automatically supplies the matching bundled `clang-scan-deps` when available. When `toolchain` is omitted, CMake discovers the system compiler's scanner. In both cases, CMake 4.5+ detects the active C++ standard library and queries the compiler for its module manifest:
 
-- On Linux, the `libcxx` channel defaults to bundled static libc++ and its `libc++.modules.json`. The `default` channel defaults to system libstdc++ unless another standard library is requested.
-- On macOS, `libcxx@23.1.8-3` and later include LLVM libc++ and its module manifest. With `default`, availability depends on the Apple SDK.
-
-To use the bundled libc++ and its module manifest with the Linux `default` channel, set `-stdlib=libc++` before CMake inspects the compiler (merging with any existing `CMAKE_CXX_FLAGS`):
+Select the LLVM runtime to use its standard modules on Linux or Apple Silicon. A bare `clang` selector uses the system standard library, whose module availability depends on the host SDK.
 
 ```yaml
 toolchain:
-  linux: default
+  default: {compiler: clang, runtime: libcxx}
 cmake:
-  version: "4.5.1"
-  variables:
-    CMAKE_CXX_FLAGS: "-stdlib=libc++"
+  version: "4.5.2"
 ```
 
 Run `cmk config --fresh` after changing the standard library, and use the same standard library for any separately built C++ dependencies that exchange C++ types. See [Clang package revisions and module caches](../toolchains.md#clang-package-revisions-and-module-caches) when upgrading Clang.
@@ -393,7 +388,7 @@ Consumers link `BitCount::BitCount` via `find_package(BitCount REQUIRED)` as usu
 
 ## Related documentation
 
-- [Linux libc++ module manifest](../internals/linux-libcxx-module-manifest.md) — How `clangup`'s Linux `libcxx` and `default` channels pair static libc++ with `libc++.modules.json`.
+- [Linux libc++ module manifest](../internals/linux-libcxx-module-manifest.md) — How configured Linux drivers pair static libc++ with `libc++.modules.json`.
 - [In-tree Rust crates](rust.md#3-using-a-rust-crate-from-a-c-module) — Calling Rust FFI headers from a C++ module without ABI mismatches.
 - [Patched CMake tool pipeline](../../tools/README.md) — How `4.5.2-clangup.1` is built and verified.
 - [Reference manual](../reference.md#2-toolchain-injection-and-staleness-model) — Exact scanner injection rules and `cmk modules` CLI flags.

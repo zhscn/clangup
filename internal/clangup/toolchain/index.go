@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"regexp"
 	"slices"
+	"strings"
 )
 
 // ReleaseStatus describes distribution in one index snapshot, independently
@@ -21,7 +22,7 @@ func (r IndexRelease) Exact() string {
 	return fmt.Sprintf("%s-%d", r.Version, r.Release)
 }
 
-func (ch IndexChannel) Lookup(exact string) (IndexRelease, ReleaseStatus) {
+func (ch IndexComponent) Lookup(exact string) (IndexRelease, ReleaseStatus) {
 	for _, r := range ch.Releases {
 		if r.Exact() == exact {
 			if exact == ch.Current {
@@ -41,24 +42,27 @@ func (idx *Index) Status(record InstallRecord) ReleaseStatus {
 	if idx == nil {
 		return Unknown
 	}
-	_, status := idx.Channels[record.Channel].Lookup(record.Exact())
+	_, status := idx.Components[record.Component].Lookup(record.Exact())
 	return status
 }
 
 var deletedReleasePattern = regexp.MustCompile(`^[0-9]+\.[0-9]+\.[0-9]+-[1-9][0-9]*$`)
 
 func ValidateIndex(index *Index) error {
-	if index.Schema != "clangup.index/v1" || index.DefaultChannel == "" || len(index.Channels) == 0 {
+	if index.Schema != "clangup.index/v2" || index.DefaultComponent == "" || len(index.Components) == 0 {
 		return fmt.Errorf("invalid clangup index")
 	}
-	if _, ok := index.Channels[index.DefaultChannel]; !ok {
-		return fmt.Errorf("default channel is absent from index")
+	if _, ok := index.Components[index.DefaultComponent]; !ok || KindOf(index.DefaultComponent) != Compiler {
+		return fmt.Errorf("default component is absent from index")
 	}
-	for name, ch := range index.Channels {
+	for name, ch := range index.Components {
+		if KindOf(name) == "" || strings.Contains(name, "@") {
+			return fmt.Errorf("unknown component %q", name)
+		}
 		seen := make(map[string]bool)
 		for _, r := range ch.Releases {
 			id := r.Exact()
-			if r.Version == "" || r.Release < 1 || r.Path == "" || seen[id] {
+			if !deletedReleasePattern.MatchString(id) || r.Version == "" || r.Release < 1 || r.Path == "" || seen[id] {
 				return fmt.Errorf("invalid or duplicate release %s@%s", name, id)
 			}
 			seen[id] = true

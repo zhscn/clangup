@@ -12,11 +12,11 @@ if [[ $RUNNER_OS == macOS ]]; then
 fi
 
 mkdir -p "$root" out/stage
-args=(--channel gcc --target "$TARGET" --gcc-stage "$stage" --source-date-epoch "$(git log -1 --format=%ct)")
+args=(--component gcc --target "$TARGET" --gcc-stage "$stage" --source-date-epoch "$(git log -1 --format=%ct)")
 if [[ $stage == profile ]]; then
-    python3 channels/build/release.py gcc --download "$root/gcc.tar.xz"
+    python3 distribution/build/release.py gcc --download "$root/gcc.tar.xz"
     if [[ $RUNNER_OS == Linux ]]; then
-        bash channels/gcc/math-libs.sh download "$root/gcc.tar.xz" "$root/math"
+        bash distribution/gcc/math-libs.sh download "$root/gcc.tar.xz" "$root/math"
         args+=(--source /pgo/gcc.tar.xz)
     else
         args+=(--source "$root/gcc.tar.xz")
@@ -34,7 +34,7 @@ if [[ $RUNNER_OS == Linux ]]; then
         -v "$repo:/workspace:ro" -v "$root:/pgo" -v "$repo/out/stage:/out" \
         -e HOME=/pgo/home -e CLANGUP_BUILD_COMMIT -e CLANGUP_BUILD_ENVIRONMENT_IDENTITY \
         -e CLANGUP_BOOTSTRAP_IDENTITY \
-        "$image" python3 /workspace/channels/build/run.py \
+        "$image" python3 /workspace/distribution/build/run.py \
         "${args[@]}" \
         --work /pgo/work --output /out --jobs "$(nproc)"
 else
@@ -46,7 +46,7 @@ else
         { xcodebuild -version; xcrun --show-sdk-path; sw_vers; brew list --versions make gmp mpfr libmpc; } |
             shasum -a 256 | cut -d' ' -f1
     )
-    python3 channels/build/run.py "${args[@]}" \
+    python3 distribution/build/run.py "${args[@]}" \
         --work "$root/work" --output out/stage --jobs "$(sysctl -n hw.ncpu)"
 fi
 
@@ -60,17 +60,17 @@ if [[ $stage != feedback ]]; then
 fi
 
 mkdir -p "$root/relocated"
-"$tar" --use-compress-program=unzstd -xf out/stage/toolchain.tar.zst -C "$root/relocated"
+"$tar" --use-compress-program=unzstd -xf out/stage/component.tar.zst -C "$root/relocated"
 if [[ $RUNNER_OS == Linux ]]; then
     docker run --rm --network none --user "$(id -u):$(id -g)" \
         -v "$root/relocated:/toolchain:ro" -v "$root:/pgo" \
-        -v "$repo/channels/gcc:/verify:ro" \
+        -v "$repo/distribution/gcc:/verify:ro" \
         "$image" bash /verify/verify-linux.sh /toolchain /pgo/standalone
     # Compile on the Ubuntu runner as well as in the seed image.
     env -u LD_LIBRARY_PATH "$root/relocated/bin/g++" -std=c++20 -pthread \
-        -static-libstdc++ -static-libgcc channels/gcc/smoke.cc -o "$root/host-smoke"
+        -static-libstdc++ -static-libgcc distribution/gcc/smoke.cc -o "$root/host-smoke"
     "$root/host-smoke"
     docker run --rm --network none -v "$root/standalone:/app:ro" "$VERIFY_IMAGE" /app
 else
-    bash "channels/gcc/verify-macos.sh" "$root/relocated" "$root/standalone"
+    bash "distribution/gcc/verify-macos.sh" "$root/relocated" "$root/standalone"
 fi

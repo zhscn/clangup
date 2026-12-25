@@ -168,7 +168,7 @@ func doctorToolchain(c *doctorChecker, p *Project) *Toolchain {
 		c.fail("clangup toolchains are unavailable on %s", runtime.GOOS)
 		return nil
 	}
-	tc, err := locateToolchain(selector, p.Lock)
+	tc, err := locateToolchain(p.compilerSpec(), p.Lock)
 	if err != nil {
 		c.fail("%v", err)
 		return nil

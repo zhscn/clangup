@@ -73,7 +73,7 @@ Use `CMK_TEMPLATE_DIR` for a trusted local template tree.
   Multi-config lint selects one configuration with `-c` or the resolved default
   and writes its filtered database under `<build-dir>/.cmk/lint/`.
 - Use `cmk env` or `cmk shell` for resolved toolchain and dependency search
-  paths. Linux clangup `libcxx` toolchains default to libc++.
+  paths. Check `CC` and `CXX` before overriding compiler flags.
 
 ## Clang settings
 
@@ -125,11 +125,10 @@ it with the output of `cmk modules cmake` before replacing it.
   at any depth. Only import them from private files.
   See the [module guide](https://github.com/zhscn/clangup/blob/main/docs/cmake/cxx-modules.md)
   for file sets, platform filtering, `import std;`, and installation.
-- On Linux, the `default` Clang channel can use bundled libc++ for
-  `import std;`. Include `-stdlib=libc++` in `cmake.variables.CMAKE_CXX_FLAGS`
-  before compiler detection and run `cmk config --fresh` when switching
-  libraries. Rebuild BMIs and precompiled headers after changing the
-  toolchain package revision, even if the compiler version is unchanged.
+- For LLVM standard modules, set `toolchain.default` to
+  `{compiler: clang, runtime: libcxx}`. Use `cmk config --fresh` after
+  switching libraries. Rebuild BMIs and precompiled headers after changing
+  any component revision, even when the LLVM version stays the same.
 - Before configuring, `cmk modules check src --strict-names --module myapp`
   checks a library directory under the naming conventions. After `cmk config`,
   use `cmk modules check` for the actual targets, visibility, and platform.
@@ -186,13 +185,29 @@ They populate `CMAKE_*_FLAGS_<CONFIG>`: explicit standard-configuration flags
 replace CMake defaults, and custom configurations need complete flag sets.
 Toolchain selection checks OS-architecture, then OS, then `default`.
 Selected clangup toolchains resolve and install through cmk's in-process Go API;
-the `clangup` executable is not required on `PATH`. For manual channel discovery,
-use `clangup list --remote [channel]`.
+the `clangup` executable is not required on `PATH`. For manual component discovery,
+use `clangup list --remote [component]`.
+
+Use `cmk new app --toolchain clang --runtime libcxx` to generate a managed
+LLVM configuration. For Linux cross builds, set `target`, `runtime: libcxx`
+and the matching `sysroot` in the host's compiler mapping. Use `el7` for
+x86-64 glibc, `el8` for ARM64 glibc and `musl` for either musl target.
+Linux Clang with libc++ defaults to `linkage: static`. Native GCC uses its
+bundled libstdc++ and libgcc and defaults to `shared`. Select static GCC
+libraries with `cmk new app --toolchain gcc --linkage static` or set
+`toolchain.linux` to `{compiler: gcc, linkage: static}`.
+
+Use `clangup config` for JSON with real compiler paths and separate compile
+and link argument arrays. For standalone CMake projects and recipes,
+`cmk toolchain clang --runtime libcxx` or `cmk toolchain gcc --linkage static`
+prints a directory with `bin/` and `toolchain.cmake`. A managed recipe inherits
+configured `CC` and `CXX`. Pass `-DCMAKE_TOOLCHAIN_FILE="$CMK_TOOLCHAIN_FILE"`
+when available for CMake target detection and package search.
 
 A release marked deleted upstream can still work from a local installation.
 Check the [toolchain guide](https://github.com/zhscn/clangup/blob/main/docs/toolchains.md) before
 changing pins. `cmk update` respects exact versions in `cmk.yaml`.
-`cmk update toolchain` upgrades the host channel and can rewrite an exact
+`cmk update toolchain` upgrades the host compiler and can rewrite an exact
 selector in `cmk.yaml` as well as its lock entry.
 
 ## Dependencies
@@ -251,7 +266,9 @@ source selection lives in `modules_cmake.go`.
 Format edited Go files with `gofmt` and verify Go changes with
 `go test ./...`. To exercise changed behavior against another project, build
 a temporary binary from `./cmd/cmk`; the installed binary may be older.
-Toolchain integration uses `internal/clangup` for `Ensure` and `Locate`.
+Toolchain integration uses `internal/clangup` to resolve component identities
+and driver arguments. Keep generated files and recipe driver adapters in
+`internal/cmk/adapter.go`.
 Toolchain tests replace the Go consumer hooks.
 Build-tree state lives in `.cmk/injection.json` and `.cmk/lock` under the tree.
 Multi-config database filtering checks `CMAKE_INTDIR` first, then object output

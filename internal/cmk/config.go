@@ -8,12 +8,15 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
 
 	"go.yaml.in/yaml/v3"
 
+	"github.com/zhscn/clangup/internal/clangup"
+	"github.com/zhscn/clangup/internal/clangup/toolchain"
 	"github.com/zhscn/clangup/internal/clangup/tools"
 	"github.com/zhscn/clangup/internal/platform"
 )
@@ -38,17 +41,35 @@ type Config struct {
 
 // ToolchainCfg maps platform names to clangup selectors. Exact
 // OS-architecture keys override OS keys, then default is used.
-type ToolchainCfg map[string]string
+type ToolchainCfg map[string]compilerSpec
+type compilerSpec clangup.Config
+
+func (s *compilerSpec) UnmarshalYAML(node *yaml.Node) error {
+	if node.Kind == yaml.ScalarNode {
+		return node.Decode(&s.Compiler)
+	}
+	if node.Kind != yaml.MappingNode {
+		return fmt.Errorf("expected compiler selector or toolchain configuration")
+	}
+	for i := 0; i < len(node.Content); i += 2 {
+		switch node.Content[i].Value {
+		case "compiler", "target", "runtime", "sysroot", "linkage":
+		default:
+			return fmt.Errorf("unknown toolchain field %q", node.Content[i].Value)
+		}
+	}
+	return node.Decode((*clangup.Config)(s))
+}
 
 func (cfg ToolchainCfg) selectorFor(goos, goarch string) string {
-	return cfg[cfg.keyFor(goos, goarch)]
+	return cfg[cfg.keyFor(goos, goarch)].Compiler
 }
 
 func (cfg ToolchainCfg) keyFor(goos, goarch string) string {
-	if key := hostPlatform(goos, goarch); cfg[key] != "" {
+	if key := hostPlatform(goos, goarch); cfg[key].Compiler != "" {
 		return key
 	}
-	if key := platform.OS(goos); cfg[key] != "" {
+	if key := platform.OS(goos); cfg[key].Compiler != "" {
 		return key
 	}
 	return "default"
@@ -306,8 +327,13 @@ func validateConfig(cfg *Config, root string) error {
 		if platform != "default" && platform != "linux" && platform != "macos" && !toolchainPlatformRe.MatchString(platform) {
 			return fmt.Errorf("toolchain.%s: unsupported platform", platform)
 		}
-		if selector == "" {
-			return fmt.Errorf("toolchain.%s: selector is empty", platform)
+		if err := toolchain.ValidateSelector(selector.Compiler, toolchain.Compiler); err != nil {
+			return fmt.Errorf("toolchain.%s: %w", platform, err)
+		}
+	}
+	if key := cfg.Toolchain.keyFor(runtime.GOOS, runtime.GOARCH); cfg.Toolchain[key].Compiler != "" {
+		if _, err := clangup.Config(cfg.Toolchain[key]).Normalize(hostTarget()); err != nil {
+			return fmt.Errorf("toolchain.%s: %w", key, err)
 		}
 	}
 	if cfg.Configure.Version != "" && tools.Validate("cmake", cfg.Configure.Version) != nil {

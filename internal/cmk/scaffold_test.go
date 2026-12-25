@@ -57,7 +57,7 @@ func TestInitDetectsEnvironmentAndLoadsCleanly(t *testing.T) {
 	}
 
 	stubInitDetection(t, []clangup.InstalledToolchain{
-		{Channel: "libcxx", Version: "23.1.7", Release: 1, IsDefault: true, Status: toolchain.Current},
+		{Component: "clang", Version: "23.1.7", Release: 1, IsDefault: true, Status: toolchain.Current},
 	}, "ccache")
 
 	t.Chdir(root)
@@ -81,8 +81,8 @@ func TestInitDetectsEnvironmentAndLoadsCleanly(t *testing.T) {
 	if cfg.Configure.Version != "" || cfg.Configure.Ninja != "" {
 		t.Fatal("init should preserve system tool selection")
 	}
-	if cfg.Toolchain["default"] != "libcxx" {
-		t.Fatalf("toolchain.default = %q, want libcxx", cfg.Toolchain["default"])
+	if cfg.Toolchain["default"].Compiler != "clang" {
+		t.Fatalf("toolchain.default = %q, want clang", cfg.Toolchain["default"].Compiler)
 	}
 	if cfg.Configure.CompilerLauncher != "ccache" {
 		t.Fatalf("cmake.launcher = %q, want ccache", cfg.Configure.CompilerLauncher)
@@ -107,7 +107,7 @@ func TestInitFlagsAsanLibcxxAndGitignoreUpdate(t *testing.T) {
 
 	t.Chdir(root)
 	var out, errBuf bytes.Buffer
-	code := Run([]string{"init", "--toolchain", "libcxx", "--launcher", "none", "--asan", "--gitignore"}, &out, &errBuf, "test")
+	code := Run([]string{"init", "--toolchain", "clang", "--launcher", "none", "--asan", "--gitignore"}, &out, &errBuf, "test")
 	if code != 0 {
 		t.Fatalf("cmk init exited %d: %s", code, errBuf.String())
 	}
@@ -116,7 +116,7 @@ func TestInitFlagsAsanLibcxxAndGitignoreUpdate(t *testing.T) {
 	if err != nil {
 		t.Fatalf("loadConfig failed: %v", err)
 	}
-	if cfg.Toolchain["default"] != "libcxx" || cfg.Toolchain["linux"] != "" {
+	if cfg.Toolchain["default"].Compiler != "clang" || cfg.Toolchain["linux"].Compiler != "" {
 		t.Fatalf("unexpected toolchain map: %v", cfg.Toolchain)
 	}
 	if cfg.Configure.CompilerLauncher != "" {
@@ -151,11 +151,11 @@ func TestInitInteractiveWizard(t *testing.T) {
 		t.Fatal(err)
 	}
 	stubInitDetection(t, []clangup.InstalledToolchain{
-		{Channel: "retired", Version: "22.1.8", Release: 1, IsDefault: true, Status: toolchain.Current},
-		{Channel: "libcxx", Version: "23.1.7", Release: 1, Status: toolchain.Current},
+		{Component: "retired", Version: "22.1.8", Release: 1, IsDefault: true, Status: toolchain.Current},
+		{Component: "clang", Version: "23.1.7", Release: 1, Status: toolchain.Current},
 	}, "ccache")
 
-	// Pick menu item 2 (pinned release libcxx@23.1.7-1), disable ccache (n),
+	// Pick menu item 2 (pinned release clang@23.1.7-1), disable ccache (n),
 	// enable Asan (y), accept default Yes for .gitignore (empty line).
 	input := strings.NewReader("2\nn\ny\n\n")
 	var errOut bytes.Buffer
@@ -167,8 +167,8 @@ func TestInitInteractiveWizard(t *testing.T) {
 	if err != nil {
 		t.Fatalf("loadConfig failed: %v", err)
 	}
-	if cfg.Toolchain["default"] != "libcxx@23.1.7-1" {
-		t.Fatalf("toolchain.default = %q, want libcxx@23.1.7-1", cfg.Toolchain["default"])
+	if cfg.Toolchain["default"].Compiler != "clang@23.1.7-1" {
+		t.Fatalf("toolchain.default = %q, want clang@23.1.7-1", cfg.Toolchain["default"].Compiler)
 	}
 	if cfg.Configure.CompilerLauncher != "" {
 		t.Fatalf("launcher = %q, want empty", cfg.Configure.CompilerLauncher)
@@ -182,7 +182,7 @@ func TestInitInteractiveWizard(t *testing.T) {
 
 	// Verify init flag completions include installed selectors and launchers.
 	t.Chdir(root)
-	if got := runComplete(t, "init", "--toolchain", ""); !eqStrings(got, []string{"libcxx", "libcxx@23.1.7-1", "default", "gcc", "system"}) {
+	if got := runComplete(t, "init", "--toolchain", ""); !eqStrings(got, []string{"clang", "clang@23.1.7-1", "gcc", "system"}) {
 		t.Fatalf("init --toolchain completion = %v", got)
 	}
 	if got := runComplete(t, "init", "--launcher", ""); !eqStrings(got, []string{"ccache", "sccache", "none"}) {
@@ -193,7 +193,7 @@ func TestInitInteractiveWizard(t *testing.T) {
 func TestNewDetectsEnvironmentAndScaffoldsModernTemplate(t *testing.T) {
 	root := t.TempDir()
 	stubInitDetection(t, []clangup.InstalledToolchain{
-		{Channel: "libcxx", Version: "23.1.7", Release: 1, IsDefault: true, Status: toolchain.Current},
+		{Component: "clang", Version: "23.1.7", Release: 1, IsDefault: true, Status: toolchain.Current},
 	}, "ccache")
 
 	t.Chdir(root)
@@ -254,8 +254,8 @@ func TestNewDetectsEnvironmentAndScaffoldsModernTemplate(t *testing.T) {
 	if cfg.Configure.Version != "4.5.1" || cfg.Configure.Ninja != "1.13.2" {
 		t.Fatalf("unexpected tool pins: %q %q", cfg.Configure.Version, cfg.Configure.Ninja)
 	}
-	if cfg.Toolchain["default"] != "libcxx" {
-		t.Fatalf("toolchain.default = %q, want libcxx", cfg.Toolchain["default"])
+	if cfg.Toolchain["default"].Compiler != "clang" {
+		t.Fatalf("toolchain.default = %q, want clang", cfg.Toolchain["default"].Compiler)
 	}
 	if cfg.Configure.CompilerLauncher != "ccache" {
 		t.Fatalf("cmake.launcher = %q, want ccache", cfg.Configure.CompilerLauncher)
@@ -280,12 +280,12 @@ func TestNewDetectsEnvironmentAndScaffoldsModernTemplate(t *testing.T) {
 func TestNewFlagsAndInteractiveWizard(t *testing.T) {
 	root := t.TempDir()
 	stubInitDetection(t, []clangup.InstalledToolchain{
-		{Channel: "gcc", Version: "16.2.0", Release: 1, IsDefault: true, Status: toolchain.Current},
+		{Component: "gcc", Version: "16.2.0", Release: 1, IsDefault: true, Status: toolchain.Current},
 	}, "ccache")
 
 	t.Chdir(root)
 	var out, errBuf bytes.Buffer
-	code := Run([]string{"new", "app-flags", "--toolchain", "gcc", "--launcher", "none", "--asan=false"}, &out, &errBuf, "test")
+	code := Run([]string{"new", "app-flags", "--toolchain", "gcc", "--linkage", "static", "--launcher", "none", "--asan=false"}, &out, &errBuf, "test")
 	if code != 0 {
 		t.Fatalf("cmk new exited %d: %s", code, errBuf.String())
 	}
@@ -293,7 +293,7 @@ func TestNewFlagsAndInteractiveWizard(t *testing.T) {
 	if err != nil {
 		t.Fatalf("loadConfig failed: %v", err)
 	}
-	if cfg.Toolchain["default"] != "gcc" || cfg.Toolchain["linux"] != "" {
+	if cfg.Toolchain["default"].Compiler != "gcc" || cfg.Toolchain["default"].Linkage != "static" || cfg.Toolchain["linux"].Compiler != "" {
 		t.Fatalf("unexpected toolchain map for gcc: %v", cfg.Toolchain)
 	}
 	if cfg.Configure.CompilerLauncher != "" {
@@ -314,8 +314,8 @@ func TestNewFlagsAndInteractiveWizard(t *testing.T) {
 	if err != nil {
 		t.Fatalf("loadConfig failed: %v", err)
 	}
-	if cfg2.Toolchain["default"] != "gcc" {
-		t.Fatalf("interactive toolchain.default = %q, want gcc", cfg2.Toolchain["default"])
+	if cfg2.Toolchain["default"].Compiler != "gcc" {
+		t.Fatalf("interactive toolchain.default = %q, want gcc", cfg2.Toolchain["default"].Compiler)
 	}
 	if cfg2.Configure.CompilerLauncher != "" {
 		t.Fatalf("interactive launcher = %q, want empty", cfg2.Configure.CompilerLauncher)
@@ -325,7 +325,7 @@ func TestNewFlagsAndInteractiveWizard(t *testing.T) {
 	}
 
 	// Verify new flag completions match init flag completions and include --configs.
-	if got := runComplete(t, "new", "--toolchain", ""); !eqStrings(got, []string{"gcc", "gcc@16.2.0-1", "default", "libcxx", "system"}) {
+	if got := runComplete(t, "new", "--toolchain", ""); !eqStrings(got, []string{"gcc", "gcc@16.2.0-1", "clang", "system"}) {
 		t.Fatalf("new --toolchain completion = %v", got)
 	}
 	if got := runComplete(t, "new", "--launcher", ""); !eqStrings(got, []string{"ccache", "sccache", "none"}) {
@@ -342,20 +342,20 @@ func TestNewFlagsAndInteractiveWizard(t *testing.T) {
 func TestNewConfigsFlagAndTemplateCombinations(t *testing.T) {
 	root := t.TempDir()
 	stubInitDetection(t, []clangup.InstalledToolchain{
-		{Channel: "libcxx", Version: "23.1.7", Release: 1, IsDefault: true, Status: toolchain.Current},
+		{Component: "clang", Version: "23.1.7", Release: 1, IsDefault: true, Status: toolchain.Current},
 	}, "")
 	t.Chdir(root)
 
 	// Composed libc++ hardening + multiple sanitizers via --configs.
 	var out, errBuf bytes.Buffer
-	code := Run([]string{"new", "app-libcxx", "--toolchain", "libcxx", "--configs", "asan,tsan,fuzz,hardening"}, &out, &errBuf, "test")
+	code := Run([]string{"new", "app-clang", "--runtime", "libcxx", "--toolchain", "clang", "--configs", "asan,tsan,fuzz,hardening"}, &out, &errBuf, "test")
 	if code != 0 {
 		t.Fatalf("cmk new exited %d: %s", code, errBuf.String())
 	}
 	if !strings.Contains(errBuf.String(), "configurations: Debug/Release/Asan/Tsan/Fuzz (+hardening)") {
 		t.Fatalf("unexpected summary: %s", errBuf.String())
 	}
-	projLibcxx := filepath.Join(root, "app-libcxx")
+	projLibcxx := filepath.Join(root, "app-clang")
 	cfg, _, err := loadConfig(projLibcxx)
 	if err != nil {
 		t.Fatalf("loadConfig failed: %v", err)
@@ -415,7 +415,7 @@ func TestNewConfigsFlagAndTemplateCombinations(t *testing.T) {
 
 	// --configs none leaves only default Debug/Release while embedding commented examples.
 	errBuf.Reset()
-	code = Run([]string{"new", "app-none", "--toolchain", "libcxx", "--configs", "none"}, &out, &errBuf, "test")
+	code = Run([]string{"new", "app-none", "--toolchain", "clang", "--configs", "none"}, &out, &errBuf, "test")
 	if code != 0 {
 		t.Fatalf("cmk new none exited %d: %s", code, errBuf.String())
 	}
@@ -452,13 +452,13 @@ func TestNewConfigsFlagAndTemplateCombinations(t *testing.T) {
 func TestNewInteractiveMultiConfigSelection(t *testing.T) {
 	root := t.TempDir()
 	stubInitDetection(t, []clangup.InstalledToolchain{
-		{Channel: "libcxx", Version: "23.1.7", Release: 1, IsDefault: true, Status: toolchain.Current},
+		{Component: "clang", Version: "23.1.7", Release: 1, IsDefault: true, Status: toolchain.Current},
 	}, "")
 
-	// Accept default toolchain (1: libcxx), send invalid choice first then select 1,2,5 (asan, ubsan, hardening).
+	// Accept default toolchain (1: clang), send invalid choice first then select 1,2,5 (asan, ubsan, hardening).
 	input := strings.NewReader("\nbogus\n1,2,5\n")
 	var errBuf bytes.Buffer
-	if err := runNew(filepath.Join(root, "app-multi"), newOptions{Asan: true}, input, &errBuf, true); err != nil {
+	if err := runNew(filepath.Join(root, "app-multi"), newOptions{Asan: true, Runtime: "libcxx"}, input, &errBuf, true); err != nil {
 		t.Fatalf("interactive runNew failed: %v", err)
 	}
 	if !strings.Contains(errBuf.String(), "unknown choice \"bogus\"") {
@@ -491,12 +491,12 @@ func TestNewRejectsInvalidProjectPath(t *testing.T) {
 
 func TestInitSkipsDeletedDefault(t *testing.T) {
 	stubInitDetection(t, []clangup.InstalledToolchain{
-		{Channel: "libcxx", Version: "23.1.7", Release: 1, IsDefault: true, Status: toolchain.Deleted},
-		{Channel: "libcxx", Version: "23.1.8", Release: 1, Status: toolchain.Current},
-		{Channel: "libcxx", Version: "22.1.8", Release: 1, Status: toolchain.Available},
+		{Component: "clang", Version: "23.1.7", Release: 1, IsDefault: true, Status: toolchain.Deleted},
+		{Component: "clang", Version: "23.1.8", Release: 1, Status: toolchain.Current},
+		{Component: "clang", Version: "22.1.8", Release: 1, Status: toolchain.Available},
 	}, "")
 	env := detectHostEnv()
-	if len(env.Toolchains) != 2 || env.DefaultToolchain != "libcxx" || env.Toolchains[1].PreferredSelector() != "libcxx@22.1.8-1" {
+	if len(env.Toolchains) != 2 || env.DefaultToolchain != "clang" || env.Toolchains[1].PreferredSelector() != "clang@22.1.8-1" {
 		t.Fatalf("unexpected choices: %+v", env)
 	}
 }

@@ -20,9 +20,9 @@ import (
 )
 
 const (
-	oldIndex    = `{"schema":"clangup.index/v1","default_channel":"libcxx","channels":{"libcxx":{"current":"23.1.7-1","releases":[{"version":"23.1.7","release":1,"path":"old/release.json"}]}}}`
-	newIndex    = `{"schema":"clangup.index/v1","default_channel":"libcxx","channels":{"libcxx":{"current":"23.1.8-1","releases":[{"version":"23.1.8","release":1,"path":"new/release.json"}],"deleted":["23.1.7-1"]}}}`
-	oldSelector = "libcxx@23.1.7-1"
+	oldIndex    = `{"schema":"clangup.index/v2","default_component":"clang","components":{"clang":{"current":"23.1.7-1","releases":[{"version":"23.1.7","release":1,"path":"old/release.json"}]}}}`
+	newIndex    = `{"schema":"clangup.index/v2","default_component":"clang","components":{"clang":{"current":"23.1.8-1","releases":[{"version":"23.1.8","release":1,"path":"new/release.json"}],"deleted":["23.1.7-1"]}}}`
+	oldSelector = "clang@23.1.7-1"
 	testTarget  = "x86_64-unknown-linux-gnu"
 )
 
@@ -76,10 +76,11 @@ func releaseFiles(t *testing.T, dir, version string) map[string][]byte {
 		files["/"+key] = data
 		return toolchain.Object{Key: key, Size: int64(len(data)), SHA256: fmt.Sprintf("%x", sha256.Sum256(data))}
 	}
-	archive := add("toolchain.tar.zst", encoder.EncodeAll(buf.Bytes(), nil))
-	m := toolchain.Manifest{Schema: "clangup.artifact/v1", Release: toolchain.ReleaseIdentity{Channel: "libcxx", Version: version, Release: 1}}
+	archive := add("component.tar.zst", encoder.EncodeAll(buf.Bytes(), nil))
+	m := toolchain.Manifest{Schema: "clangup.artifact/v2", Release: toolchain.ReleaseIdentity{Component: "clang", Version: version, Release: 1}}
 	m.RuntimeRequirements.Triple = testTarget
-	m.Artifact.Name = "toolchain.tar.zst"
+	m.RuntimeRequirements.OS, m.RuntimeRequirements.Arch = "linux", "x86_64"
+	m.Artifact.Name = "component.tar.zst"
 	m.Artifact.Size, m.Artifact.SHA256 = archive.Size, archive.SHA256
 	m.Artifact.Compression, m.Artifact.PayloadRoot, m.Artifact.Relocatable = "tar.zst", "prefix", true
 	data, err := json.Marshal(m)
@@ -87,7 +88,7 @@ func releaseFiles(t *testing.T, dir, version string) map[string][]byte {
 		t.Fatal(err)
 	}
 	artifact := toolchain.Artifact{Target: testTarget, Manifest: add("manifest.json", data), Artifact: archive}
-	data, err = json.Marshal(toolchain.Release{Schema: "clangup.release/v1", Release: m.Release, Artifacts: []toolchain.Artifact{artifact}})
+	data, err = json.Marshal(toolchain.Release{Schema: "clangup.release/v2", Release: m.Release, Artifacts: []toolchain.Artifact{artifact}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -98,8 +99,8 @@ func releaseFiles(t *testing.T, dir, version string) map[string][]byte {
 func TestDeletionDuringDownload(t *testing.T) {
 	old := releaseFiles(t, "old", "23.1.7")
 	current := releaseFiles(t, "new", "23.1.8")
-	for _, missing := range []string{"release.json", "manifest.json", "toolchain.tar.zst"} {
-		for _, selector := range []string{"libcxx", oldSelector} {
+	for _, missing := range []string{"release.json", "manifest.json", "component.tar.zst"} {
+		for _, selector := range []string{"clang", oldSelector} {
 			t.Run(missing+"/"+selector, func(t *testing.T) {
 				var syncs, misses, newReleases atomic.Int32
 				testRepository(t, oldIndex, func(w http.ResponseWriter, r *http.Request) {
@@ -193,13 +194,13 @@ func TestFreshIndexAndCachedDeletion(t *testing.T) {
 		t.Fatalf("remote list: %d %s", code, out.String())
 	}
 	out.Reset()
-	if code := Run([]string{"install", oldSelector, "--format=json"}, &out, &out, "test"); code != 5 || !strings.Contains(out.String(), `"release_deleted"`) || !strings.Contains(out.String(), "libcxx@23.1.8-1") {
+	if code := Run([]string{"install", oldSelector, "--format=json"}, &out, &out, "test"); code != 5 || !strings.Contains(out.String(), `"release_deleted"`) || !strings.Contains(out.String(), "clang@23.1.8-1") {
 		t.Fatalf("missing deletion diagnostic: %d %s", code, out.String())
 	}
 	if requests.Load() != 1 {
 		t.Fatalf("deleted release triggered extra requests: %d", requests.Load())
 	}
-	_, err := Ensure("libcxx@23.1.6-1", testTarget)
+	_, err := Ensure("clang@23.1.6-1", testTarget)
 	if err == nil || !strings.Contains(err.Error(), "release not found") || requests.Load() != 2 {
 		t.Fatalf("unknown release: %v requests=%d", err, requests.Load())
 	}
@@ -207,7 +208,7 @@ func TestFreshIndexAndCachedDeletion(t *testing.T) {
 
 func TestInstalledDeletionStaysLocal(t *testing.T) {
 	testRepository(t, newIndex, func(w http.ResponseWriter, r *http.Request) { t.Errorf("unexpected request %s", r.URL.Path) })
-	prefix := installFixture(t, "libcxx", "23.1.7", 1, testTarget)
+	prefix := installFixture(t, "clang", "23.1.7", 1, testTarget)
 	if err := toolchain.SetDefault(prefix); err != nil {
 		t.Fatal(err)
 	}
@@ -249,7 +250,7 @@ func TestMissingExactRefreshesAndMirrorsAreIndependent(t *testing.T) {
 		t.Errorf("unexpected request %s", r.URL.Path)
 		http.NotFound(w, r)
 	})
-	got, err := consumerResult("libcxx@23.1.8-1", "", testTarget, false)
+	got, err := consumerResult("clang@23.1.8-1", "", testTarget, false)
 	if err != nil || got.Version != "23.1.8" || requests.Load() != 1 {
 		t.Fatalf("refresh: %+v, %v", got, err)
 	}
@@ -271,7 +272,7 @@ func TestRemoteFailurePreservesCache(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, status := index.Channels["libcxx"].Lookup("23.1.7-1"); status != toolchain.Deleted {
+	if _, status := index.Components["clang"].Lookup("23.1.7-1"); status != toolchain.Deleted {
 		t.Errorf("previous index lost: %+v", index)
 	}
 }

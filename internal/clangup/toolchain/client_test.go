@@ -15,7 +15,7 @@ import (
 
 func TestSyncIndexCachesMetadata(t *testing.T) {
 	t.Setenv("CLANGUP_CONFIG_HOME", filepath.Join(t.TempDir(), "config"))
-	index := Index{Schema: "clangup.index/v1", DefaultChannel: "default", Channels: map[string]IndexChannel{"default": {Current: "1-1", Releases: []IndexRelease{{Version: "1", Release: 1, Path: "releases/default/1-1/release.json"}}}}}
+	index := Index{Schema: "clangup.index/v2", DefaultComponent: "clang", Components: map[string]IndexComponent{"clang": {Current: "1.0.0-1", Releases: []IndexRelease{{Version: "1.0.0", Release: 1, Path: "releases/clang/1.0.0-1/release.json"}}}}}
 	indexContents, _ := json.Marshal(index)
 	server := httptest.NewTLSServer(http.HandlerFunc(func(response http.ResponseWriter, request *http.Request) {
 		_, _ = response.Write(indexContents)
@@ -30,7 +30,7 @@ func TestSyncIndexCachesMetadata(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if loaded.Channels["default"].Current != "1-1" {
+	if loaded.Components["clang"].Current != "1.0.0-1" {
 		t.Fatal("cached index differs")
 	}
 }
@@ -69,7 +69,7 @@ func testObject(key string, contents []byte) Object {
 }
 
 func TestIndexStatusAndConflicts(t *testing.T) {
-	channel := IndexChannel{
+	component := IndexComponent{
 		Current: "23.1.8-1",
 		Releases: []IndexRelease{
 			{Version: "23.1.8", Release: 1, Path: "current.json"},
@@ -77,19 +77,19 @@ func TestIndexStatusAndConflicts(t *testing.T) {
 		},
 		Deleted: []string{"23.1.7-1"},
 	}
-	index := &Index{Schema: "clangup.index/v1", DefaultChannel: "libcxx", Channels: map[string]IndexChannel{"libcxx": channel}}
+	index := &Index{Schema: "clangup.index/v2", DefaultComponent: "clang", Components: map[string]IndexComponent{"clang": component}}
 	if err := ValidateIndex(index); err != nil {
 		t.Fatal(err)
 	}
 	for exact, want := range map[string]ReleaseStatus{"23.1.8-1": Current, "22.1.8-1": Available, "23.1.7-1": Deleted, "23.1.7-2": Unknown} {
-		if _, got := channel.Lookup(exact); got != want {
+		if _, got := component.Lookup(exact); got != want {
 			t.Errorf("status(%s) = %v, want %v", exact, got, want)
 		}
 	}
 	for _, id := range []string{"23.1.8-1", "22.1.8-1", "23.1.7-1", "invalid"} {
-		bad := channel
+		bad := component
 		bad.Deleted = append(bad.Deleted, id)
-		index.Channels["libcxx"] = bad
+		index.Components["clang"] = bad
 		if err := ValidateIndex(index); err == nil {
 			t.Errorf("accepted invalid deletion %s", id)
 		}

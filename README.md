@@ -2,7 +2,8 @@
 
 **Versioned C/C++ toolchains (`clangup`) and a pragmatic C++ project runner (`cmk`) for Linux and macOS.**
 
-- **`clangup`** installs prebuilt, PGO/BOLT-optimized Clang and GCC toolchains (`default`, `libcxx`, `gcc` channels) with consistent C++ runtime ABIs, and manages versioned host installations of `cmake`, `ninja`, and `cmk`.
+- **`clangup`** installs Clang and GCC, composes target runtimes and sysroots, and manages versioned host tools such as CMake and Ninja.
+
 - **`cmk`** drives **CMake** projects (Ninja Multi-Config presets, sanitizers, C++20/23 modules, content-addressed external dependencies, in-tree Rust crates, `clang-format`/`clang-tidy`, and IDE presets).
 
 Supported platforms: Linux (`x86_64`, `aarch64`) and macOS (Apple Silicon / `aarch64`).
@@ -28,16 +29,16 @@ go install ./cmd/clangup ./cmd/cmk
 ### 1. Install a toolchain
 
 ```sh
-clangup install libcxx    # static LLVM libc++ with LLD on Linux or the system linker on macOS
-clangup default libcxx
+clangup install clang
+cmk toolchain clang --runtime libcxx
 ```
 
-On older x86-64 Linux CPUs without x86-64-v3, use `default` instead of `libcxx`. See [Managing toolchains](docs/toolchains.md) for the `default`, `libcxx`, and `gcc` channel matrix and host requirements.
+See [Managing toolchains](docs/toolchains.md) for host requirements, Linux cross compilation and static or shared runtime selection.
 
 ### 2. Start a CMake project
 
 ```sh
-cmk new hello --toolchain libcxx --asan
+cmk new hello --toolchain clang --runtime libcxx --asan
 cd hello
 cmk run
 cmk run -c Asan
@@ -76,7 +77,7 @@ Browse the full [Documentation Index](docs/README.md), or jump directly to a top
 
 ### Toolchains & build tools
 
-- **[Managing toolchains (`clangup`)](docs/toolchains.md)** — Channels (`default`, `libcxx`, `gcc`), host requirements, package revisions, installing host build tools (`cmake`, `ninja`, `cmk`), offline archive imports, and handling removed upstream releases.
+- **[Managing toolchains (`clangup`)](docs/toolchains.md)** — Components (`clang`, `libcxx`, `gcc`), host requirements, package revisions, installing host build tools (`cmake`, `ninja`, `cmk`), offline archive imports, and handling removed upstream releases.
 
 ### CMake projects (`cmk`)
 
@@ -97,7 +98,7 @@ toolchains and developer commands, including `tine compdb`, `tine fmt` and
 - **[Release policy](docs/releases.md)** — 1.x public interface guarantees, trying prereleases, checksum/attestation verification, and release publishing.
 - **[Linux libc++ module manifest](docs/internals/linux-libcxx-module-manifest.md)** — How `clangup` pairs static libc++ with its `libc++.modules.json` manifest on Linux.
 - **[Build configurations across C++ dependencies](docs/internals/cxx-build-configurations.md)** — Design notes comparing multi-configuration dependency graphs across Bazel, Cargo, CMake 4.5, `cmk`, and Buck2.
-- **Maintainer guides**: [Building toolchain channels](channels/README.md) · [Patched CMake & Ninja tools](tools/README.md) · [Docker builder & seed images](docker/clangup-seed/README.md) · [Project templates](templates/README.md).
+- **Maintainer guides**: [Building toolchain components](distribution/README.md) · [Patched CMake & Ninja tools](tools/README.md) · [Docker builder & seed images](docker/clangup-seed/README.md) · [Project templates](templates/README.md).
 
 ## License
 

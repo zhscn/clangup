@@ -71,19 +71,21 @@ func cmdUpdate(names []string) error {
 	if all || upgradeToolchain {
 		configured := p.toolchainSelector()
 		selector := configured
-		channel, _, exact := strings.Cut(configured, "@")
+		component, _, exact := strings.Cut(configured, "@")
 		if configured != "" && (upgradeToolchain || !exact) {
-			if channel == "" {
-				return fmt.Errorf("missing toolchain channel in %q", selector)
+			if component == "" {
+				return fmt.Errorf("missing toolchain component in %q", selector)
 			}
-			selector = channel
+			selector = component
 		}
-		// Resolve against an empty pin so a floating channel can advance.
+		// Resolve against an empty pin so a floating component can advance.
 		pin := lk.toolchainFor(runtime.GOOS, runtime.GOARCH)
 		before := *pin
 		*pin = LockToolchain{}
 		if selector != "" {
-			if _, _, err := resolveToolchain(selector, lk); err != nil {
+			spec := p.compilerSpec()
+			spec.Compiler = selector
+			if _, _, err := resolveToolchain(spec, lk); err != nil {
 				return err
 			}
 			if upgradeToolchain && exact && pin.Selector != configured {

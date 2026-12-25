@@ -126,31 +126,24 @@ func parseScaffoldConfigs(items []string, allowNumbers bool) (scaffoldConfigs, e
 	return cfg, nil
 }
 
-func scaffoldToolchainChannel(selector string) string {
-	channel, _, _ := strings.Cut(strings.TrimSpace(selector), "@")
-	return strings.ToLower(channel)
+func scaffoldToolchainComponent(selector string) string {
+	component, _, _ := strings.Cut(strings.TrimSpace(selector), "@")
+	return strings.ToLower(component)
 }
 
-func scaffoldUsesLibcxx(selector string) bool {
-	switch scaffoldToolchainChannel(selector) {
-	case "libcxx":
-		return true
-	case "gcc":
-		return false
-	case "default":
-		return runtime.GOOS == "darwin"
-	default:
-		return runtime.GOOS == "darwin"
-	}
+func scaffoldUsesLibcxx(plan initPlan) bool {
+	return plan.Runtime != "" || (!scaffoldIsGCC(plan.Toolchain) && runtime.GOOS == "darwin")
 }
 
 func scaffoldIsGCC(selector string) bool {
-	return scaffoldToolchainChannel(selector) == "gcc"
+	return scaffoldToolchainComponent(selector) == "gcc"
 }
 
 type newOptions struct {
 	Yes          bool
 	Toolchain    string
+	Runtime      string
+	Linkage      string
 	Launcher     string
 	Asan         bool
 	Configs      []string
@@ -167,6 +160,8 @@ type initOptions struct {
 	Force        bool
 	Yes          bool
 	Toolchain    string
+	Runtime      string
+	Linkage      string
 	Launcher     string
 	Asan         bool
 	Gitignore    bool
@@ -187,6 +182,8 @@ type initEnv struct {
 
 type initPlan struct {
 	Toolchain       string
+	Runtime         string
+	Linkage         string
 	Launcher        string
 	Asan            bool
 	NewTemplate     bool
@@ -232,6 +229,8 @@ func runInit(root string, options initOptions, in io.Reader, errOut io.Writer, i
 
 	env := detectInitEnv(root)
 	plan := initPlan{
+		Runtime:         options.Runtime,
+		Linkage:         options.Linkage,
 		Toolchain:       env.DefaultToolchain,
 		Launcher:        env.Launcher,
 		Asan:            options.Asan,
@@ -251,6 +250,9 @@ func runInit(root string, options initOptions, in io.Reader, errOut io.Writer, i
 		}
 	}
 
+	if err := plan.validateToolchain(); err != nil {
+		return err
+	}
 	rendered := renderCmkYAML(plan)
 	if err := validateRenderedConfig(rendered, root); err != nil {
 		return fmt.Errorf("invalid generated %s: %w", configFileName, err)
@@ -302,10 +304,10 @@ func normalizeChoice(value string) string {
 	}
 }
 
-var scaffoldChannels = []string{"default", "libcxx", "gcc"}
+var scaffoldComponents = []string{"clang", "gcc"}
 
-// An installed channel can outlive its releases in the public index.
-// Suggest maintained channels for new projects and accept any explicit selector.
+// An installed component can outlive its releases in the public index.
+// Suggest maintained components for new projects and accept any explicit selector.
 func scaffoldToolchains() []clangup.InstalledToolchain {
 	installed, err := clangupHostToolchains(hostTarget())
 	if err != nil {
@@ -313,7 +315,7 @@ func scaffoldToolchains() []clangup.InstalledToolchain {
 	}
 	var choices []clangup.InstalledToolchain
 	for _, tc := range installed {
-		if tc.Status != toolchain.Deleted && slices.Contains(scaffoldChannels, tc.Channel) {
+		if tc.Status != toolchain.Deleted && slices.Contains(scaffoldComponents, tc.Component) {
 			choices = append(choices, tc)
 		}
 	}
@@ -405,7 +407,7 @@ func promptInitPlan(scanner *bufio.Scanner, out io.Writer, env initEnv, options 
 				}
 			}
 		} else {
-			fmt.Fprint(out, "Toolchain selector (e.g. libcxx, gcc, default, or Enter for system) [system]: ")
+			fmt.Fprint(out, "Toolchain selector (e.g. clang, gcc, or Enter for system) [system]: ")
 			if line, ok := readPromptLine(scanner); ok && line != "" {
 				plan.Toolchain = normalizeChoice(line)
 			}
@@ -461,7 +463,7 @@ func promptInitPlan(scanner *bufio.Scanner, out io.Writer, env initEnv, options 
 
 func promptNewConfigs(scanner *bufio.Scanner, out io.Writer, plan *initPlan) {
 	hardeningDesc := "libstdc++ assertions (-D_GLIBCXX_ASSERTIONS) on Debug & sanitizer configs"
-	if scaffoldUsesLibcxx(plan.Toolchain) {
+	if scaffoldUsesLibcxx(*plan) {
 		hardeningDesc = "libc++ debug checks (_LIBCPP_HARDENING_MODE_DEBUG) on Debug & sanitizer configs"
 	}
 	fmt.Fprintln(out, "Extra build configurations (Debug and Release are always included):")
@@ -502,6 +504,12 @@ func formatInitSummary(plan initPlan) string {
 	var parts []string
 	if plan.Toolchain != "" {
 		parts = append(parts, "toolchain: "+plan.Toolchain)
+		if plan.Runtime != "" {
+			parts = append(parts, "runtime: "+plan.Runtime)
+		}
+		if plan.Linkage != "" {
+			parts = append(parts, "linkage: "+plan.Linkage)
+		}
 	} else {
 		parts = append(parts, "toolchain: system")
 	}
@@ -561,15 +569,25 @@ func renderCmkYAML(plan initPlan) string {
 	b.WriteString("\nversion: 1\n\n")
 
 	b.WriteString("# Toolchain selectors are resolved in exact-platform, OS, default order.\n")
-	b.WriteString("# Channels: " + strings.Join(scaffoldChannels, ", ") + " (or <channel>@<ver>-<rel>).\n")
+	b.WriteString("# Components: " + strings.Join(scaffoldComponents, ", ") + " (or <component>@<ver>-<rel>).\n")
 	if plan.Toolchain != "" {
 		b.WriteString("toolchain:\n")
-		b.WriteString("  default: " + yamlInlineString(plan.Toolchain) + "\n")
+		if plan.Runtime != "" || plan.Linkage != "" {
+			b.WriteString("  default:\n    compiler: " + yamlInlineString(plan.Toolchain) + "\n")
+			if plan.Runtime != "" {
+				b.WriteString("    runtime: " + yamlInlineString(plan.Runtime) + "\n")
+			}
+			if plan.Linkage != "" {
+				b.WriteString("    linkage: " + yamlInlineString(plan.Linkage) + "\n")
+			}
+		} else {
+			b.WriteString("  default: " + yamlInlineString(plan.Toolchain) + "\n")
+		}
 	} else {
 		b.WriteString("# toolchain:\n")
-		b.WriteString("#   default: default\n")
-		b.WriteString("#   linux: libcxx\n")
-		b.WriteString("#   macos: default\n")
+		b.WriteString("#   default: clang\n")
+		b.WriteString("#   linux: {compiler: clang, runtime: libcxx}\n")
+		b.WriteString("#   macos: clang\n")
 	}
 
 	b.WriteString("\n# Defaults when omitted: Ninja Multi-Config in ./build with Debug and Release.\n")
@@ -688,7 +706,7 @@ func renderNewConfigurations(b *strings.Builder, plan initPlan) {
 	b.WriteString("  # cache variables. A custom configuration lists its full flag set; setting\n")
 	b.WriteString("  # flags on Debug/Release replaces CMake's defaults for that configuration.\n")
 
-	useLibcxx := scaffoldUsesLibcxx(plan.Toolchain)
+	useLibcxx := scaffoldUsesLibcxx(plan)
 	debugHardeningFlag := "-D_GLIBCXX_ASSERTIONS"
 	debugHardeningDesc := "libstdc++ assertions"
 	releaseHardeningFlag := "-D_GLIBCXX_ASSERTIONS"
@@ -864,6 +882,8 @@ func runNew(name string, options newOptions, in io.Reader, errOut io.Writer, int
 
 	env := detectHostEnv()
 	plan := initPlan{
+		Runtime:     options.Runtime,
+		Linkage:     options.Linkage,
 		Toolchain:   env.DefaultToolchain,
 		Launcher:    env.Launcher,
 		NewTemplate: true,
@@ -907,6 +927,9 @@ func runNew(name string, options newOptions, in io.Reader, errOut io.Writer, int
 		moduleName = sanitizeModuleIdentifier(projectName)
 		plan.IgnoreGlobs = []string{"vendor/mtest/**"}
 	}
+	if err := plan.validateToolchain(); err != nil {
+		return err
+	}
 	rendered := renderCmkYAML(plan)
 	absDir, err := filepath.Abs(dir)
 	if err != nil {
@@ -932,4 +955,12 @@ func runNew(name string, options newOptions, in io.Reader, errOut io.Writer, int
 	}
 	fmt.Fprintf(errOut, "cmk: created %s%s\n  cd %s && %s\n", dir, formatInitSummary(plan), dir, run)
 	return nil
+}
+
+func (plan initPlan) validateToolchain() error {
+	if plan.Toolchain == "" && plan.Runtime == "" && plan.Linkage == "" {
+		return nil
+	}
+	_, err := (clangup.Config{Compiler: plan.Toolchain, Runtime: plan.Runtime, Linkage: plan.Linkage}).Normalize(hostTarget())
+	return err
 }

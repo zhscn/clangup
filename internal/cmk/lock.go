@@ -24,7 +24,17 @@ type Lock struct {
 	dirty      bool
 }
 
+type ComponentPin struct {
+	Selector       string `yaml:"selector"`
+	ManifestSHA256 string `yaml:"manifest-sha256"`
+	ArtifactSHA256 string `yaml:"artifact-sha256"`
+}
+
 type LockToolchain struct {
+	Runtime ComponentPin `yaml:"runtime,omitempty"`
+	Sysroot ComponentPin `yaml:"sysroot,omitempty"`
+	Linkage string       `yaml:"linkage,omitempty"`
+
 	Selector       string `yaml:"selector,omitempty"`
 	Target         string `yaml:"target,omitempty"`
 	ManifestSHA256 string `yaml:"manifest-sha256,omitempty"`
@@ -113,7 +123,7 @@ func saveLock(root string, lk *Lock) error {
 }
 
 func (pin LockToolchain) empty() bool {
-	return pin.Selector == "" && pin.Target == "" && pin.ManifestSHA256 == "" && pin.ArtifactSHA256 == ""
+	return pin == (LockToolchain{})
 }
 
 func (lk *Lock) toolFor(tool, goos, goarch string) *tools.Pin {

@@ -128,7 +128,7 @@ func (p *Project) toolchain() (*Toolchain, error) {
 	if p.tc != nil {
 		return p.tc, nil
 	}
-	tc, dirty, err := resolveToolchain(p.toolchainSelector(), p.Lock)
+	tc, dirty, err := resolveToolchain(p.compilerSpec(), p.Lock)
 	if err != nil {
 		return nil, err
 	}
@@ -141,6 +141,9 @@ func (p *Project) toolchain() (*Toolchain, error) {
 	return tc, nil
 }
 
+func (p *Project) compilerSpec() compilerSpec {
+	return p.Cfg.Toolchain[p.Cfg.Toolchain.keyFor(runtime.GOOS, runtime.GOARCH)]
+}
 func (p *Project) toolchainSelector() string {
 	return p.Cfg.Toolchain.selectorFor(runtime.GOOS, runtime.GOARCH)
 }
@@ -467,7 +470,7 @@ func (p *Project) symbolizerEnv() map[string]string {
 	}
 	tc := p.tc
 	if tc == nil && p.toolchainSelector() != "" {
-		tc, _ = locateToolchain(p.toolchainSelector(), p.Lock)
+		tc, _ = locateToolchain(p.compilerSpec(), p.Lock)
 	}
 	if sym := tc.symbolizer(); sym != "" {
 		return map[string]string{"LLVM_SYMBOLIZER_PATH": sym}

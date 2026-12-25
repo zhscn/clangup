@@ -128,7 +128,7 @@ func LoadIndex() (*Index, error) {
 	}
 	contents, err := os.ReadFile(path)
 	if err != nil {
-		return nil, fmt.Errorf("channel index is not cached; run clangup update: %w", err)
+		return nil, fmt.Errorf("component index is not cached; run clangup update: %w", err)
 	}
 	var index Index
 	if err := json.Unmarshal(contents, &index); err != nil {

@@ -2,7 +2,7 @@
 
 Install the latest stable `clangup` and `cmk` CLIs with the [installer](../README.md#installation), or download specific versions from [GitHub Releases](https://github.com/zhscn/clangup/releases).
 
-`clangup` and `cmk` share a single repository release tag (`vX.Y.Z`). Toolchain channels (`default`, `libcxx`, `gcc`) and R2 host tools (`ninja`, patched `cmake`) follow independent release cycles — commit `cmk.lock` to pin and reproduce your compiler and build tools across machines.
+`clangup` and `cmk` share a single repository release tag (`vX.Y.Z`). Toolchain components (`clang`, `libcxx`, `gcc`) and R2 host tools (`ninja`, patched `cmake`) follow independent release cycles — commit `cmk.lock` to pin and reproduce your compiler and build tools across machines.
 
 ## Try a prerelease
 
@@ -28,7 +28,7 @@ The public installer (`dl.clangup.dev/install.sh`) tracks the latest stable rele
 
 - **Configuration files**: Projects declare `version: 1` in `cmk.yaml` and commit `cmk.lock` (`version: 1`). Minor releases may add optional fields while keeping existing projects valid. The configuration schema version is independent of the CLI version.
 - **CLI and automation contracts**: Scripts can rely on documented commands, flags, exit codes, recipe environment variables, and versioned JSON schema fields. Ignore unknown JSON fields for forward compatibility. Human-readable terminal messages and progress output may change.
-- **Toolchains and helpers**: Use documented channel selectors, `clangup tool path`, and the public functions in `CmkModules.cmake` (committed alongside your project). Internal build state (`.cmk/`), cache directory layouts, hidden plumbing commands, and Go packages under `internal/` are implementation details.
+- **Toolchains and helpers**: Use documented component selectors, `clangup tool path`, and the public functions in `CmkModules.cmake` (committed alongside your project). Internal build state (`.cmk/`), cache directory layouts, hidden plumbing commands, and Go packages under `internal/` are implementation details.
 
 Breaking changes to these public interfaces require a major release. See the [Reference manual](reference.md) for exact schemas and CLI contracts, and the [CMake C++ modules guide](cmake/cxx-modules.md) for `CmkModules.cmake` conventions.
 

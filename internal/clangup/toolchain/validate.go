@@ -6,7 +6,7 @@ import (
 )
 
 func ValidateManifest(release *Release, artifact *Artifact, manifest *Manifest) error {
-	if manifest.Schema != "clangup.artifact/v1" || manifest.Release != release.Release {
+	if manifest.Schema != "clangup.artifact/v2" || manifest.Release != release.Release {
 		return fmt.Errorf("manifest release identity mismatch for %s", artifact.Target)
 	}
 	if manifest.RuntimeRequirements.Triple != artifact.Target {

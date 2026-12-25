@@ -26,17 +26,27 @@ func registerInitFlagCompletions(command *cobra.Command) {
 			}
 		}
 		for _, tc := range scaffoldToolchains() {
-			add(tc.Channel)
+			add(tc.Component)
 			add(tc.ExactSelector())
 		}
-		for _, channel := range scaffoldChannels {
-			add(channel)
+		for _, component := range scaffoldComponents {
+			add(component)
 		}
 		add("system")
 		return out, cobra.ShellCompDirectiveNoFileComp
 	})
+	registerRuntimeCompletions(command)
 	_ = command.RegisterFlagCompletionFunc("launcher", func(_ *cobra.Command, _ []string, _ string) ([]string, cobra.ShellCompDirective) {
 		return []string{"ccache", "sccache", "none"}, cobra.ShellCompDirectiveNoFileComp
+	})
+}
+
+func registerRuntimeCompletions(command *cobra.Command) {
+	_ = command.RegisterFlagCompletionFunc("runtime", func(_ *cobra.Command, _ []string, _ string) ([]string, cobra.ShellCompDirective) {
+		return []string{"libcxx"}, cobra.ShellCompDirectiveNoFileComp
+	})
+	_ = command.RegisterFlagCompletionFunc("linkage", func(_ *cobra.Command, _ []string, _ string) ([]string, cobra.ShellCompDirective) {
+		return []string{"static", "shared"}, cobra.ShellCompDirectiveNoFileComp
 	})
 }
 

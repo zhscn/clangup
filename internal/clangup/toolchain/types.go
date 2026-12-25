@@ -7,18 +7,18 @@ type Object struct {
 }
 
 type ReleaseIdentity struct {
-	Channel string `json:"channel"`
-	Version string `json:"version"`
-	Release int    `json:"release"`
+	Component string `json:"component"`
+	Version   string `json:"version"`
+	Release   int    `json:"release"`
 }
 
 type Index struct {
-	Schema         string                  `json:"schema"`
-	DefaultChannel string                  `json:"default_channel"`
-	Channels       map[string]IndexChannel `json:"channels"`
+	Schema           string                    `json:"schema"`
+	DefaultComponent string                    `json:"default_component"`
+	Components       map[string]IndexComponent `json:"components"`
 }
 
-type IndexChannel struct {
+type IndexComponent struct {
 	Current  string         `json:"current"`
 	Releases []IndexRelease `json:"releases"`
 	Deleted  []string       `json:"deleted,omitempty"`

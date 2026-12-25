@@ -50,7 +50,7 @@ jobs:
       - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6
         with:
           go-version-file: go.mod
-      - run: CGO_ENABLED=0 go build -o out/bin/clangup ./cmd/clangup
+      - run: CGO_ENABLED=0 go build -o out/bin/cmk ./cmd/cmk
       - uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3
         if: runner.os == 'Linux'
         with:

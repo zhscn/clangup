@@ -27,7 +27,7 @@ func findInstalled(selector string) (*toolchain.InstallRecord, error) {
 			copy := record
 			return &copy, nil
 		}
-		matched := record.Channel == base || record.Version == base || record.Exact() == base
+		matched := record.Component == base || record.Version == base || record.Exact() == base
 		if matched && (exact == "" || exact == record.Exact()) {
 			matches = append(matches, record)
 		}
@@ -62,7 +62,7 @@ func removeMissingInstallRecords() error {
 // InstalledToolchain summarizes a validated local toolchain installation for
 // consumer discovery (such as `cmk init`).
 type InstalledToolchain struct {
-	Channel   string
+	Component string
 	Version   string
 	Release   int
 	Target    string
@@ -71,12 +71,12 @@ type InstalledToolchain struct {
 }
 
 func (t InstalledToolchain) ExactSelector() string {
-	return fmt.Sprintf("%s@%s-%d", t.Channel, t.Version, t.Release)
+	return fmt.Sprintf("%s@%s-%d", t.Component, t.Version, t.Release)
 }
 
 func (t InstalledToolchain) PreferredSelector() string {
 	if t.Status == toolchain.Current {
-		return t.Channel
+		return t.Component
 	}
 	return t.ExactSelector()
 }
@@ -91,14 +91,14 @@ func ListHostToolchains(target string) ([]InstalledToolchain, error) {
 	}
 	var out []InstalledToolchain
 	for _, record := range listWithStatus(records) {
-		if target != "" && record.Target != target {
+		if toolchain.KindOf(record.Component) != toolchain.Compiler || target != "" && record.Target != target {
 			continue
 		}
 		if !toolchain.IsInstalled(record.Prefix, record.ManifestSHA256, record.ArtifactSHA256) {
 			continue
 		}
 		out = append(out, InstalledToolchain{
-			Channel:   record.Channel,
+			Component: record.Component,
 			Version:   record.Version,
 			Release:   record.Release,
 			Target:    record.Target,
@@ -110,8 +110,8 @@ func ListHostToolchains(target string) ([]InstalledToolchain, error) {
 		if out[i].IsDefault != out[j].IsDefault {
 			return out[i].IsDefault
 		}
-		if out[i].Channel != out[j].Channel {
-			return out[i].Channel < out[j].Channel
+		if out[i].Component != out[j].Component {
+			return out[i].Component < out[j].Component
 		}
 		if cmp := compareNumericVersion(out[i].Version, out[j].Version); cmp != 0 {
 			return cmp > 0

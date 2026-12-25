@@ -1,7 +1,7 @@
 # Linux bootstrap image
 
 The [seed image](Dockerfile) supplies the compilers and runtimes needed to
-build all three Linux channels from an empty release bucket. It extends
+build all three Linux components from an empty release bucket. It extends
 `clangup-builder` with native GCC, a GCC-built Clang and the development
 packages for GCC. The x86-64 image also contains perf for BOLT sampling.
 
@@ -19,12 +19,12 @@ program through instrumentation, profile merging and ThinLTO recompilation.
 ## Updating the seed
 
 The seed has its own [version and checksum](version.env). When upgrading
-the Clang channels, update [the release inputs](../../channels/releases.json)
+the Clang components, update [the release inputs](../../distribution/releases.json)
 and keep the current seed as long as it can build the new sources and
 supply the runtimes required by the training workload. The seed compiler
 performs both the instrumented build and the final profile-guided build,
 so the seed's profiling runtime and `llvm-profdata` stay paired across
-channel upgrades.
+component upgrades.
 
 1. To upgrade the seed compiler, set `LLVM_VERSION` and `LLVM_SHA256` in
    `version.env` and reset `SEED_RELEASE` to 1. For an image rebuild with
@@ -32,13 +32,13 @@ channel upgrades.
 2. Run **clangup-seed image** on the revision containing those settings.
    Select the published `clangup-builder` revision to use as the base.
    Both platforms must finish before the workflow publishes the image index.
-3. Run the channel workflows from the same revision or a later one with
+3. Run the component workflows from the same revision or a later one with
    the same seed selection. The release workflow reads the image index once
    and passes each Linux target its platform digest. All stages of that
    target use the same digest, which also appears in `build-info.json`.
 
 Publishing a new seed leaves existing release archives intact. Increment
-the relevant channel release numbers when rebuilding those archives.
+the relevant component release numbers when rebuilding those archives.
 
 ## Local build
 

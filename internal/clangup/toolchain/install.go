@@ -8,7 +8,7 @@ import (
 	"github.com/zhscn/clangup/internal/clangup/archive"
 )
 
-func InstallArchive(filename, destination string, replace bool, channel string) error {
+func InstallArchive(filename, destination string, replace bool, component, target string) error {
 	destinationExists := false
 	if entries, err := os.ReadDir(destination); err == nil && len(entries) != 0 && !replace {
 		return fmt.Errorf("installation prefix is not empty: %s", destination)
@@ -29,12 +29,8 @@ func InstallArchive(filename, destination string, replace bool, channel string) 
 	if err := archive.Extract(filename, temporary, archive.Toolchain); err != nil {
 		return err
 	}
-	cc, cxx := CompilerPaths(channel)
-	for _, required := range []string{cc, cxx} {
-		info, err := os.Stat(filepath.Join(temporary, required))
-		if err != nil || !info.Mode().IsRegular() {
-			return fmt.Errorf("artifact is missing %s", required)
-		}
+	if err := checkPayload(temporary, component, target); err != nil {
+		return err
 	}
 	if replace {
 		if err := os.RemoveAll(destination); err != nil {

@@ -168,7 +168,7 @@ func runDoctorSmoke(check *doctorCheck, record *toolchain.InstallRecord) {
 		check.fail("write smoke source: %v", err)
 		return
 	}
-	_, cxx := toolchain.CompilerPaths(record.Channel)
+	_, cxx := toolchain.CompilerPaths(record.Component)
 	compiler := filepath.Join(record.Prefix, cxx)
 	trace, err := exec.Command(compiler, "-###", "-x", "c++", "/dev/null").CombinedOutput()
 	if err != nil {

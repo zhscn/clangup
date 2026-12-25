@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/zhscn/clangup/internal/clangup/toolchain"
+	"github.com/zhscn/clangup/internal/platform"
 )
 
 // Installing a resolved selector, and the result documents both the JSON
@@ -15,7 +16,7 @@ type ResolveResult struct {
 	Schema             string                  `json:"schema"`
 	RemoteStatus       toolchain.ReleaseStatus `json:"remote_status,omitempty"`
 	Selector           string                  `json:"selector"`
-	Channel            string                  `json:"channel"`
+	Component          string                  `json:"component"`
 	Version            string                  `json:"version"`
 	Release            int                     `json:"release"`
 	Target             string                  `json:"target"`
@@ -32,7 +33,7 @@ func (r *ResolveResult) CXXStdlib() string {
 
 type InstallResult struct {
 	Schema             string            `json:"schema"`
-	Channel            string            `json:"channel"`
+	Component          string            `json:"component"`
 	Version            string            `json:"version"`
 	Release            int               `json:"release"`
 	Target             string            `json:"target"`
@@ -40,9 +41,8 @@ type InstallResult struct {
 	ArtifactSHA256     string            `json:"artifact_sha256"`
 	DriverRequirements []string          `json:"driver_requirements"`
 	Prefix             string            `json:"prefix"`
-	CC                 string            `json:"cc"`
-	CXX                string            `json:"cxx"`
-	ToolchainFile      string            `json:"toolchain_file,omitempty"`
+	CC                 string            `json:"cc,omitempty"`
+	CXX                string            `json:"cxx,omitempty"`
 	StdlibModulesJSON  string            `json:"stdlib_modules_json,omitempty"`
 	Tools              map[string]string `json:"tools,omitempty"`
 	Driver             toolchain.Driver  `json:"driver"`
@@ -54,29 +54,29 @@ func Ensure(selector, target string) (*ResolveResult, error) {
 	return consumerResult(selector, "", target, true)
 }
 
-// Locate is read-only. Use the cached channel head for floating selectors
+// Locate is read-only. Use the cached component head for floating selectors
 // and always prefer an intact installation, even after upstream deletion.
 // A missing installation returns nil.
 func Locate(selector, target string) (*ResolveResult, error) {
 	name, exact, _ := strings.Cut(selector, "@")
 	index, _ := toolchain.LoadIndex()
-	var channel toolchain.IndexChannel
+	var component toolchain.IndexComponent
 	if index != nil {
 		if name == "" {
-			name = index.DefaultChannel
+			name = index.DefaultComponent
 		}
-		channel = index.Channels[name]
+		component = index.Components[name]
 	}
 	if exact == "" {
-		exact = channel.Current
+		exact = component.Current
 	}
 	record, err := installedExact(name+"@"+exact, target)
 	if err != nil {
 		return nil, err
 	}
 	if record == nil {
-		if _, status := channel.Lookup(exact); status == toolchain.Deleted {
-			return nil, &DeletedReleaseError{name, exact, channel.Current}
+		if _, status := component.Lookup(exact); status == toolchain.Deleted {
+			return nil, &DeletedReleaseError{name, exact, component.Current}
 		}
 		return nil, nil
 	}
@@ -92,8 +92,8 @@ func Locate(selector, target string) (*ResolveResult, error) {
 // disagree about what a resolve result contains.
 func resolveResultFor(selector string, record *toolchain.InstallRecord) *ResolveResult {
 	return &ResolveResult{
-		Schema: "clangup.resolve/v1", Selector: selector,
-		Channel: record.Channel, Version: record.Version, Release: record.Release, Target: record.Target,
+		Schema: "clangup.resolve/v2", Selector: selector,
+		Component: record.Component, Version: record.Version, Release: record.Release, Target: record.Target,
 		ManifestSHA256: record.ManifestSHA256, ArtifactSHA256: record.ArtifactSHA256,
 		DriverRequirements: record.DriverRequirements, Driver: record.Driver,
 	}
@@ -111,7 +111,7 @@ func installSelector(selector, prefix, target string, force bool) (*InstallResul
 			return nil, err
 		}
 		if record != nil {
-			if err := ensureFirstDefault(record.Prefix); err != nil {
+			if err := ensureFirstDefault(record); err != nil {
 				return nil, err
 			}
 			return installationResult(record), nil
@@ -131,7 +131,7 @@ func (selected *selection) install(client *toolchain.Client, opts installOptions
 		if err != nil {
 			return nil, err
 		}
-		prefix = filepath.Join(root, "toolchains", selected.channel, selected.exact, selected.artifact.Target)
+		prefix = selected.record("").Destination(root)
 	}
 	prefix, err := filepath.Abs(prefix)
 	if err != nil {
@@ -142,7 +142,7 @@ func (selected *selection) install(client *toolchain.Client, opts installOptions
 		if err := toolchain.RecordInstall(record); err != nil {
 			return nil, err
 		}
-		if err := ensureFirstDefault(prefix); err != nil {
+		if err := ensureFirstDefault(&record); err != nil {
 			return nil, err
 		}
 		return installationResult(&record), nil
@@ -151,14 +151,14 @@ func (selected *selection) install(client *toolchain.Client, opts installOptions
 	if err != nil {
 		return nil, err
 	}
-	if err := toolchain.InstallArchive(archive, prefix, force, record.Channel); err != nil {
+	if err := toolchain.InstallArchive(archive, prefix, force, record.Component, record.Target); err != nil {
 		return nil, err
 	}
 	if err := toolchain.RecordInstall(record); err != nil {
 		_ = os.RemoveAll(prefix)
 		return nil, err
 	}
-	if err := ensureFirstDefault(prefix); err != nil {
+	if err := ensureFirstDefault(&record); err != nil {
 		return nil, err
 	}
 	return installationResult(&record), nil
@@ -169,14 +169,19 @@ func (selected *selection) install(client *toolchain.Client, opts installOptions
 // compilers, whichever tools the artifact shipped, and the toolchain
 // file if it has one.
 func installationResult(record *toolchain.InstallRecord) *InstallResult {
-	cc, cxx := toolchain.CompilerPaths(record.Channel)
+	cc, cxx := toolchain.CompilerPaths(record.Component)
 	result := &InstallResult{
-		Schema: "clangup.install/v1", Channel: record.Channel, Version: record.Version,
+		Schema: "clangup.install/v2", Component: record.Component, Version: record.Version,
 		Release: record.Release, Target: record.Target, ManifestSHA256: record.ManifestSHA256,
 		ArtifactSHA256: record.ArtifactSHA256, DriverRequirements: record.DriverRequirements,
 		Prefix: record.Prefix, CC: filepath.Join(record.Prefix, cc),
 		CXX: filepath.Join(record.Prefix, cxx), Driver: record.Driver,
 		Tools: map[string]string{},
+	}
+	if toolchain.KindOf(record.Component) != toolchain.Compiler {
+		result.CC = ""
+		result.CXX = ""
+		return result
 	}
 	tools := installedTools()
 	if cc == "bin/gcc" {
@@ -186,9 +191,6 @@ func installationResult(record *toolchain.InstallRecord) *InstallResult {
 		if path := filepath.Join(record.Prefix, "bin", executable); fileExists(path) {
 			result.Tools[name] = path
 		}
-	}
-	if path := filepath.Join(record.Prefix, "toolchain.cmake"); fileExists(path) {
-		result.ToolchainFile = path
 	}
 	if record.Driver.CXXStdlib.Name == "libc++" {
 		if path := filepath.Join(record.Prefix, "lib", "libc++.modules.json"); fileExists(path) {
@@ -212,7 +214,11 @@ func fileExists(path string) bool {
 	return err == nil && info.Mode().IsRegular()
 }
 
-func ensureFirstDefault(prefix string) error {
+func ensureFirstDefault(r *toolchain.InstallRecord) error {
+	if toolchain.KindOf(r.Component) != toolchain.Compiler || r.Target != platform.HostTarget() {
+		return nil
+	}
+	prefix := r.Prefix
 	state, err := toolchain.LoadDefault()
 	if err != nil {
 		return err

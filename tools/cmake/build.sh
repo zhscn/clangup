@@ -2,8 +2,7 @@
 # Run from the clangup root with an upstream checkout in out/src.
 set -euo pipefail
 
-./out/bin/clangup install libcxx
-prefix=$(./out/bin/clangup path libcxx)
+prefix=$(./out/bin/cmk toolchain clang --runtime libcxx)
 export CC="$prefix/bin/clang" CXX="$prefix/bin/clang++"
 stage="$PWD/out/stage"
 target="out/targets/${TRIPLE:?}"

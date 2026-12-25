@@ -27,11 +27,10 @@ jobs:
           export PATH="$RUNNER_TEMP/bin:$PATH"
           mkdir -p "$RUNNER_TEMP/bin"
           CGO_ENABLED=0 go build -trimpath -o "$RUNNER_TEMP/bin/" ./cmd/...
-          clangup install libcxx
-          clangup default libcxx
+          prefix=$(cmk toolchain clang --runtime libcxx)
           echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
-          echo "$(clangup path libcxx)/bin" >> "$GITHUB_PATH"
-          for tool in cmake@4.5.1 ninja@1.13.2; do
+          echo "$prefix/bin" >> "$GITHUB_PATH"
+          for tool in cmake@4.5.2 ninja@1.13.2; do
             exe="$(clangup tool install "$tool")"
             "$exe" --version
             dirname "$exe" >> "$GITHUB_PATH"
@@ -55,8 +54,11 @@ jobs:
         env:
           CMK_TEMPLATE_DIR: ${{ github.workspace }}/templates
         run: |
-          cmk new hello -y --toolchain libcxx --launcher none --asan
+          cmk new hello -y --toolchain clang --runtime libcxx --launcher none --asan
           cd hello
           cmk run hello
           cmk test --locked
           cmk run -c Asan hello
+      - name: Check ARM64 module scanning in a CMake recipe
+        if: runner.os == 'Linux' && runner.arch == 'X64'
+        run: bash .github/scripts/verify-cross-recipe.sh

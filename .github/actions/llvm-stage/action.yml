@@ -36,7 +36,7 @@ runs:
         password: ${{ github.token }}
     - name: Download LLVM source
       shell: bash
-      run: python3 channels/build/release.py "$CHANNEL" --download .cache/sources/llvm-project.tar.xz
+      run: python3 distribution/build/release.py "$COMPONENT" --download .cache/sources/llvm-project.tar.xz
     - name: Run ${{ inputs.stage }}
       shell: bash
       env:
@@ -45,7 +45,7 @@ runs:
       run: bash .github/scripts/llvm-stage.sh
     - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
       with:
-        name: ${{ env.CHANNEL }}-${{ inputs.artifact }}-${{ env.TARGET }}
+        name: ${{ env.COMPONENT }}-${{ inputs.artifact }}-${{ env.TARGET }}
         path: out/stage/
         compression-level: 0
         if-no-files-found: error

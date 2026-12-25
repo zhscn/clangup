@@ -40,7 +40,14 @@ func installDirect(file, location, prefix, explicitTarget string, force bool) (*
 	if err := decoder.Decode(&manifest); err != nil {
 		return nil, fmt.Errorf("decode artifact manifest: %w", err)
 	}
-	if manifest.Schema != "clangup.artifact/v1" || manifest.Release.Channel == "" || manifest.Release.Version == "" || manifest.Release.Release < 1 || manifest.Artifact.Size < 0 || len(manifest.Artifact.SHA256) != 64 {
+	release := manifest.Release
+	selector := fmt.Sprintf("%s@%s-%d", release.Component, release.Version, release.Release)
+	if err := toolchain.ValidateSelector(selector, toolchain.KindOf(release.Component)); err != nil {
+		return nil, err
+	}
+	decoded, err := hex.DecodeString(manifest.Artifact.SHA256)
+	if manifest.Schema != "clangup.artifact/v2" || !toolchain.Supports(release.Component, manifest.RuntimeRequirements.Triple) ||
+		manifest.Artifact.Size <= 0 || err != nil || len(decoded) != sha256.Size {
 		return nil, fmt.Errorf("invalid artifact manifest")
 	}
 	if explicitTarget != "" && explicitTarget != manifest.RuntimeRequirements.Triple {
@@ -69,28 +76,28 @@ func installDirect(file, location, prefix, explicitTarget string, force bool) (*
 		return nil, fmt.Errorf("artifact identity differs from manifest")
 	}
 	manifestDigest := sha256.Sum256(manifestContents)
-	channel := manifest.Release.Channel
-	exact := fmt.Sprintf("%s-%d", manifest.Release.Version, manifest.Release.Release)
+	component := manifest.Release.Component
+	record := manifestRecord(&manifest, "", hex.EncodeToString(manifestDigest[:]))
 	if prefix == "" {
 		root, err := toolchain.DataRoot()
 		if err != nil {
 			return nil, err
 		}
-		prefix = filepath.Join(root, "toolchains", channel, exact, manifest.RuntimeRequirements.Triple)
+		prefix = record.Destination(root)
 	}
 	prefix, err = filepath.Abs(prefix)
 	if err != nil {
 		return nil, err
 	}
-	if err := toolchain.InstallArchive(archive, prefix, force, channel); err != nil {
+	if err := toolchain.InstallArchive(archive, prefix, force, component, record.Target); err != nil {
 		return nil, err
 	}
-	record := manifestRecord(&manifest, prefix, hex.EncodeToString(manifestDigest[:]))
+	record.Prefix = prefix
 	if err := toolchain.RecordInstall(record); err != nil {
 		_ = os.RemoveAll(prefix)
 		return nil, err
 	}
-	if err := ensureFirstDefault(prefix); err != nil {
+	if err := ensureFirstDefault(&record); err != nil {
 		return nil, err
 	}
 	return installationResult(&record), nil

@@ -152,7 +152,7 @@ func newRootCommand(version string, rawArgs ...string) *cobra.Command {
 	}
 	root.Flags().BoolVarP(&showVersion, "version", "V", false, "Print the cmk version")
 	root.AddCommand(
-		newNewCommand(), newInitCommand(), newSyncCommand(), newUpdateCommand(),
+		newNewCommand(), newInitCommand(), newToolchainCommand(), newSyncCommand(), newUpdateCommand(),
 		newAddCommand(), newDevCommand(), newConfigCommand(), newBuildCommand(rawArgs...),
 		newEnsureConfiguredCommand(),
 		newRunCommand(rawArgs...), newTestCommand(), newInstallCommand(), newTUCommand(), newPrepareCommand(),
@@ -180,6 +180,8 @@ func newNewCommand() *cobra.Command {
 	}
 	flags := command.Flags()
 	flags.BoolVarP(&options.Yes, "yes", "y", false, "Accept detected defaults without prompting")
+	flags.StringVar(&options.Runtime, "runtime", "", "Target runtime selector (libcxx for managed Clang)")
+	flags.StringVar(&options.Linkage, "linkage", "", "Runtime linkage for GCC or Clang with libcxx (static or shared)")
 	flags.StringVar(&options.Toolchain, "toolchain", "", "Toolchain selector (or 'system')")
 	flags.StringVar(&options.Launcher, "launcher", "", "Compiler launcher (ccache, sccache, or 'none')")
 	flags.BoolVar(&options.Asan, "asan", true, "Include an Asan build configuration")
@@ -208,6 +210,8 @@ func newInitCommand() *cobra.Command {
 	flags := command.Flags()
 	flags.BoolVarP(&options.Force, "force", "f", false, "Overwrite an existing cmk.yaml")
 	flags.BoolVarP(&options.Yes, "yes", "y", false, "Accept detected defaults without prompting")
+	flags.StringVar(&options.Runtime, "runtime", "", "Target runtime selector (libcxx for managed Clang)")
+	flags.StringVar(&options.Linkage, "linkage", "", "Runtime linkage for GCC or Clang with libcxx (static or shared)")
 	flags.StringVar(&options.Toolchain, "toolchain", "", "Toolchain selector (or 'system')")
 	flags.StringVar(&options.Launcher, "launcher", "", "Compiler launcher (ccache, sccache, or 'none')")
 	flags.BoolVar(&options.Asan, "asan", false, "Include an Asan build configuration")
@@ -238,9 +242,9 @@ func newUpdateCommand() *cobra.Command {
 		Short: "Refresh locked versions or upgrade the project toolchain",
 		Long: `Run cmk update to refresh cmk.lock while keeping exact versions in cmk.yaml.
 
-Run cmk update toolchain to install the current release of the host's channel.
+Run cmk update toolchain to install the current release of the host's component.
 If cmk.yaml pins an exact release, cmk also updates the matching selector.
-A floating channel stays floating. Only the host's toolchain pin changes in cmk.lock.`,
+A floating component stays floating. Only the host's toolchain pin changes in cmk.lock.`,
 		Args:              cobra.ArbitraryArgs,
 		ValidArgsFunction: completeDepNames(true),
 		RunE: func(_ *cobra.Command, args []string) error {

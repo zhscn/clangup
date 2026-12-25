@@ -1,0 +1,150 @@
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+import release
+
+
+class ReleaseTest(unittest.TestCase):
+    def test_components_share_build_scripts_by_compiler_family(self):
+        self.assertEqual(set(release.COMPONENTS), {"clang", "gcc"})
+        for component in release.COMPONENTS:
+            for system in ("linux", "macos"):
+                self.assertTrue(
+                    (release.script_dir(component) / f"build-{system}.sh").is_file()
+                )
+
+    def test_sdk_targets_follow_the_libc_baseline(self):
+        self.assertEqual(
+            release.ARTIFACTS["libcxx"],
+            set(release.SYSROOTS) | {"arm64-apple-darwin"},
+        )
+        for triple, root in release.SYSROOTS.items():
+            with self.subTest(target=triple):
+                spec = release.resolve("libcxx", triple)
+                self.assertEqual(spec["runtime_requirements"]["triple"], triple)
+                self.assertEqual(
+                    spec["source"]["sysroot"], release.resolve(root, triple)["release"]
+                )
+                self.assertEqual(
+                    spec["release"]["version"], release.release_pins("clang")["version"]
+                )
+                self.assertFalse(spec["driver"])
+        with self.assertRaises(SystemExit):
+            release.resolve("el7", "aarch64-unknown-linux-gnu")
+        with self.assertRaises(SystemExit):
+            release.resolve("clang", "x86_64-unknown-linux-musl")
+
+    def test_linux_driver_and_host_requirements(self):
+        for component in release.COMPONENTS:
+            for triple, (os_name, arch) in release.TARGETS.items():
+                if os_name != "linux":
+                    continue
+                with self.subTest(component=component, triple=triple):
+                    spec = release.resolve(component, triple)
+                    x86 = arch == "x86_64"
+                    gcc = component == "gcc"
+                    self.assertEqual(spec["release"]["component"], component)
+                    self.assertEqual(
+                        spec["optimization"],
+                        {
+                            "pgo": True,
+                            "bolt": not gcc and x86,
+                        },
+                    )
+                    host = spec["runtime_requirements"]
+                    self.assertEqual(
+                        host["libc"]["min_version"], "2.17" if x86 else "2.28"
+                    )
+                    self.assertEqual(
+                        host["cpu_isa"],
+                        "armv8-a" if not x86 else "x86-64",
+                    )
+                    self.assertEqual(bool(spec["source"]["patches"]), not gcc)
+                    driver = spec["driver"]
+                    self.assertEqual(
+                        driver["cxx_stdlib"]["name"],
+                        "libstdc++" if gcc else "system",
+                    )
+                    self.assertEqual(driver["linker"], "system")
+
+    def test_macos_sdk_and_patches(self):
+        for component in release.COMPONENTS:
+            spec = release.resolve(component, "arm64-apple-darwin")
+            gcc = component == "gcc"
+            self.assertEqual(
+                spec["runtime_requirements"]["min_macos_version"],
+                "14.0" if gcc else "11.0",
+            )
+            driver = spec["driver"]
+            expected = {
+                "clang": ("system", "system"),
+                "gcc": ("libstdc++", "shared"),
+            }
+            name, linkage = expected[component]
+            self.assertEqual(driver["cxx_stdlib"], {"name": name, "linkage": linkage})
+            self.assertEqual(driver["linker"], "system")
+            if not gcc:
+                self.assertEqual(driver["unwindlib"], "system")
+                self.assertEqual(driver["rtlib"], "compiler-rt")
+            patches = spec["source"]["patches"]
+            self.assertTrue(patches)
+            if not gcc:
+                linux = release.resolve(component, "x86_64-unknown-linux-gnu")
+                linux_patches = linux["source"]["patches"]
+                self.assertEqual(linux_patches[:-1], patches)
+                self.assertEqual(
+                    linux_patches[-1]["name"], "0001-clang-linux-libcxx-manifest.patch"
+                )
+            self.assertEqual(spec["optimization"], {"pgo": True, "bolt": False})
+
+    def test_rejects_invalid_release_inputs(self):
+        for key, value in [
+            ("version", "main"),
+            ("sha256", "invalid"),
+            ("releases", {"clang": 0}),
+            ("patches", {"linx": []}),
+            ("patches", {"common": "invalid"}),
+            (
+                "patches",
+                {
+                    "common": ["0001-clang-linux-libcxx-manifest.patch"],
+                    "linux": ["0001-clang-linux-libcxx-manifest.patch"],
+                },
+            ),
+            ("typo", 1),
+        ]:
+            pins = release.load_json(release.ROOT / "releases.json")
+            pins["llvm"][key] = value
+            with (
+                self.subTest(key=key, value=value),
+                patch.object(release, "load_json", return_value=pins),
+                self.assertRaises(SystemExit),
+            ):
+                release.resolve("clang", "x86_64-unknown-linux-gnu")
+
+    def test_patch_digest_tracks_contents_and_rejects_invalid_paths(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            pins = release.load_json(release.ROOT / "releases.json")
+            (root / "patches").mkdir()
+
+            def resolve(names):
+                pins["llvm"]["patches"] = {"linux": names}
+                release.write_json(root / "releases.json", pins)
+                with patch.object(release, "ROOT", root):
+                    return release.resolve("clang", "x86_64-unknown-linux-gnu")
+
+            path = root / "patches/fix.patch"
+            path.write_bytes(b"first")
+            before = resolve([path.name])
+            path.write_bytes(b"second")
+            self.assertNotEqual(before, resolve([path.name]))
+            for names in [
+                ["../releases.json"],
+                ["missing.patch"],
+                [path.name, path.name],
+            ]:
+                with self.assertRaises(SystemExit):
+                    resolve(names)

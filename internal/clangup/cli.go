@@ -8,6 +8,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/zhscn/clangup/internal/clangup/toolchain"
+	"github.com/zhscn/clangup/internal/platform"
 )
 
 // Command definitions. Each one parses flags, calls the engine
@@ -16,7 +17,7 @@ import (
 
 func newUpdateCommand() *cobra.Command {
 	var format string
-	command := &cobra.Command{Use: "update", Short: "Refresh the clangup channel index", Args: cobra.NoArgs, RunE: func(command *cobra.Command, _ []string) error {
+	command := &cobra.Command{Use: "update", Short: "Refresh the clangup component index", Args: cobra.NoArgs, RunE: func(command *cobra.Command, _ []string) error {
 		if err := validateOutputFormat(format); err != nil {
 			return invalidRequest(err)
 		}
@@ -25,9 +26,9 @@ func newUpdateCommand() *cobra.Command {
 			return invalidRepository(err)
 		}
 		if format == "json" {
-			return writeJSON(command, map[string]any{"schema": "clangup.update/v1", "channels": index.Channels})
+			return writeJSON(command, map[string]any{"schema": "clangup.update/v1", "components": index.Components})
 		}
-		fmt.Fprintf(command.OutOrStdout(), "updated: %d channels\n", len(index.Channels))
+		fmt.Fprintf(command.OutOrStdout(), "updated: %d components\n", len(index.Components))
 		return nil
 	}}
 	command.Flags().StringVar(&format, "format", "text", outputFormatHelp)
@@ -37,7 +38,7 @@ func newUpdateCommand() *cobra.Command {
 func newInstallCommand() *cobra.Command {
 	var prefix, target, format, file, location string
 	var force bool
-	command := &cobra.Command{Use: "install [channel[@version-release]]", Short: "Install a toolchain", Args: cobra.MaximumNArgs(1), RunE: func(command *cobra.Command, args []string) error {
+	command := &cobra.Command{Use: "install [component[@version-release]]", Short: "Install a compiler, runtime or sysroot", Args: cobra.MaximumNArgs(1), RunE: func(command *cobra.Command, args []string) error {
 		if err := validateOutputFormat(format); err != nil {
 			return invalidRequest(err)
 		}
@@ -45,7 +46,7 @@ func newInstallCommand() *cobra.Command {
 			return invalidRequest(fmt.Errorf("--file and --url are mutually exclusive"))
 		}
 		if (file != "" || location != "") && len(args) != 0 {
-			return invalidRequest(fmt.Errorf("local or URL installation does not accept a channel selector"))
+			return invalidRequest(fmt.Errorf("local or URL installation does not accept a component selector"))
 		}
 		if file != "" || location != "" {
 			result, err := installDirect(file, location, prefix, target, force)
@@ -77,7 +78,7 @@ func writeInstallResult(command *cobra.Command, result *InstallResult, format st
 	if format == "json" {
 		return writeJSON(command, result)
 	}
-	fmt.Fprintf(command.OutOrStdout(), "installed: %s@%s-%d (%s) -> %s\n", result.Channel, result.Version, result.Release, result.Target, result.Prefix)
+	fmt.Fprintf(command.OutOrStdout(), "installed: %s@%s-%d (%s) -> %s\n", result.Component, result.Version, result.Release, result.Target, result.Prefix)
 	return nil
 }
 
@@ -92,7 +93,7 @@ func newEnsureCommand() *cobra.Command { return newConsumerCommand("ensure", tru
 func newConsumerCommand(name string, ensure bool) *cobra.Command {
 	var prefix, target, format string
 	command := &cobra.Command{
-		Use:    name + " <channel[@version-release]>",
+		Use:    name + " <component[@version-release]>",
 		Short:  "Resolve an exact toolchain for build-system consumers",
 		Hidden: true,
 		Args:   cobra.ExactArgs(1),
@@ -111,7 +112,7 @@ func newConsumerCommand(name string, ensure bool) *cobra.Command {
 				fmt.Fprintln(command.OutOrStdout(), result.Install.Prefix)
 				return nil
 			}
-			fmt.Fprintf(command.OutOrStdout(), "%s@%s-%d\t%s\n", result.Channel, result.Version, result.Release, result.Target)
+			fmt.Fprintf(command.OutOrStdout(), "%s@%s-%d\t%s\n", result.Component, result.Version, result.Release, result.Target)
 			return nil
 		},
 	}
@@ -122,7 +123,7 @@ func newConsumerCommand(name string, ensure bool) *cobra.Command {
 }
 
 // consumerResult answers resolve/ensure. An already-installed exact
-// selector is served from its install record — no channel index, so no
+// selector is served from its install record — no component index, so no
 // network — unless an explicit --prefix asks for a fresh installation
 // somewhere else.
 func consumerResult(selector, prefix, target string, ensure bool) (*ResolveResult, error) {
@@ -148,7 +149,7 @@ func consumerResult(selector, prefix, target string, ensure bool) (*ResolveResul
 func newPathCommand() *cobra.Command {
 	var target, format string
 	command := &cobra.Command{
-		Use:    "path <channel[@version-release]>",
+		Use:    "path <component[@version-release]>",
 		Short:  "Print an installed toolchain path",
 		Hidden: true,
 		Args:   cobra.ExactArgs(1),
@@ -165,12 +166,12 @@ func newPathCommand() *cobra.Command {
 			}
 			if format == "json" {
 				return writeJSON(command, map[string]any{
-					"schema":  "clangup.path/v1",
-					"prefix":  result.Install.Prefix,
-					"channel": result.Channel,
-					"version": result.Version,
-					"release": result.Release,
-					"target":  result.Target,
+					"schema":    "clangup.path/v2",
+					"prefix":    result.Install.Prefix,
+					"component": result.Component,
+					"version":   result.Version,
+					"release":   result.Release,
+					"target":    result.Target,
 				})
 			}
 			fmt.Fprintln(command.OutOrStdout(), result.Install.Prefix)
@@ -186,8 +187,8 @@ func newListCommand() *cobra.Command {
 	var remote, all bool
 	var format string
 	command := &cobra.Command{
-		Use:   "list [channel]",
-		Short: "List installed or available toolchains",
+		Use:   "list [component]",
+		Short: "List installed or available components",
 		Args:  cobra.MaximumNArgs(1),
 		RunE: func(command *cobra.Command, args []string) error {
 			if err := validateOutputFormat(format); err != nil {
@@ -197,10 +198,10 @@ func newListCommand() *cobra.Command {
 				return invalidRequest(fmt.Errorf("--all requires --remote"))
 			}
 			if len(args) == 1 && !remote {
-				return invalidRequest(fmt.Errorf("channel argument requires --remote"))
+				return invalidRequest(fmt.Errorf("component argument requires --remote"))
 			}
 			if len(args) == 1 && all {
-				return invalidRequest(fmt.Errorf("--all cannot be combined with a channel argument"))
+				return invalidRequest(fmt.Errorf("--all cannot be combined with a component argument"))
 			}
 			if !remote {
 				return writeInstalledToolchains(command, format)
@@ -210,22 +211,22 @@ func newListCommand() *cobra.Command {
 				return invalidRepository(err)
 			}
 			if len(args) == 1 {
-				channel, ok := index.Channels[args[0]]
+				component, ok := index.Components[args[0]]
 				if !ok {
-					return invalidRequest(fmt.Errorf("channel not found: %s", args[0]))
+					return invalidRequest(fmt.Errorf("component not found: %s", args[0]))
 				}
 				if format == "json" {
 					return writeJSON(command, struct {
-						Schema  string `json:"schema"`
-						Channel string `json:"channel"`
-						toolchain.IndexChannel
-					}{"clangup.channel-show/v1", args[0], channel})
+						Schema    string `json:"schema"`
+						Component string `json:"component"`
+						toolchain.IndexComponent
+					}{"clangup.component-show/v1", args[0], component})
 				}
-				fmt.Fprintf(command.OutOrStdout(), "%s\tcurrent %s\n", args[0], channel.Current)
-				for _, release := range channel.Releases {
+				fmt.Fprintf(command.OutOrStdout(), "%s\tcurrent %s\n", args[0], component.Current)
+				for _, release := range component.Releases {
 					exact := release.Exact()
 					marker := "  "
-					if exact == channel.Current {
+					if exact == component.Current {
 						marker = "* "
 					}
 					fmt.Fprintln(command.OutOrStdout(), marker+exact)
@@ -233,28 +234,28 @@ func newListCommand() *cobra.Command {
 				return nil
 			}
 			if !all {
-				names := make([]string, 0, len(index.Channels))
-				for name := range index.Channels {
+				names := make([]string, 0, len(index.Components))
+				for name := range index.Components {
 					names = append(names, name)
 				}
 				sort.Strings(names)
 				if format == "json" {
-					return writeJSON(command, map[string]any{"schema": "clangup.channel-list/v1", "default": index.DefaultChannel, "channels": index.Channels})
+					return writeJSON(command, map[string]any{"schema": "clangup.component-list/v1", "default": index.DefaultComponent, "components": index.Components})
 				}
 				for _, name := range names {
 					marker := "  "
-					if name == index.DefaultChannel {
+					if name == index.DefaultComponent {
 						marker = "* "
 					}
-					fmt.Fprintf(command.OutOrStdout(), "%s%s\t%s\n", marker, name, index.Channels[name].Current)
+					fmt.Fprintf(command.OutOrStdout(), "%s%s\t%s\n", marker, name, index.Components[name].Current)
 				}
 				return nil
 			}
 			var lines []string
-			for name, channel := range index.Channels {
-				for _, release := range channel.Releases {
+			for name, component := range index.Components {
+				for _, release := range component.Releases {
 					marker := "  "
-					if release.Exact() == channel.Current {
+					if release.Exact() == component.Current {
 						marker = "* "
 					}
 					lines = append(lines, fmt.Sprintf("%s%s@%s-%d", marker, name, release.Version, release.Release))
@@ -270,8 +271,8 @@ func newListCommand() *cobra.Command {
 			return nil
 		},
 	}
-	command.Flags().BoolVar(&remote, "remote", false, "list channels or releases from the channel index")
-	command.Flags().BoolVar(&all, "all", false, "include all indexed releases across channels")
+	command.Flags().BoolVar(&remote, "remote", false, "list components or releases from the component index")
+	command.Flags().BoolVar(&all, "all", false, "include all indexed releases across components")
 	command.Flags().StringVar(&format, "format", "text", outputFormatHelp)
 	return command
 }
@@ -283,10 +284,10 @@ func writeInstalledToolchains(command *cobra.Command, format string) error {
 	}
 	records := listWithStatus(installed)
 	if format == "json" {
-		return writeJSON(command, map[string]any{"schema": "clangup.toolchain-list/v1", "default_prefix": defaultPrefix, "toolchains": records})
+		return writeJSON(command, map[string]any{"schema": "clangup.install-list/v2", "default_prefix": defaultPrefix, "components": records})
 	}
 	if len(records) == 0 {
-		fmt.Fprintln(command.OutOrStdout(), "no toolchains installed")
+		fmt.Fprintln(command.OutOrStdout(), "no components installed")
 		return nil
 	}
 	for _, record := range records {
@@ -308,6 +309,9 @@ func newDefaultCommand() *cobra.Command {
 		record, err := findInstalled(args[0])
 		if err != nil {
 			return invalidRequest(err)
+		}
+		if toolchain.KindOf(record.Component) != toolchain.Compiler || record.Target != platform.HostTarget() {
+			return invalidRequest(fmt.Errorf("select a compiler for %s", platform.HostTarget()))
 		}
 		if err := toolchain.SetDefault(record.Prefix); err != nil {
 			return installFailure(err)

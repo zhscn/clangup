@@ -14,24 +14,24 @@ import (
 	"github.com/zhscn/clangup/internal/platform"
 )
 
-// Resolving a selector to an exact release: the channel index, the
+// Resolving a selector to an exact release: the component index, the
 // release document, and the artifact matching this host. No cobra here —
 // the CLI in cli.go is a thin caller.
 
 // DeletedReleaseError is returned only for an explicit deletion in the
-// channel index. A missing object can also indicate a publishing problem.
+// component index. A missing object can also indicate a publishing problem.
 type DeletedReleaseError struct {
-	Channel, Exact, Current string
+	Component, Exact, Current string
 }
 
 func (e *DeletedReleaseError) Error() string {
-	return fmt.Sprintf("%s@%s was deleted upstream (current release: %s@%s)", e.Channel, e.Exact, e.Channel, e.Current)
+	return fmt.Sprintf("%s@%s was deleted upstream (current release: %s@%s)", e.Component, e.Exact, e.Component, e.Current)
 }
 
 type selection struct {
-	channel, exact, base string
-	artifact             *toolchain.Artifact
-	manifest             *toolchain.Manifest
+	component, exact, base string
+	artifact               *toolchain.Artifact
+	manifest               *toolchain.Manifest
 }
 
 // record is the install record this selection installs to prefix: the
@@ -43,7 +43,7 @@ func (s *selection) record(prefix string) toolchain.InstallRecord {
 
 func manifestRecord(m *toolchain.Manifest, prefix, digest string) toolchain.InstallRecord {
 	return toolchain.InstallRecord{
-		Channel: m.Release.Channel, Version: m.Release.Version, Release: m.Release.Release,
+		Component: m.Release.Component, Version: m.Release.Version, Release: m.Release.Release,
 		Target: m.RuntimeRequirements.Triple, Prefix: prefix,
 		ManifestSHA256: digest, ArtifactSHA256: m.Artifact.SHA256,
 		CPUISA:             m.RuntimeRequirements.CPUISA,
@@ -60,7 +60,7 @@ func indexForSelector(client *toolchain.Client, selector string) (*toolchain.Ind
 		return client.SyncIndex()
 	}
 	if index, err := toolchain.LoadIndex(); err == nil {
-		if _, status := index.Channels[name].Lookup(exact); status != toolchain.Unknown {
+		if _, status := index.Components[name].Lookup(exact); status != toolchain.Unknown {
 			return index, nil
 		}
 	}
@@ -87,23 +87,23 @@ func resolveRemote(selector, target string, install *installOptions) (*ResolveRe
 }
 
 func resolveFromIndex(client *toolchain.Client, index *toolchain.Index, selector, target string, install *installOptions) (*ResolveResult, error) {
-	channelName, exact, _ := strings.Cut(selector, "@")
-	if channelName == "" {
-		channelName = index.DefaultChannel
+	componentName, exact, _ := strings.Cut(selector, "@")
+	if componentName == "" {
+		componentName = index.DefaultComponent
 	}
-	channel, ok := index.Channels[channelName]
+	component, ok := index.Components[componentName]
 	if !ok {
-		return nil, fmt.Errorf("channel not found: %s", channelName)
+		return nil, fmt.Errorf("component not found: %s", componentName)
 	}
 	if exact == "" {
-		exact = channel.Current
+		exact = component.Current
 	}
-	selected, status := channel.Lookup(exact)
+	selected, status := component.Lookup(exact)
 	switch status {
 	case toolchain.Deleted:
-		return nil, &DeletedReleaseError{channelName, exact, channel.Current}
+		return nil, &DeletedReleaseError{componentName, exact, component.Current}
 	case toolchain.Unknown:
-		return nil, fmt.Errorf("release not found: %s@%s", channelName, exact)
+		return nil, fmt.Errorf("release not found: %s@%s", componentName, exact)
 	}
 	base, err := toolchain.BaseURL(toolchain.IndexURL())
 	if err != nil {
@@ -117,14 +117,14 @@ func resolveFromIndex(client *toolchain.Client, index *toolchain.Index, selector
 	if err := client.JSON(location, &release); err != nil {
 		return nil, err
 	}
-	if release.Schema != "clangup.release/v1" || release.Release.Channel != channelName || release.Release.Version != selected.Version || release.Release.Release != selected.Release {
+	if release.Schema != "clangup.release/v2" || release.Release.Component != componentName || release.Release.Version != selected.Version || release.Release.Release != selected.Release {
 		return nil, fmt.Errorf("release identity mismatch")
 	}
 	artifact, manifest, err := selectArtifact(client, base, &release, target)
 	if err != nil {
 		return nil, err
 	}
-	sel := selection{channel: channelName, exact: exact, artifact: artifact, manifest: manifest, base: base}
+	sel := selection{component: componentName, exact: exact, artifact: artifact, manifest: manifest, base: base}
 	record := sel.record("")
 	result := resolveResultFor(selector, &record)
 	result.RemoteStatus = status
@@ -138,6 +138,9 @@ func resolveFromIndex(client *toolchain.Client, index *toolchain.Index, selector
 }
 
 func selectArtifact(client *toolchain.Client, base string, release *toolchain.Release, explicit string) (*toolchain.Artifact, *toolchain.Manifest, error) {
+	if explicit == "" && release.Release.Component == "libcxx" {
+		explicit = platform.HostTarget()
+	}
 	for index := range release.Artifacts {
 		artifact := &release.Artifacts[index]
 		if explicit != "" && artifact.Target != explicit {
@@ -158,7 +161,14 @@ func selectArtifact(client *toolchain.Client, base string, release *toolchain.Re
 		if err := toolchain.ValidateManifest(release, artifact, &manifest); err != nil {
 			return nil, nil, err
 		}
-		if explicit != "" || hostMatches(&manifest) {
+		if !toolchain.Supports(manifest.Release.Component, artifact.Target) {
+			return nil, nil, fmt.Errorf("unsupported %s target %s", manifest.Release.Component, artifact.Target)
+		}
+		// Explicit targets allow staging foreign components. A compiler
+		// selected to execute on this host still needs its host checks.
+		foreign := artifact.Target != platform.HostTarget()
+		library := toolchain.KindOf(manifest.Release.Component) != toolchain.Compiler
+		if (explicit != "" && (foreign || library)) || hostMatches(&manifest) {
 			return artifact, &manifest, nil
 		}
 	}
@@ -214,9 +224,15 @@ func partAt(parts []string, index int) string {
 }
 
 func installedExact(selector, target string) (*toolchain.InstallRecord, error) {
-	channel, exact, found := strings.Cut(selector, "@")
-	if !found || channel == "" || exact == "" {
+	component, exact, found := strings.Cut(selector, "@")
+	if !found || component == "" || exact == "" {
 		return nil, nil
+	}
+	if target == "" {
+		target = platform.HostTarget()
+		if component == "musl" {
+			target = strings.Replace(target, "-linux-gnu", "-linux-musl", 1)
+		}
 	}
 	records, err := toolchain.ListInstalls()
 	if err != nil {
@@ -225,7 +241,7 @@ func installedExact(selector, target string) (*toolchain.InstallRecord, error) {
 	var match *toolchain.InstallRecord
 	for index := range records {
 		record := &records[index]
-		if record.Channel != channel || record.Exact() != exact || (target != "" && record.Target != target) {
+		if record.Component != component || record.Exact() != exact || (target != "" && record.Target != target) {
 			continue
 		}
 		if !toolchain.IsInstalled(record.Prefix, record.ManifestSHA256, record.ArtifactSHA256) {

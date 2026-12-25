@@ -1,0 +1,121 @@
+package clangup
+
+import (
+	"os"
+	"path/filepath"
+	"slices"
+	"testing"
+
+	"github.com/zhscn/clangup/internal/platform"
+)
+
+func TestConfigConstraints(t *testing.T) {
+	const host = "x86_64-unknown-linux-gnu"
+	const arm = "aarch64-unknown-linux-gnu"
+	const mac = "arm64-apple-darwin"
+	for _, c := range []Config{
+		{Compiler: "libcxx"}, {Compiler: "clang@23"}, {Compiler: "gcc", Runtime: "libcxx"},
+		{Compiler: "clang", Runtime: "el8"}, {Compiler: "clang", Sysroot: "el7"},
+		{Compiler: "clang", Target: arm, Runtime: "libcxx"},
+		{Compiler: "clang", Target: arm, Runtime: "libcxx", Sysroot: "el7"},
+		{Compiler: "clang", Runtime: "libcxx", Linkage: "dynamic"},
+		{Compiler: "clang", Target: mac, Runtime: "libcxx"},
+	} {
+		if _, err := c.Normalize(host); err == nil {
+			t.Errorf("accepted %+v", c)
+		}
+	}
+	if _, err := (Config{Compiler: "clang", Runtime: "libcxx", Linkage: "shared"}).Normalize(mac); err == nil {
+		t.Fatal("shared Darwin runtime")
+	}
+	if _, err := (Config{Compiler: "clang", Runtime: "libcxx"}).Normalize(mac); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestConfigResolvesCrossFlagsWithoutAdapters(t *testing.T) {
+	if platform.HostTarget() != "x86_64-unknown-linux-gnu" {
+		t.Skip("Linux x86 to ARM")
+	}
+	const target = "aarch64-unknown-linux-musl"
+	root := t.TempDir()
+	t.Setenv("CLANGUP_HOME", root)
+	version := "23.1.8"
+	resolve := func(name, triple string) (*ResolveResult, error) {
+		expected, ver := target, version
+		if name == "clang" {
+			expected, ver = platform.HostTarget(), "23.1.8"
+		}
+		if triple != expected {
+			t.Fatalf("%s requested for %s", name, triple)
+		}
+		prefix := filepath.Join(root, name)
+		inst := &InstallResult{Prefix: prefix, CC: filepath.Join(prefix, "bin/clang"), CXX: filepath.Join(prefix, "bin/clang++")}
+		return &ResolveResult{Component: name, Version: ver, Release: 1, Target: triple, Install: inst}, nil
+	}
+	c := Config{Compiler: "clang", Runtime: "libcxx", Sysroot: "musl", Target: target}
+	static, err := Configure(c, resolve)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c.Linkage = "shared"
+	shared, err := Configure(c, resolve)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if shared.ID == static.ID || shared.CXX != static.CXX || shared.CXX != filepath.Join(root, "clang/bin/clang++") {
+		t.Fatal("linkage should change configuration identity only")
+	}
+	for _, v := range []*Configuration{static, shared} {
+		for _, flags := range [][]string{v.CompileFlags, v.LinkFlags, v.CCompileFlags, v.CLinkFlags} {
+			if !slices.Contains(flags, "--target="+target) || !slices.Contains(flags, "--sysroot="+filepath.Join(root, "musl")) {
+				t.Fatal(flags)
+			}
+		}
+		if slices.Contains(v.LinkFlags, "-static") != (v == static) || slices.Contains(v.CompileFlags, "-static") || slices.Contains(v.CLinkFlags, "-stdlib=libc++") {
+			t.Fatalf("phase flags: %+v", v)
+		}
+	}
+	if files, err := os.ReadDir(root); err != nil || len(files) > 0 {
+		t.Fatalf("configuration created files: %v, %v", files, err)
+	}
+	version = "22.1.8"
+	if _, err := Configure(c, resolve); err == nil {
+		t.Fatal("mixed LLVM versions")
+	}
+}
+
+func TestGCCLinkage(t *testing.T) {
+	host := platform.HostTarget()
+	if host == "" {
+		t.Skip("unsupported host")
+	}
+	resolve := func(name, triple string) (*ResolveResult, error) {
+		return &ResolveResult{Component: name, Target: triple, Version: "16.2.0", Release: 1, Install: &InstallResult{Prefix: "/gcc", CC: "/gcc/bin/gcc", CXX: "/gcc/bin/g++"}}, nil
+	}
+	var sharedID string
+	for _, linkage := range []string{"", "shared", "static"} {
+		v, err := Configure(Config{Compiler: "gcc", Linkage: linkage}, resolve)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(v.CompileFlags)+len(v.CCompileFlags) != 0 {
+			t.Fatal("unexpected compile flags")
+		}
+		if linkage == "static" {
+			if v.ID == sharedID || !slices.Equal(v.LinkFlags, []string{"-static-libstdc++", "-static-libgcc"}) || !slices.Equal(v.CLinkFlags, []string{"-static-libgcc"}) {
+				t.Fatalf("unexpected static linkage: %+v", v)
+			}
+		} else {
+			if v.Linkage != "shared" || (sharedID != "" && sharedID != v.ID) || len(v.LinkFlags)+len(v.CLinkFlags) != 0 {
+				t.Fatalf("unexpected shared linkage: %+v", v)
+			}
+			sharedID = v.ID
+		}
+	}
+	for _, c := range []Config{{Compiler: "gcc", Runtime: "libcxx"}, {Compiler: "gcc", Sysroot: "el8"}, {Compiler: "gcc", Linkage: "auto"}, {Compiler: "gcc", Target: "aarch64-unknown-linux-musl"}} {
+		if _, err := c.Normalize(host); err == nil {
+			t.Fatalf("accepted %+v", c)
+		}
+	}
+}

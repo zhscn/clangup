@@ -1,0 +1,173 @@
+name: Toolchain component
+
+on:
+  workflow_call:
+    inputs:
+      component:
+        type: string
+        required: true
+      reuse_run_id:
+        type: string
+        default: ''
+
+env:
+  COMPONENT: ${{ inputs.component }}
+
+jobs:
+  prepare:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      actions: read
+      contents: read
+      packages: read
+    outputs:
+      matrix: ${{ steps.prepare.outputs.matrix }}
+      profile_run_id: ${{ steps.reuse.outputs.profile_run_id }}
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+      - if: inputs.reuse_run_id == '' && (inputs.component == 'clang' || inputs.component == 'gcc')
+        uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
+      - name: Select targets and pin Linux images
+        id: prepare
+        env:
+          REUSE_RUN_ID: ${{ inputs.reuse_run_id }}
+        run: |
+          if [[ "$COMPONENT" != clang && "$COMPONENT" != gcc ]]; then
+            echo "matrix=$(python3 distribution/build/sdk.py "$COMPONENT" --matrix)" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          if [[ -n "$REUSE_RUN_ID" ]]; then
+            args=(--reuse-linux)
+          else
+            source docker/clangup-seed/version.env
+            args=(--seed "ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/clangup-seed:$LLVM_VERSION-$SEED_RELEASE")
+          fi
+          matrix=$(python3 distribution/build/ci_matrix.py "$COMPONENT" "${args[@]}")
+          echo "matrix=$matrix" >> "$GITHUB_OUTPUT"
+      - name: Verify Linux packages and select macOS profiles
+        id: reuse
+        if: inputs.reuse_run_id != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REUSE_RUN_ID: ${{ inputs.reuse_run_id }}
+        run: bash .github/scripts/llvm-reuse.sh
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: inputs.reuse_run_id != ''
+        with:
+          name: ${{ inputs.component }}-target-linux
+          path: out/linux/
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 14
+
+  llvm:
+    if: inputs.component == 'clang'
+    needs: prepare
+    permissions:
+      actions: read
+      contents: read
+      packages: read
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.prepare.outputs.matrix) }}
+    uses: ./.github/workflows/llvm-target.yml
+    with:
+      component: ${{ inputs.component }}
+      target: ${{ matrix.target }}
+      runner: ${{ matrix.runner }}
+      seed_image: ${{ matrix.seed_image }}
+      seed_identity: ${{ matrix.seed_identity }}
+      profile_run_id: ${{ needs.prepare.outputs.profile_run_id }}
+
+  gcc:
+    if: inputs.component == 'gcc'
+    needs: prepare
+    permissions:
+      contents: read
+      packages: read
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.prepare.outputs.matrix) }}
+    uses: ./.github/workflows/gcc-target.yml
+    with:
+      target: ${{ matrix.target }}
+      runner: ${{ matrix.runner }}
+      seed_image: ${{ matrix.seed_image }}
+      seed_identity: ${{ matrix.seed_identity }}
+      verify_image: ${{ matrix.verify_image }}
+
+  sdk:
+    if: inputs.component != 'gcc' && inputs.component != 'clang'
+    needs: prepare
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.prepare.outputs.matrix) }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6
+        with:
+          go-version-file: go.mod
+      - name: Prepare build tools
+        run: |
+          if [[ "$RUNNER_OS" == macOS ]]; then
+            brew install ninja gnu-tar zstd
+          else
+            sudo apt-get update
+            sudo apt-get install -y rpm cpio ninja-build zstd
+          fi
+          python3 -m venv "$RUNNER_TEMP/tools"
+          "$RUNNER_TEMP/tools/bin/pip" install cmake==4.5.2
+          go build -o "$RUNNER_TEMP/tools/bin/" ./cmd/...
+          echo "$RUNNER_TEMP/tools/bin" >> "$GITHUB_PATH"
+      - name: Build and test target component
+        env:
+          TARGET: ${{ matrix.target }}
+        run: bash distribution/sdk/ci.sh "$COMPONENT" "$TARGET"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: ${{ inputs.component }}-target-${{ matrix.target }}
+          path: out/stage/
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 14
+
+  publish:
+    needs: [prepare, llvm, gcc, sdk]
+    if: >-
+      ${{ !cancelled() && needs.prepare.result == 'success' &&
+      (needs.gcc.result == 'success' || needs.llvm.result == 'success' || needs.sdk.result == 'success') }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          pattern: ${{ inputs.component }}-target-*
+          path: out/targets
+      - name: Verify and assemble release
+        run: python3 distribution/build/assemble.py --component "$COMPONENT" --targets out/targets --output out/release
+      - name: Publish release
+        env:
+          UPLOAD_ENDPOINT: ${{ vars.CLANGUP_UPLOAD_ENDPOINT }}
+        run: |
+          token="$(curl -fsSL -H "Authorization: bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=clangup-r2-uploader" | python3 -c 'import json,sys; print(json.load(sys.stdin)["value"])')"
+          python3 distribution/build/publish.py --endpoint "$UPLOAD_ENDPOINT" --token "$token" --release out/release/release.json
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: ${{ inputs.component }}-release
+          path: out/release/release.json
+          if-no-files-found: error
+          retention-days: 14

@@ -4,9 +4,9 @@ on:
   pull_request:
     paths:
       - .github/workflows/clangup.yml
-      - .github/workflows/*-channel.yml
-      - .github/workflows/channel.yml
-      - .github/workflows/delete-channel-release.yml
+      - .github/workflows/*-component.yml
+      - .github/workflows/component.yml
+      - .github/workflows/delete-component-release.yml
       - .github/workflows/*-target.yml
       - .github/actions/*-stage/**
       - .github/scripts/*.sh
@@ -18,7 +18,7 @@ on:
       - cmd/**
       - internal/**
       - templates/**
-      - channels/**
+      - distribution/**
       - go.mod
       - go.sum
   push:
@@ -26,9 +26,9 @@ on:
       - main
     paths:
       - .github/workflows/clangup.yml
-      - .github/workflows/*-channel.yml
-      - .github/workflows/channel.yml
-      - .github/workflows/delete-channel-release.yml
+      - .github/workflows/*-component.yml
+      - .github/workflows/component.yml
+      - .github/workflows/delete-component-release.yml
       - .github/workflows/*-target.yml
       - .github/actions/*-stage/**
       - .github/scripts/*.sh
@@ -40,7 +40,7 @@ on:
       - cmd/**
       - internal/**
       - templates/**
-      - channels/**
+      - distribution/**
       - go.mod
       - go.sum
 
@@ -81,10 +81,10 @@ jobs:
         run: |
           sh -n install.sh
           python3 -m unittest discover -s tools -p 'test_*.py'
-          python3 -m py_compile channels/build/*.py
-          python3 -m unittest discover -s channels/build -p 'test_*.py'
-          python3 -m unittest discover -s channels/llvm -p 'test_*.py'
-          for script in .github/scripts/*.sh channels/{build,llvm,gcc}/*.sh; do
+          python3 -m py_compile distribution/build/*.py
+          python3 -m unittest discover -s distribution/build -p 'test_*.py'
+          python3 -m unittest discover -s distribution/llvm -p 'test_*.py'
+          for script in .github/scripts/*.sh distribution/{build,llvm,gcc,sdk}/*.sh; do
             bash -n "$script"
           done
 

@@ -113,7 +113,7 @@ func newRootCommand(version string) *cobra.Command {
 	})
 	root.AddCommand(newToolCommand())
 	root.AddCommand(newUpdateCommand())
-	root.AddCommand(newInstallCommand())
+	root.AddCommand(newInstallCommand(), newConfigCommand())
 	root.AddCommand(newUninstallCommand())
 	root.AddCommand(newListCommand())
 	root.AddCommand(newDefaultCommand())

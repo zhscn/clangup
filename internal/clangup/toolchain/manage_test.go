@@ -9,7 +9,7 @@ import (
 func TestInstallStateAndDefaultLinks(t *testing.T) {
 	root := t.TempDir()
 	t.Setenv("CLANGUP_HOME", root)
-	prefix := filepath.Join(root, "toolchains", "example", "default", "1-1", "target")
+	prefix := filepath.Join(root, "toolchains", "example", "clang", "1-1", "target")
 	if err := os.MkdirAll(filepath.Join(prefix, "bin"), 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -18,12 +18,12 @@ func TestInstallStateAndDefaultLinks(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	record := InstallRecord{Channel: "default", Version: "1", Release: 1, Target: "target", Prefix: prefix, ManifestSHA256: "manifest", ArtifactSHA256: "artifact"}
+	record := InstallRecord{Component: "clang", Version: "1", Release: 1, Target: "target", Prefix: prefix, ManifestSHA256: "manifest", ArtifactSHA256: "artifact"}
 	if err := RecordInstall(record); err != nil {
 		t.Fatal(err)
 	}
 	installed, err := ListInstalls()
-	if err != nil || len(installed) != 1 || installed[0].ID() != "default@1-1#target" {
+	if err != nil || len(installed) != 1 || installed[0].ID() != "clang@1-1#target" {
 		t.Fatalf("installs = %#v, %v", installed, err)
 	}
 	if err := SetDefault(prefix); err != nil {

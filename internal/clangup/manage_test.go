@@ -13,14 +13,14 @@ import (
 
 // installFixture records a fake installed toolchain under CLANGUP_HOME and
 // returns its prefix.
-func installFixture(t *testing.T, channel, version string, release int, target string) string {
+func installFixture(t *testing.T, component, version string, release int, target string) string {
 	t.Helper()
 	root, err := toolchain.DataRoot()
 	if err != nil {
 		t.Fatal(err)
 	}
 	exact := fmt.Sprintf("%s-%d", version, release)
-	prefix := filepath.Join(root, "toolchains", channel, exact, target)
+	prefix := filepath.Join(root, "toolchains", component, exact, target)
 	if err := os.MkdirAll(filepath.Join(prefix, "bin"), 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -30,7 +30,7 @@ func installFixture(t *testing.T, channel, version string, release int, target s
 		}
 	}
 	record := toolchain.InstallRecord{
-		Channel: channel, Version: version, Release: release, Target: target, Prefix: prefix,
+		Component: component, Version: version, Release: release, Target: target, Prefix: prefix,
 		ManifestSHA256: "manifest", ArtifactSHA256: "artifact",
 	}
 	if err := toolchain.RecordInstall(record); err != nil {
@@ -41,20 +41,20 @@ func installFixture(t *testing.T, channel, version string, release int, target s
 
 func TestFindInstalledMatchesAndReportsAmbiguity(t *testing.T) {
 	t.Setenv("CLANGUP_HOME", t.TempDir())
-	x86 := installFixture(t, "libcxx", "23.1.0", 1, "x86_64-unknown-linux-gnu")
-	installFixture(t, "libcxx", "23.1.0", 1, "aarch64-unknown-linux-gnu")
-	installFixture(t, "default", "21.1.0", 2, "x86_64-unknown-linux-gnu")
+	x86 := installFixture(t, "clang", "23.1.0", 1, "x86_64-unknown-linux-gnu")
+	installFixture(t, "clang", "23.1.0", 1, "aarch64-unknown-linux-gnu")
+	installFixture(t, "clang", "21.1.0", 2, "x86_64-unknown-linux-gnu")
 
 	// An ID or a prefix names exactly one install.
-	for _, selector := range []string{"libcxx@23.1.0-1#x86_64-unknown-linux-gnu", x86} {
+	for _, selector := range []string{"clang@23.1.0-1#x86_64-unknown-linux-gnu", x86} {
 		record, err := findInstalled(selector)
 		if err != nil || record.Prefix != x86 {
 			t.Fatalf("findInstalled(%q) = %#v, %v", selector, record, err)
 		}
 	}
-	// A channel installed for two targets is ambiguous, and the message
+	// A component installed for two targets is ambiguous, and the message
 	// has to list what the user can pick from.
-	_, err := findInstalled("libcxx")
+	_, err := findInstalled("clang")
 	if err == nil {
 		t.Fatal("ambiguous selector resolved")
 	}
@@ -70,8 +70,8 @@ func TestFindInstalledMatchesAndReportsAmbiguity(t *testing.T) {
 
 func TestRemoveToolchainClearsTheDefault(t *testing.T) {
 	t.Setenv("CLANGUP_HOME", t.TempDir())
-	prefix := installFixture(t, "libcxx", "23.1.0", 1, "x86_64-unknown-linux-gnu")
-	keep := installFixture(t, "default", "21.1.0", 2, "x86_64-unknown-linux-gnu")
+	prefix := installFixture(t, "clang", "23.1.0", 1, "x86_64-unknown-linux-gnu")
+	keep := installFixture(t, "clang", "21.1.0", 2, "x86_64-unknown-linux-gnu")
 	if err := toolchain.SetDefault(prefix); err != nil {
 		t.Fatal(err)
 	}
@@ -102,7 +102,7 @@ func TestCollectGarbageRemovesPartialsAndStaleRecords(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("CLANGUP_HOME", home)
 	t.Setenv("CLANGUP_CACHE_HOME", filepath.Join(home, "cache"))
-	prefix := installFixture(t, "libcxx", "23.1.0", 1, "x86_64-unknown-linux-gnu")
+	prefix := installFixture(t, "clang", "23.1.0", 1, "x86_64-unknown-linux-gnu")
 
 	partial := filepath.Join(home, "cache", "objects", "sha256", "abc.partial")
 	staging := filepath.Join(home, "toolchains", ".clangup-install-1234")
@@ -137,26 +137,26 @@ func TestCollectGarbageRemovesPartialsAndStaleRecords(t *testing.T) {
 }
 
 // An exact selector that is already installed is answered from the
-// install record: no channel index, so no network. resolve and ensure
+// install record: no component index, so no network. resolve and ensure
 // agree on the identity; only ensure carries the install block.
 func TestConsumerResultServesInstalledExactWithoutTheIndex(t *testing.T) {
 	t.Setenv("CLANGUP_HOME", t.TempDir())
 	t.Setenv("CLANGUP_INDEX_URL", "https://index.invalid/index.json")
 	t.Setenv("CLANGUP_CONFIG_HOME", t.TempDir())
-	prefix := installFixture(t, "libcxx", "23.1.0", 1, "x86_64-unknown-linux-gnu")
+	prefix := installFixture(t, "clang", "23.1.0", 1, "x86_64-unknown-linux-gnu")
 
-	resolved, err := consumerResult("libcxx@23.1.0-1", "", "", false)
+	resolved, err := consumerResult("clang@23.1.0-1", "", "", false)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if resolved.Channel != "libcxx" || resolved.Version != "23.1.0" || resolved.Release != 1 {
+	if resolved.Component != "clang" || resolved.Version != "23.1.0" || resolved.Release != 1 {
 		t.Fatalf("resolve result = %#v", resolved)
 	}
 	if resolved.Install != nil {
 		t.Errorf("resolve carried an install block: %#v", resolved.Install)
 	}
 
-	ensured, err := consumerResult("libcxx@23.1.0-1", "", "", true)
+	ensured, err := consumerResult("clang@23.1.0-1", "", "", true)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -166,14 +166,14 @@ func TestConsumerResultServesInstalledExactWithoutTheIndex(t *testing.T) {
 	if ensured.Install.CC != filepath.Join(prefix, "bin", "clang") {
 		t.Errorf("cc = %q", ensured.Install.CC)
 	}
-	if ensured.Channel != resolved.Channel || ensured.Target != resolved.Target {
+	if ensured.Component != resolved.Component || ensured.Target != resolved.Target {
 		t.Errorf("resolve and ensure disagree: %#v vs %#v", resolved, ensured)
 	}
 
 	// Nothing is installed for this selector, so it has to reach the
 	// index — which is unreachable here, and that is the error we expect
 	// rather than a silent empty result.
-	if _, err := consumerResult("libcxx@21.0.0-1", "", "", false); err == nil {
+	if _, err := consumerResult("clang@21.0.0-1", "", "", false); err == nil {
 		t.Fatal("an uninstalled selector resolved without the index")
 	}
 }
@@ -182,10 +182,10 @@ func TestListHostToolchainsOrdersDefaultFirst(t *testing.T) {
 	t.Setenv("CLANGUP_HOME", t.TempDir())
 	t.Setenv("CLANGUP_CACHE_HOME", t.TempDir())
 	t.Setenv("CLANGUP_CONFIG_HOME", t.TempDir())
-	installFixture(t, "default", "23.1.0", 1, "x86_64-unknown-linux-gnu")
-	preferred := installFixture(t, "libcxx", "23.1.5", 1, "x86_64-unknown-linux-gnu")
-	installFixture(t, "libcxx", "23.1.0", 1, "x86_64-unknown-linux-gnu")
-	installFixture(t, "libcxx", "23.1.0", 1, "aarch64-unknown-linux-gnu")
+	installFixture(t, "clang", "23.1.2", 1, "x86_64-unknown-linux-gnu")
+	preferred := installFixture(t, "clang", "23.1.5", 1, "x86_64-unknown-linux-gnu")
+	installFixture(t, "clang", "23.1.0", 1, "x86_64-unknown-linux-gnu")
+	installFixture(t, "clang", "23.1.0", 1, "aarch64-unknown-linux-gnu")
 	if err := toolchain.SetDefault(preferred); err != nil {
 		t.Fatal(err)
 	}
@@ -197,10 +197,10 @@ func TestListHostToolchainsOrdersDefaultFirst(t *testing.T) {
 	if len(got) != 3 {
 		t.Fatalf("len(got) = %d, want 3: %#v", len(got), got)
 	}
-	if !got[0].IsDefault || got[0].ExactSelector() != "libcxx@23.1.5-1" || got[0].PreferredSelector() != "libcxx@23.1.5-1" {
+	if !got[0].IsDefault || got[0].ExactSelector() != "clang@23.1.5-1" || got[0].PreferredSelector() != "clang@23.1.5-1" {
 		t.Fatalf("got[0] = %#v", got[0])
 	}
-	if got[1].ExactSelector() != "default@23.1.0-1" || got[2].ExactSelector() != "libcxx@23.1.0-1" {
+	if got[1].ExactSelector() != "clang@23.1.2-1" || got[2].ExactSelector() != "clang@23.1.0-1" {
 		t.Fatalf("unexpected ordering: %#v", got)
 	}
 }

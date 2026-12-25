@@ -68,7 +68,7 @@ func (t *buildTree) ensureConfigured() error {
 		}
 		// Bypass the memoized save: a lock pin that would change is
 		// exactly what --locked exists to catch.
-		tc, dirty, err := resolveToolchain(p.toolchainSelector(), p.Lock)
+		tc, dirty, err := resolveToolchain(p.compilerSpec(), p.Lock)
 		if err != nil {
 			return err
 		}

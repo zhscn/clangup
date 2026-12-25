@@ -1,84 +1,128 @@
-# Managing Toolchains with `clangup`
+# Managing toolchains with clangup
 
-`clangup` installs and switches versioned Clang and GCC toolchains on Linux and macOS, and manages versioned host installations of `cmake`, `ninja`, and `cmk`. It works both as a standalone host manager and as the embedded toolchain provider behind `cmk`.
+The compiler runs on the build host. Its target determines which headers, startup objects and libraries the resulting program can use. Keep the compiler installed once and create a separate configuration for each target and runtime policy.
 
-## Why runtime choice belongs in the toolchain
-
-Suppose a library exposes a C++23 API taking `std::string`. CMake can propagate the C++23 language standard to consumers, but the C++ standard library ABI works differently: mixing libc++ and libstdc++ produces incompatible symbols, and adding `-stdlib=libc++` to an application cannot change how a dependency was compiled.
-
-`clangup` encodes that runtime choice directly into the compiler driver configuration and its accompanying `toolchain.cmake`. On Linux, the `libcxx` channel defaults to bundled static libc++ and LLD, so CMake targets, `FetchContent` subbuilds, Cargo `cc` builds, and Autotools/Make scripts that only read `CC`/`CXX` all agree on one ABI.
-
-## Choosing a channel
-
-`clangup` distributes toolchains by **channel**. A selector names either a floating channel (`libcxx`) or an exact release (`libcxx@23.1.8-2`).
-
-| Channel | Linux (`x86_64` / `aarch64`) | macOS (`aarch64`) |
+| Input | Selection | What it provides |
 | --- | --- | --- |
-| `default` | System libstdc++, system linker, libgcc | Apple SDK libc++, system linker |
-| `libcxx` | Bundled static libc++, LLD, compiler-rt, libgcc unwinding | Bundled static libc++, system libc++abi and linker |
-| `gcc` | GCC with libstdc++ and libgcc | GCC with libstdc++ and libgcc |
+| Host toolchain | `clang` or `gcc` | Compiler, tools and host defaults. GCC includes its native libstdc++ and libgcc. |
+| Target runtime | `libcxx` | LLVM libc++ headers, libraries and standard module sources. Linux packages also supply libc++abi, libunwind and compiler-rt builtins. |
+| Target sysroot | `el7`, `el8` or `musl` | C library, system headers and startup files. Native builds can use the host SDK. |
+| Local configuration | `clangup config` | Host compiler paths, target settings and separate compile and link argument lists. |
 
-All three channels are built with PGO; on Linux, both Clang channels also use ThinLTO, and x86-64 Linux builds are additionally optimized with BOLT.
+## Choosing a component
+
+Use `clangup config clang` for host defaults. Linux Clang uses the system libstdc++ and linker. On macOS it uses the Apple SDK. Add `--runtime libcxx` for LLVM libc++ and its `std` and `std.compat` modules. The compiler and runtime must have the same upstream LLVM version. Each has its own package revision.
+
+Use `clangup config` to consume the resolved components directly. It ensures each package is installed and writes JSON to standard output. The following example runs separate compile and link actions.
+
+```python
+import json
+import subprocess
+
+cfg = json.loads(subprocess.check_output(
+    ["clangup", "config", "clang", "--runtime", "libcxx"]
+))
+subprocess.run([cfg["cxx"], *cfg["compile_flags"], "-std=c++20",
+                "-c", "main.cc", "-o", "main.o"], check=True)
+subprocess.run([cfg["cxx"], *cfg["link_flags"], "main.o", "-o", "app"],
+               check=True)
+```
+
+Each list applies to one compiler invocation. Keep each string as a separate argument. For C, use `cc` with `c_compile_flags` and `c_link_flags`. The `toolchain`, `runtime` and `sysroot` entries report the selected components and their installation paths. Optional entries appear only when selected.
+
+## CMake and recipe entry points
+
+Use `cmk toolchain` to prepare a directory for standalone CMake builds and shell recipes. It accepts the same compiler, runtime, sysroot, target and linkage selections and prints the directory path. It can run outside a project.
+
+```sh
+prefix=$(cmk toolchain clang --runtime libcxx)
+"$prefix/bin/clang++" -print-library-module-manifest-path
+cmake -S . -B build -DCMAKE_TOOLCHAIN_FILE="$prefix/toolchain.cmake"
+```
+
+For a cmk project, use `cmk new hello --toolchain clang --runtime libcxx` or set the configuration in `cmk.yaml`. cmk resolves the components, records their exact versions and digests in `cmk.lock` and passes the configured compilers to recipes.
+
+### GCC linkage
+
+GCC uses its bundled native libstdc++ and libgcc. The default `shared` setting keeps the driver defaults. Set `linkage: static` to link libstdc++ and libgcc statically. The C driver receives only `-static-libgcc`. The system C library keeps its normal linkage.
+
+```yaml
+version: 1
+toolchain:
+  linux: {compiler: gcc, linkage: static}
+```
+
+```sh
+cmk new hello --toolchain gcc --linkage static
+prefix=$(cmk toolchain gcc --linkage static)
+"$prefix/bin/g++" -std=c++20 main.cc -o app
+```
+
+Use one C++ ABI runtime when exchanging exceptions or C++ objects across shared libraries. For GCC, keep the default shared linkage for that use case.
 
 ### Host requirements
 
-`clangup` checks OS/libc compatibility on install and CPU ISA / external toolchain requirements in `clangup doctor`:
+Linux hosts need glibc 2.17 or later on x86-64 and 2.28 or later on AArch64. Native builds using the system SDK need the corresponding development files. Apple Silicon requires macOS 11 or later for Clang and 14 or later for GCC, plus the Xcode command line tools. The macOS runtime uses static LLVM libc++ with system libc++abi for exception handling and RTTI. Set `SDKROOT=$(xcrun --show-sdk-path)` in the environment for direct driver invocations.
 
-| Channel | `x86_64-unknown-linux-gnu` | `aarch64-unknown-linux-gnu` | `arm64-apple-darwin` | External host dependencies |
-| --- | --- | --- | --- | --- |
-| `default` | glibc ≥ 2.17, `x86-64` | glibc ≥ 2.28, `armv8-a` | macOS ≥ 11.0 | Linux: `gcc-toolchain`, `glibc-devel`, `gnu-linker`; macOS: Xcode CLT |
-| `libcxx` | glibc ≥ 2.17, **`x86-64-v3`** | glibc ≥ 2.28, `armv8-a` | macOS ≥ 11.0 | Linux: `gcc-toolchain`, `glibc-devel` (LLD bundled); macOS: Xcode CLT |
-| `gcc` | glibc ≥ 2.17, `x86-64` | glibc ≥ 2.28, `armv8-a` | macOS ≥ 14.0 | Linux: `glibc-devel`, `gnu-linker`; macOS: Xcode CLT |
+### Linux cross compilation
 
-Linux packages starting with `gcc@16.2.0-2` link GMP, MPFR and MPC statically
-into GCC. This avoids the `libmpfr.so.4` dependency of the earlier ARM64
-package on hosts such as CentOS Stream 10. The choice of how to link an
-application's libstdc++ and libgcc remains independent.
+Both Linux Clang host packages support x86-64 and AArch64. Select the target triple explicitly when changing architecture or libc.
 
-- On macOS, choose **`libcxx`** from `23.1.8-3` for LLVM libc++ and its standard
-  library modules. The system libc++abi handles exceptions and RTTI across
-  dynamic library boundaries. Choose **`default`** to use the Apple SDK's libc++.
+| Target | Sysroot | Deployment baseline |
+| --- | --- | --- |
+| `x86_64-unknown-linux-gnu` | `el7` | glibc 2.17 |
+| `aarch64-unknown-linux-gnu` | `el8` | glibc 2.28 |
+| `x86_64-unknown-linux-musl` | `musl` | musl |
+| `aarch64-unknown-linux-musl` | `musl` | musl |
 
-- Choose **`libcxx`** on Linux for a self-contained modern C++ runtime (usable on hosts as old as EL7 while linking only host glibc and `libgcc_s`). On older x86-64 CPUs without `x86-64-v3` (AVX2/BMI2/FMA), use `default` and pass `-stdlib=libc++` if you want the bundled libc++.
-- Choose **`default`** on Linux when linking against system C++ libraries built with libstdc++.
-- Choose **`gcc`** when you need GCC 16 with libstdc++ and libstdc++ standard library module sources.
+```sh
+target=aarch64-unknown-linux-gnu
+prefix=$(cmk toolchain clang --runtime libcxx --target "$target" --sysroot el8)
+"$prefix/bin/$target-clang++" -std=c++20 main.cc -o app
+cmake -S . -B build-arm64 -DCMAKE_TOOLCHAIN_FILE="$prefix/toolchain.cmake"
+```
+
+The equivalent `cmk.yaml` selection uses a host key and an explicit target.
+
+```yaml
+version: 1
+toolchain:
+  linux:
+    compiler: clang
+    target: aarch64-unknown-linux-gnu
+    runtime: libcxx
+    sysroot: el8
+    linkage: static
+```
+
+Linux uses LLD for these configurations. The default `static` linkage embeds the C++ runtime. A glibc build still loads glibc dynamically. A static musl build links the complete program statically. With `--linkage shared`, deploy the matching shared libraries from `runtime/lib` and arrange the loader search path. A shared musl executable requires the target musl loader. Use one C++ ABI runtime across shared libraries that exchange C++ objects or exceptions. Native sanitizer support belongs to the host compiler. A cross runtime supplies builtins and startup objects only.
+
+A recipe that compiles and links sources directly can inherit `CC` and `CXX`. Clang loads a configuration next to the driver so module scanning sees the same target and headers. A CMake recipe that needs target platform detection or target-only package discovery should also pass `-DCMAKE_TOOLCHAIN_FILE="$CMK_TOOLCHAIN_FILE"` when set. The toolchain file configures the target system and sysroot search rules. Build host generators separately and run target executables on the destination or under an emulator.
+
+### Configuration identity
+
+The configuration ID covers the component identities and digests, target and linkage. `cmk` also keys its local adapter directory by installation path under `$CMK_CACHE_DIR/toolchains/`. Changing linkage gives CMake and recipes separate compiler paths and invalidates the corresponding build and dependency state.
+
+For Clang with libc++, `cmk` writes driver configuration files next to hard links to the compiler. Clang and `clang-scan-deps` both read these files. When hard links are unavailable, `cmk` copies the executable. For GCC static linkage, small shell scripts invoke the real drivers with their link options and forward all arguments. Configurations that use the compiler defaults can invoke the original drivers directly.
 
 ## Clang package revisions and module caches
 
-In `default@23.1.8-2`, `23.1.8` is the upstream compiler version and `2` is the package revision for that channel. Revision `2` carries backported [Clang 23 C++ named module fixes](../channels/llvm/README.md#c-named-modules-in-clang-2318), including fixes for redeclaration deserialization hangs, reduced BMI lookup, anonymous enums, deduction guides, and lambda profiling. Check `clangup list --remote default` for published revisions — each channel publishes independently.
-
-Two revisions can report the same `clang++ --version` while serializing different module declarations. Keep each revision in its own installation directory and rebuild binary module interfaces (BMIs) and precompiled headers when switching. In a `cmk` project, run `cmk update toolchain` to advance to the latest release of the configured channel and review the resulting `cmk.yaml` / `cmk.lock` diff.
+In `clang@23.1.8-1`, `23.1.8` is the upstream version and `1` is the package revision. A revision can change how Clang serializes module declarations even if `clang++ --version` stays the same. Rebuild BMIs and precompiled headers after changing compilers, runtime headers or targets. Use a separate build tree for each target.
 
 ## Everyday commands
 
 ```sh
-# Refresh the remote index and inspect available channels/releases
 clangup update
 clangup list --remote
-clangup list --remote libcxx
-clangup list --remote --all
-
-# Install a channel (or exact release) and select the host default
-clangup install                   # installs the index default channel ("default")
-clangup install libcxx
-clangup install default@23.1.8-2
-clangup default libcxx
-
-# Put the host default toolchain on PATH in the current shell
+clangup install clang
+clangup default clang
 eval "$(clangup env)"
-
-# Inspect installations, check host health, and clean up
 clangup list
-clangup doctor
-clangup doctor --full             # compiles & runs C++11/20, ASan, and stdlib smoke tests
-clangup uninstall default@23.1.8-2
+clangup doctor --full
 clangup gc
 ```
 
-Notes:
-- The first toolchain installed when no default is set automatically becomes the host default.
-- `clangup default` creates relative symlinks in `<CLANGUP_HOME>/bin` and refuses to overwrite unmanaged files placed there. Both `default` and `uninstall` (alias `remove`) match an installed toolchain by channel, version, `channel@version-release`, full ID (`channel@version-release#target`), or installation prefix, as long as the match is unique.
-- `cmk` resolves project toolchains directly through `clangup`'s embedded Go API using `cmk.yaml` and `cmk.lock` — you do not need `eval "$(clangup env)"` or even `clangup` on `PATH` for `cmk` projects. Missing declared releases install automatically during `cmk config` or `cmk build`.
+Only an installed host compiler can become the shell default. The first host compiler becomes the default automatically. Use `clangup uninstall` with an exact selector, full ID (`component@version-release#target`) or prefix to remove an installation. Keep each component installed for as long as a configuration uses it.
 
 ## Installing host build tools
 
@@ -111,18 +155,18 @@ Projects declaring `cmake.version` or `cmake.ninja` in `cmk.yaml` share this exa
 
 ## Direct archive or URL imports
 
-To install a toolchain offline or from an internal HTTPS mirror without consulting the channel index, keep its manifest next to the `.tar.zst` archive. `clangup` probes three sibling paths in order:
+To install a toolchain offline or from an internal HTTPS mirror without consulting the component index, keep its manifest next to the `.tar.zst` archive. `clangup` probes three sibling paths in order:
 
 1. `<dir>/manifest.json`
-2. `<archive>.manifest.json` (for example, `toolchain.tar.zst.manifest.json`)
+2. `<archive>.manifest.json` (for example, `component.tar.zst.manifest.json`)
 3. `<archive-stem>.manifest.json` (for example, `toolchain.manifest.json`)
 
 ```sh
-clangup install --file ./toolchain.tar.zst
-clangup install --url https://mirror.example.com/clang-libcxx-23.1.8-2.tar.zst
+clangup install --file ./component.tar.zst
+clangup install --url https://mirror.example.com/libcxx-23.1.8-1.tar.zst
 ```
 
-`--url` requires `https://` (including across redirects), and `--file`/`--url` cannot be combined with a channel selector.
+`--url` requires `https://` (including across redirects), and `--file`/`--url` cannot be combined with a component selector.
 
 ## When an upstream release is removed
 
@@ -132,16 +176,16 @@ Run `clangup update` followed by `clangup list` to compare local installations a
 
 | Label | Meaning |
 | --- | --- |
-| `current` | Current head of the channel for new installs. |
+| `current` | Current head of the component for new installs. |
 | `available` | Still downloadable by its exact selector. |
 | `deleted upstream` | Removed by the publisher; local copy stays usable. |
 | `unknown` | No index record (for example, a direct `--file` or `--url` import). |
 
-`clangup doctor` and `cmk doctor` warn when an installed or pinned release is marked deleted upstream. Before onboarding a new machine, install from an archived package or run `cmk update toolchain` to move the project onto the current release of its channel.
+`clangup doctor` and `cmk doctor` warn when an installed or pinned release is marked deleted upstream. Before onboarding a new machine, install from an archived package or run `cmk update toolchain` to move the project onto the current release of its component.
 
 ## Related documentation
 
 - [Daily CMake workflow](cmake/workflow.md) — Pin toolchains and build tools per platform in `cmk.yaml` and `cmk.lock`.
 - [Reference manual](reference.md#clangup-commands-and-consumer-json-interface) — Complete `clangup` CLI flags, exit/JSON error codes, index refresh rules, and environment variables.
-- [Linux libc++ module manifest](internals/linux-libcxx-module-manifest.md) — How the Linux `libcxx` and `default` channels locate `libc++.modules.json`.
-- [Building toolchain channels](../channels/README.md) — Upstream versions, patches, and the channel release pipeline.
+- [Linux libc++ module manifest](internals/linux-libcxx-module-manifest.md) — How configured Clang drivers locate `libc++.modules.json`.
+- [Building toolchain components](../distribution/README.md) — Upstream versions, patches, and the component release pipeline.

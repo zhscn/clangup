@@ -172,11 +172,54 @@
     }
   },
   "definitions": {
-    "toolchainSelector": {
+    "compiler": {
       "type": "string",
-      "minLength": 1,
-      "description": "clangup channel (e.g. default, libcxx, gcc) or exact release (e.g. libcxx@23.1.7-1).",
-      "examples": ["default", "libcxx", "gcc"]
+      "pattern": "^(clang|gcc)(@[0-9]+[.][0-9]+[.][0-9]+-[1-9][0-9]*)?$"
+    },
+    "toolchainSelector": {
+      "oneOf": [
+        {
+          "$ref": "#/definitions/compiler"
+        },
+        {
+          "type": "object",
+          "required": [
+            "compiler"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "compiler": {
+              "$ref": "#/definitions/compiler"
+            },
+            "target": {
+              "enum": [
+                "x86_64-unknown-linux-gnu",
+                "aarch64-unknown-linux-gnu",
+                "x86_64-unknown-linux-musl",
+                "aarch64-unknown-linux-musl",
+                "arm64-apple-darwin"
+              ]
+            },
+            "runtime": {
+              "type": "string",
+              "pattern": "^libcxx(@[0-9]+[.][0-9]+[.][0-9]+-[1-9][0-9]*)?$"
+            },
+            "sysroot": {
+              "type": "string",
+              "pattern": "^(el7|el8|musl)(@[0-9]+[.][0-9]+[.][0-9]+-[1-9][0-9]*)?$"
+            },
+            "linkage": {
+              "enum": [
+                "static",
+                "shared"
+              ]
+            }
+          },
+          "if": { "properties": { "compiler": { "pattern": "^gcc(@|$)" } } },
+          "then": { "properties": { "runtime": false, "sysroot": false } },
+          "else": { "dependencies": { "sysroot": ["runtime"], "linkage": ["runtime"] } }
+        }
+      ]
     },
     "cmakeVariables": {
       "type": "object",

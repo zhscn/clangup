@@ -33,8 +33,9 @@ For non-interactive scripts, pass `-y` and explicit flags. Use `--configs` to co
 
 ```sh
 cmk new myapp -y
-cmk new myapp --toolchain libcxx --configs asan,tsan,hardening
-cmk new myapp --toolchain libcxx --launcher ccache --asan=false
+cmk new myapp --toolchain clang --runtime libcxx --configs asan,tsan,hardening
+cmk new myapp --toolchain clang --runtime libcxx --launcher ccache --asan=false
+cmk new myapp --toolchain gcc --linkage static
 ```
 
 > Pass `--modules` to scaffold a C++23 named module library (`src/`), application (`app/`), inline mtest cases and a public API test (`tests/`). Run `cmk test` for both suites in Debug and `cmk test -c Release` for the API test. See [testing module code](cxx-modules.md#testing-module-code).
@@ -45,7 +46,7 @@ Run `cmk init` from the project root to generate `cmk.yaml` using host and repos
 
 ```sh
 cmk init
-cmk init -y --toolchain libcxx --launcher ccache --asan --gitignore
+cmk init -y --toolchain clang --runtime libcxx --launcher ccache --asan --gitignore
 cmk init --toolchain system --force
 ```
 

@@ -25,10 +25,10 @@ func TestCompareNumericVersion(t *testing.T) {
 	}
 }
 
-func TestInstalledExactResolvesImportedChannel(t *testing.T) {
+func TestInstalledExactResolvesImportedComponent(t *testing.T) {
 	root := t.TempDir()
 	t.Setenv("CLANGUP_HOME", root)
-	prefix := filepath.Join(root, "toolchains", "libcxx", "23.1.0-1", "x86_64-unknown-linux-gnu")
+	prefix := filepath.Join(root, "toolchains", "clang", "23.1.0-1", "x86_64-unknown-linux-gnu")
 	if err := os.MkdirAll(filepath.Join(prefix, "bin"), 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -38,7 +38,7 @@ func TestInstalledExactResolvesImportedChannel(t *testing.T) {
 		}
 	}
 	record := toolchain.InstallRecord{
-		Channel: "libcxx", Version: "23.1.0", Release: 1,
+		Component: "clang", Version: "23.1.0", Release: 1,
 		Target: "x86_64-unknown-linux-gnu", Prefix: prefix,
 		ManifestSHA256: "manifest", ArtifactSHA256: "artifact",
 		Driver: toolchain.Driver{CXXStdlib: toolchain.CXXStdlib{Name: "libc++"}},
@@ -46,23 +46,23 @@ func TestInstalledExactResolvesImportedChannel(t *testing.T) {
 	if err := toolchain.RecordInstall(record); err != nil {
 		t.Fatal(err)
 	}
-	installed, err := installedExact("libcxx@23.1.0-1", "")
-	if err != nil || installed == nil || installed.Channel != "libcxx" {
+	installed, err := installedExact("clang@23.1.0-1", "")
+	if err != nil || installed == nil || installed.Component != "clang" {
 		t.Fatalf("installed = %#v, %v", installed, err)
 	}
-	result := resolveResultFor("libcxx@23.1.0-1", installed)
-	if result.Channel != "libcxx" || result.Driver.CXXStdlib.Name != "libc++" {
+	result := resolveResultFor("clang@23.1.0-1", installed)
+	if result.Component != "clang" || result.Driver.CXXStdlib.Name != "libc++" {
 		t.Fatalf("result = %#v", result)
 	}
 }
 
 func TestInvalidRequests(t *testing.T) {
 	for name, args := range map[string][]string{
-		"unknown command":           {"unknown", "--format=json"},
-		"output format":             {"install", "--format=bogus"},
-		"all without remote":        {"list", "--all"},
-		"channel without remote":    {"list", "libcxx"},
-		"channel combined with all": {"list", "--remote", "--all", "libcxx"},
+		"unknown command":             {"unknown", "--format=json"},
+		"output format":               {"install", "--format=bogus"},
+		"all without remote":          {"list", "--all"},
+		"component without remote":    {"list", "clang"},
+		"component combined with all": {"list", "--remote", "--all", "clang"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			var stdout, stderr bytes.Buffer
@@ -84,7 +84,7 @@ func TestHelpHidesConsumerCommands(t *testing.T) {
 		t.Fatalf("exit code = %d, stderr = %s", exitCode, stderr.String())
 	}
 	help := stdout.String()
-	for _, hidden := range []string{"\n  resolve ", "\n  ensure ", "\n  path ", "\n  channel ", "\n  toolchain "} {
+	for _, hidden := range []string{"\n  resolve ", "\n  ensure ", "\n  path ", "\n  component ", "\n  toolchain "} {
 		if strings.Contains(help, hidden) {
 			t.Errorf("help still exposes %q:\n%s", strings.TrimSpace(hidden), help)
 		}
