@@ -55,7 +55,7 @@ func DataRoot() (string, error) {
 		return filepath.Abs(root)
 	}
 	if root := os.Getenv("XDG_DATA_HOME"); root != "" {
-		return filepath.Join(root, "clangup"), nil
+		return filepath.Abs(filepath.Join(root, "clangup"))
 	}
 	home, err := os.UserHomeDir()
 	if err != nil {

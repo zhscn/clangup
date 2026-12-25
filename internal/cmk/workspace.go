@@ -101,15 +101,14 @@ func (w *sourceWorkspace) tool(name string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	pin := lock.toolchainFor(runtime.GOOS, runtime.GOARCH)
-	selector := effectiveSelector(w.selector, pin.Selector)
-	compiler, err := clangupEnsure(selector, hostTarget())
+	pin := lock.hostToolchain()
+	compiler, err := pin.resolve(w.selector, hostTarget(), clangupEnsure)
 	if err != nil {
 		return "", toolchainError(err)
 	}
 	if compiler == nil || compiler.Install == nil || compiler.Install.Prefix == "" {
-		return "", fmt.Errorf("invalid compiler installation for %s", selector)
+		return "", fmt.Errorf("invalid compiler installation for %s", w.selector)
 	}
-	tc := Toolchain{Root: compiler.Install.Prefix, Selector: selector, Tools: compiler.Install.Tools}
+	tc := Toolchain{Root: compiler.Install.Prefix, Selector: compiler.ExactSelector(), Tools: compiler.Install.Tools}
 	return tc.command(name)
 }

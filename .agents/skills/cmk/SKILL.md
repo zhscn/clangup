@@ -207,8 +207,10 @@ when available for CMake target detection and package search.
 A release marked deleted upstream can still work from a local installation.
 Check the [toolchain guide](https://github.com/zhscn/clangup/blob/main/docs/toolchains.md) before
 changing pins. `cmk update` respects exact versions in `cmk.yaml`.
-`cmk update toolchain` upgrades the host compiler and can rewrite an exact
-selector in `cmk.yaml` as well as its lock entry.
+`cmk update toolchain` upgrades the compiler, runtime and sysroot together.
+It rewrites exact selectors in the active host entry and updates `cmk.lock`.
+Changing the target triple retains the host compiler pin and resolves target
+components again. Investigate digest mismatches before refreshing pins.
 
 ## Dependencies
 

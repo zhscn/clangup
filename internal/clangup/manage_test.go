@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/zhscn/clangup/internal/clangup/toolchain"
+	"github.com/zhscn/clangup/internal/filelock"
 )
 
 // installFixture records a fake installed toolchain under CLANGUP_HOME and
@@ -20,7 +21,7 @@ func installFixture(t *testing.T, component, version string, release int, target
 		t.Fatal(err)
 	}
 	exact := fmt.Sprintf("%s-%d", version, release)
-	prefix := filepath.Join(root, "toolchains", component, exact, target)
+	prefix := toolchain.Destination(root, component, exact, target)
 	if err := os.MkdirAll(filepath.Join(prefix, "bin"), 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -105,14 +106,31 @@ func TestCollectGarbageRemovesPartialsAndStaleRecords(t *testing.T) {
 	prefix := installFixture(t, "clang", "23.1.0", 1, "x86_64-unknown-linux-gnu")
 
 	partial := filepath.Join(home, "cache", "objects", "sha256", "abc.partial")
-	staging := filepath.Join(home, "toolchains", ".clangup-install-1234")
+	staging := filepath.Join(filepath.Dir(prefix), ".clangup-install-1234")
+	runtime := filepath.Join(home, "runtimes", "libcxx", "23.1.0-1", ".clangup-install-5678")
+	sysroot := filepath.Join(home, "sysroots", "el7", "2.17.0-1", ".clangup-install-9012")
+	keep := filepath.Join(installFixture(t, "clang", "23.1.1", 1, testTarget), "bin", "payload.partial")
+	if err := os.WriteFile(keep, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
 	if err := os.MkdirAll(filepath.Dir(partial), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(partial, []byte("half"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.MkdirAll(filepath.Join(staging, "bin"), 0o755); err != nil {
+	for _, path := range []string{staging, runtime, sysroot} {
+		if err := os.MkdirAll(filepath.Join(path, "bin"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	active := filepath.Join(filepath.Dir(partial), "active")
+	lock, _, err := filelock.Acquire(active+".lock", true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer lock.Close()
+	if err := os.WriteFile(active+".partial", []byte("working"), 0644); err != nil {
 		t.Fatal(err)
 	}
 	// A toolchain whose tree was deleted by hand leaves a dangling record.
@@ -124,28 +142,36 @@ func TestCollectGarbageRemovesPartialsAndStaleRecords(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !slices.Contains(removed, partial) || !slices.Contains(removed, staging) {
-		t.Fatalf("removed = %v, want both %s and %s", removed, partial, staging)
+	for _, path := range []string{partial, staging, runtime, sysroot} {
+		if !slices.Contains(removed, path) {
+			t.Fatalf("gc missed %s", path)
+		}
+	}
+	if _, err := os.Stat(active + ".partial"); err != nil {
+		t.Fatalf("gc removed an active download: %v", err)
+	}
+	if _, err := os.Stat(keep); err != nil {
+		t.Fatal(err)
 	}
 	records, _, err := installedToolchains()
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(records) != 0 {
-		t.Errorf("dangling install record survived: %#v", records)
+	if len(records) != 1 || records[0].Prefix == prefix {
+		t.Errorf("unexpected records after gc: %#v", records)
 	}
 }
 
 // An exact selector that is already installed is answered from the
 // install record: no component index, so no network. resolve and ensure
 // agree on the identity; only ensure carries the install block.
-func TestConsumerResultServesInstalledExactWithoutTheIndex(t *testing.T) {
+func TestInstalledExactWithoutIndex(t *testing.T) {
 	t.Setenv("CLANGUP_HOME", t.TempDir())
 	t.Setenv("CLANGUP_INDEX_URL", "https://index.invalid/index.json")
 	t.Setenv("CLANGUP_CONFIG_HOME", t.TempDir())
 	prefix := installFixture(t, "clang", "23.1.0", 1, "x86_64-unknown-linux-gnu")
 
-	resolved, err := consumerResult("clang@23.1.0-1", "", "", false)
+	resolved, err := resolveComponent("clang@23.1.0-1", testTarget, metadataOnly)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -156,7 +182,7 @@ func TestConsumerResultServesInstalledExactWithoutTheIndex(t *testing.T) {
 		t.Errorf("resolve carried an install block: %#v", resolved.Install)
 	}
 
-	ensured, err := consumerResult("clang@23.1.0-1", "", "", true)
+	ensured, err := Ensure("clang@23.1.0-1", testTarget)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -173,7 +199,7 @@ func TestConsumerResultServesInstalledExactWithoutTheIndex(t *testing.T) {
 	// Nothing is installed for this selector, so it has to reach the
 	// index — which is unreachable here, and that is the error we expect
 	// rather than a silent empty result.
-	if _, err := consumerResult("clang@21.0.0-1", "", "", false); err == nil {
+	if _, err := resolveComponent("clang@21.0.0-1", testTarget, metadataOnly); err == nil {
 		t.Fatal("an uninstalled selector resolved without the index")
 	}
 }

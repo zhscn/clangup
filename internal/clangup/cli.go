@@ -35,122 +35,63 @@ func newUpdateCommand() *cobra.Command {
 	return command
 }
 
-func newInstallCommand() *cobra.Command {
-	var prefix, target, format, file, location string
+func newComponentCommand(name string) *cobra.Command {
+	var target, format string
 	var force bool
-	command := &cobra.Command{Use: "install [component[@version-release]]", Short: "Install a compiler, runtime or sysroot", Args: cobra.MaximumNArgs(1), RunE: func(command *cobra.Command, args []string) error {
-		if err := validateOutputFormat(format); err != nil {
-			return invalidRequest(err)
-		}
-		if file != "" && location != "" {
-			return invalidRequest(fmt.Errorf("--file and --url are mutually exclusive"))
-		}
-		if (file != "" || location != "") && len(args) != 0 {
-			return invalidRequest(fmt.Errorf("local or URL installation does not accept a component selector"))
-		}
-		if file != "" || location != "" {
-			result, err := installDirect(file, location, prefix, target, force)
-			if err != nil {
-				return installFailure(err)
-			}
-			return writeInstallResult(command, result, format)
-		}
-		selector := ""
-		if len(args) == 1 {
-			selector = args[0]
-		}
-		result, err := installSelector(selector, prefix, target, force)
-		if err != nil {
-			return installFailure(err)
-		}
-		return writeInstallResult(command, result, format)
-	}}
-	command.Flags().StringVar(&prefix, "prefix", "", "installation prefix")
-	command.Flags().StringVar(&target, "target", "", "target triple")
-	command.Flags().BoolVar(&force, "force", false, "replace an existing installation")
-	command.Flags().StringVar(&file, "file", "", "local tar.zst artifact")
-	command.Flags().StringVar(&location, "url", "", "tar.zst artifact URL")
-	command.Flags().StringVar(&format, "format", "text", outputFormatHelp)
-	return command
-}
-
-func writeInstallResult(command *cobra.Command, result *InstallResult, format string) error {
-	if format == "json" {
-		return writeJSON(command, result)
-	}
-	fmt.Fprintf(command.OutOrStdout(), "installed: %s@%s-%d (%s) -> %s\n", result.Component, result.Version, result.Release, result.Target, result.Prefix)
-	return nil
-}
-
-func newResolveCommand() *cobra.Command { return newConsumerCommand("resolve", false) }
-
-func newEnsureCommand() *cobra.Command { return newConsumerCommand("ensure", true) }
-
-// newConsumerCommand builds `resolve` and `ensure`, the interface build
-// systems call: resolve reports the exact release a selector names,
-// ensure additionally installs it. An exact selector that is already
-// installed is answered from the install record, without the index.
-func newConsumerCommand(name string, ensure bool) *cobra.Command {
-	var prefix, target, format string
-	command := &cobra.Command{
+	cmd := &cobra.Command{
 		Use:    name + " <component[@version-release]>",
-		Short:  "Resolve an exact toolchain for build-system consumers",
-		Hidden: true,
+		Short:  "Resolve a compiler, runtime or sysroot",
+		Hidden: name != "install",
 		Args:   cobra.ExactArgs(1),
-		RunE: func(command *cobra.Command, args []string) error {
+		RunE: func(cmd *cobra.Command, args []string) error {
 			if err := validateOutputFormat(format); err != nil {
 				return invalidRequest(err)
 			}
-			result, err := consumerResult(args[0], prefix, target, ensure)
+			selector := ""
+			if len(args) > 0 {
+				selector = args[0]
+			}
+			mode := installMissing
+			if name == "resolve" {
+				mode = metadataOnly
+			} else if force {
+				mode = reinstall
+			}
+			result, err := resolveComponent(selector, target, mode)
 			if err != nil {
 				return installFailure(err)
 			}
-			if format == "json" {
-				return writeJSON(command, result)
+			if name == "install" {
+				if format == "json" {
+					return writeJSON(cmd, result.Install)
+				}
+				fmt.Fprintf(cmd.OutOrStdout(), "installed: %s (%s) -> %s\n", result.ExactSelector(), result.Target, result.Install.Prefix)
+			} else if format == "json" {
+				return writeJSON(cmd, result)
+			} else if result.Install != nil {
+				fmt.Fprintln(cmd.OutOrStdout(), result.Install.Prefix)
+			} else {
+				fmt.Fprintf(cmd.OutOrStdout(), "%s\t%s\n", result.ExactSelector(), result.Target)
 			}
-			if result.Install != nil {
-				fmt.Fprintln(command.OutOrStdout(), result.Install.Prefix)
-				return nil
-			}
-			fmt.Fprintf(command.OutOrStdout(), "%s@%s-%d\t%s\n", result.Component, result.Version, result.Release, result.Target)
 			return nil
 		},
 	}
-	command.Flags().StringVar(&prefix, "prefix", "", "installation prefix")
-	command.Flags().StringVar(&target, "target", "", "target triple")
-	command.Flags().StringVar(&format, "format", "text", outputFormatHelp)
-	return command
-}
-
-// consumerResult answers resolve/ensure. An already-installed exact
-// selector is served from its install record — no component index, so no
-// network — unless an explicit --prefix asks for a fresh installation
-// somewhere else.
-func consumerResult(selector, prefix, target string, ensure bool) (*ResolveResult, error) {
-	if prefix == "" {
-		record, err := installedExact(selector, target)
-		if err != nil {
-			return nil, err
-		}
-		if record != nil {
-			result := resolveResultFor(selector, record)
-			if ensure {
-				result.Install = installationResult(record)
-			}
-			return result, nil
-		}
+	if name == "install" {
+		cmd.Use = "install [component[@version-release]]"
+		cmd.Short = "Install a compiler, runtime or sysroot"
+		cmd.Args = cobra.MaximumNArgs(1)
+		cmd.Flags().BoolVar(&force, "force", false, "replace an existing installation")
 	}
-	if ensure {
-		return resolveRemote(selector, target, &installOptions{prefix: prefix})
-	}
-	return resolveRemote(selector, target, nil)
+	cmd.Flags().StringVar(&target, "target", "", "target triple")
+	cmd.Flags().StringVar(&format, "format", "text", outputFormatHelp)
+	return cmd
 }
 
 func newPathCommand() *cobra.Command {
 	var target, format string
 	command := &cobra.Command{
 		Use:    "path <component[@version-release]>",
-		Short:  "Print an installed toolchain path",
+		Short:  "Print an installed component path",
 		Hidden: true,
 		Args:   cobra.ExactArgs(1),
 		RunE: func(command *cobra.Command, args []string) error {
@@ -306,12 +247,17 @@ func writeInstalledToolchains(command *cobra.Command, format string) error {
 
 func newDefaultCommand() *cobra.Command {
 	return &cobra.Command{Use: "default <installed-toolchain>", Short: "Select the default toolchain", Args: cobra.ExactArgs(1), RunE: func(command *cobra.Command, args []string) error {
+		lock, err := lockInstallState()
+		if err != nil {
+			return installFailure(err)
+		}
+		defer lock.Close()
 		record, err := findInstalled(args[0])
 		if err != nil {
 			return invalidRequest(err)
 		}
-		if toolchain.KindOf(record.Component) != toolchain.Compiler || record.Target != platform.HostTarget() {
-			return invalidRequest(fmt.Errorf("select a compiler for %s", platform.HostTarget()))
+		if toolchain.KindOf(record.Component) != toolchain.Compiler || record.Target != platform.HostTarget() || !record.Intact() {
+			return invalidRequest(fmt.Errorf("select an intact compiler for %s", platform.HostTarget()))
 		}
 		if err := toolchain.SetDefault(record.Prefix); err != nil {
 			return installFailure(err)
@@ -322,7 +268,12 @@ func newDefaultCommand() *cobra.Command {
 }
 
 func newUninstallCommand() *cobra.Command {
-	return &cobra.Command{Use: "uninstall <installed-toolchain>", Aliases: []string{"remove"}, Short: "Remove an installed toolchain", Args: cobra.ExactArgs(1), RunE: func(command *cobra.Command, args []string) error {
+	return &cobra.Command{Use: "uninstall <installed-component>", Aliases: []string{"remove"}, Short: "Remove an installed component", Args: cobra.ExactArgs(1), RunE: func(command *cobra.Command, args []string) error {
+		lock, err := lockInstallState()
+		if err != nil {
+			return installFailure(err)
+		}
+		defer lock.Close()
 		record, err := findInstalled(args[0])
 		if err != nil {
 			return invalidRequest(err)

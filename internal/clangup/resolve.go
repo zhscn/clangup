@@ -14,10 +14,6 @@ import (
 	"github.com/zhscn/clangup/internal/platform"
 )
 
-// Resolving a selector to an exact release: the component index, the
-// release document, and the artifact matching this host. No cobra here —
-// the CLI in cli.go is a thin caller.
-
 // DeletedReleaseError is returned only for an explicit deletion in the
 // component index. A missing object can also indicate a publishing problem.
 type DeletedReleaseError struct {
@@ -28,28 +24,23 @@ func (e *DeletedReleaseError) Error() string {
 	return fmt.Sprintf("%s@%s was deleted upstream (current release: %s@%s)", e.Component, e.Exact, e.Component, e.Current)
 }
 
-type selection struct {
-	component, exact, base string
-	artifact               *toolchain.Artifact
-	manifest               *toolchain.Manifest
-}
+type resolveMode int
 
-// record is the install record this selection installs to prefix: the
-// identity every result document and the on-disk record are built from.
-// A resolve that installs nothing passes an empty prefix.
-func (s *selection) record(prefix string) toolchain.InstallRecord {
-	return manifestRecord(s.manifest, prefix, s.artifact.Manifest.SHA256)
-}
+const (
+	metadataOnly resolveMode = iota
+	installMissing
+	reinstall
+)
 
-func manifestRecord(m *toolchain.Manifest, prefix, digest string) toolchain.InstallRecord {
-	return toolchain.InstallRecord{
-		Component: m.Release.Component, Version: m.Release.Version, Release: m.Release.Release,
-		Target: m.RuntimeRequirements.Triple, Prefix: prefix,
-		ManifestSHA256: digest, ArtifactSHA256: m.Artifact.SHA256,
-		CPUISA:             m.RuntimeRequirements.CPUISA,
-		DriverRequirements: m.DriverRequirements.ExternalComponents,
-		Driver:             m.Driver,
+func componentTarget(component, target string) string {
+	if target != "" {
+		return target
 	}
+	host := platform.HostTarget()
+	if component == "musl" {
+		return strings.Replace(host, "-linux-gnu", "-linux-musl", 1)
+	}
+	return host
 }
 
 // Floating selectors need a fresh index. Exact releases are immutable, so
@@ -67,13 +58,23 @@ func indexForSelector(client *toolchain.Client, selector string) (*toolchain.Ind
 	return client.SyncIndex()
 }
 
-func resolveRemote(selector, target string, install *installOptions) (*ResolveResult, error) {
+func resolveComponent(selector, target string, mode resolveMode) (*ResolveResult, error) {
+	if mode != reinstall && strings.Contains(selector, "@") {
+		result, err := locate(selector, target, mode != metadataOnly)
+		if err != nil || result != nil {
+			return result, err
+		}
+	} else if selector != "" {
+		if err := toolchain.ValidateSelector(selector, toolchain.KindOf(selector)); err != nil {
+			return nil, err
+		}
+	}
 	client := toolchain.NewClient()
 	index, err := indexForSelector(client, selector)
 	if err != nil {
 		return nil, err
 	}
-	result, err := resolveFromIndex(client, index, selector, target, install)
+	result, err := resolveFromIndex(client, index, selector, target, mode)
 	if !errors.Is(err, toolchain.ErrNotFound) {
 		return result, err
 	}
@@ -83,10 +84,10 @@ func resolveRemote(selector, target string, install *installOptions) (*ResolveRe
 	if err != nil {
 		return nil, err
 	}
-	return resolveFromIndex(client, index, selector, target, install)
+	return resolveFromIndex(client, index, selector, target, mode)
 }
 
-func resolveFromIndex(client *toolchain.Client, index *toolchain.Index, selector, target string, install *installOptions) (*ResolveResult, error) {
+func resolveFromIndex(client *toolchain.Client, index *toolchain.Index, selector, target string, mode resolveMode) (*ResolveResult, error) {
 	componentName, exact, _ := strings.Cut(selector, "@")
 	if componentName == "" {
 		componentName = index.DefaultComponent
@@ -120,30 +121,33 @@ func resolveFromIndex(client *toolchain.Client, index *toolchain.Index, selector
 	if release.Schema != "clangup.release/v2" || release.Release.Component != componentName || release.Release.Version != selected.Version || release.Release.Release != selected.Release {
 		return nil, fmt.Errorf("release identity mismatch")
 	}
-	artifact, manifest, err := selectArtifact(client, base, &release, target)
+	target = componentTarget(componentName, target)
+	if !toolchain.Supports(componentName, target) {
+		return nil, fmt.Errorf("unsupported %s target %s", componentName, target)
+	}
+	artifact, m, err := selectArtifact(client, base, &release, target)
 	if err != nil {
 		return nil, err
 	}
-	sel := selection{component: componentName, exact: exact, artifact: artifact, manifest: manifest, base: base}
-	record := sel.record("")
-	result := resolveResultFor(selector, &record)
-	result.RemoteStatus = status
-	if install != nil {
-		result.Install, err = sel.install(client, *install)
-		if err != nil {
+	if target == platform.HostTarget() && toolchain.KindOf(componentName) == toolchain.Compiler && !hostMatches(m) {
+		return nil, fmt.Errorf("%s@%s is incompatible with this host", componentName, exact)
+	}
+	record := toolchain.InstallRecord{
+		Component: componentName, Version: selected.Version, Release: selected.Release, Target: target,
+		ManifestSHA256: artifact.Manifest.SHA256, ArtifactSHA256: artifact.Artifact.SHA256,
+		CPUISA: m.RuntimeRequirements.CPUISA, DriverRequirements: m.DriverRequirements.ExternalComponents, Driver: m.Driver,
+	}
+	if mode != metadataOnly {
+		if err := installComponent(client, base, artifact.Artifact, &record, mode == reinstall); err != nil {
 			return nil, err
 		}
 	}
-	return result, nil
+	return resolveResultFor(selector, &record, status, mode != metadataOnly), nil
 }
 
-func selectArtifact(client *toolchain.Client, base string, release *toolchain.Release, explicit string) (*toolchain.Artifact, *toolchain.Manifest, error) {
-	if explicit == "" && release.Release.Component == "libcxx" {
-		explicit = platform.HostTarget()
-	}
-	for index := range release.Artifacts {
-		artifact := &release.Artifacts[index]
-		if explicit != "" && artifact.Target != explicit {
+func selectArtifact(client *toolchain.Client, base string, release *toolchain.Release, target string) (*toolchain.Artifact, *toolchain.Manifest, error) {
+	for _, artifact := range release.Artifacts {
+		if artifact.Target != target {
 			continue
 		}
 		path, err := client.Object(base, artifact.Manifest)
@@ -158,21 +162,12 @@ func selectArtifact(client *toolchain.Client, base string, release *toolchain.Re
 		if err := json.Unmarshal(contents, &manifest); err != nil {
 			return nil, nil, err
 		}
-		if err := toolchain.ValidateManifest(release, artifact, &manifest); err != nil {
+		if err := toolchain.ValidateManifest(release, &artifact, &manifest); err != nil {
 			return nil, nil, err
 		}
-		if !toolchain.Supports(manifest.Release.Component, artifact.Target) {
-			return nil, nil, fmt.Errorf("unsupported %s target %s", manifest.Release.Component, artifact.Target)
-		}
-		// Explicit targets allow staging foreign components. A compiler
-		// selected to execute on this host still needs its host checks.
-		foreign := artifact.Target != platform.HostTarget()
-		library := toolchain.KindOf(manifest.Release.Component) != toolchain.Compiler
-		if (explicit != "" && (foreign || library)) || hostMatches(&manifest) {
-			return artifact, &manifest, nil
-		}
+		return &artifact, &manifest, nil
 	}
-	return nil, nil, fmt.Errorf("no compatible artifact for %s/%s", runtime.GOOS, runtime.GOARCH)
+	return nil, nil, fmt.Errorf("no %s artifact for %s", release.Release.Component, target)
 }
 
 func hostMatches(manifest *toolchain.Manifest) bool {
@@ -221,36 +216,4 @@ func partAt(parts []string, index int) string {
 		return parts[index]
 	}
 	return "0"
-}
-
-func installedExact(selector, target string) (*toolchain.InstallRecord, error) {
-	component, exact, found := strings.Cut(selector, "@")
-	if !found || component == "" || exact == "" {
-		return nil, nil
-	}
-	if target == "" {
-		target = platform.HostTarget()
-		if component == "musl" {
-			target = strings.Replace(target, "-linux-gnu", "-linux-musl", 1)
-		}
-	}
-	records, err := toolchain.ListInstalls()
-	if err != nil {
-		return nil, err
-	}
-	var match *toolchain.InstallRecord
-	for index := range records {
-		record := &records[index]
-		if record.Component != component || record.Exact() != exact || (target != "" && record.Target != target) {
-			continue
-		}
-		if !toolchain.IsInstalled(record.Prefix, record.ManifestSHA256, record.ArtifactSHA256) {
-			continue
-		}
-		if match != nil {
-			return nil, fmt.Errorf("multiple installed targets match %s; specify --target", selector)
-		}
-		match = record
-	}
-	return match, nil
 }

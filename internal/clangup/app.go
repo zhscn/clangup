@@ -113,15 +113,14 @@ func newRootCommand(version string) *cobra.Command {
 	})
 	root.AddCommand(newToolCommand())
 	root.AddCommand(newUpdateCommand())
-	root.AddCommand(newInstallCommand(), newConfigCommand())
+	root.AddCommand(newComponentCommand("install"), newConfigCommand())
 	root.AddCommand(newUninstallCommand())
 	root.AddCommand(newListCommand())
 	root.AddCommand(newDefaultCommand())
 	root.AddCommand(newEnvCommand())
 	root.AddCommand(newDoctorCommand())
 	root.AddCommand(newGCCommand())
-	root.AddCommand(newResolveCommand())
-	root.AddCommand(newEnsureCommand())
+	root.AddCommand(newComponentCommand("resolve"), newComponentCommand("ensure"))
 	root.AddCommand(newPathCommand())
 	root.AddCommand(&cobra.Command{
 		Use:   "version",

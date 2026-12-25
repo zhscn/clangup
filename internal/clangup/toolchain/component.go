@@ -30,7 +30,10 @@ func KindOf(selector string) Kind {
 
 func ValidateSelector(selector string, kind Kind) error {
 	_, exact, pinned := strings.Cut(selector, "@")
-	if kind == "" || KindOf(selector) != kind || pinned && !deletedReleasePattern.MatchString(exact) {
+	if kind == "" {
+		return fmt.Errorf("unknown component %q", selector)
+	}
+	if KindOf(selector) != kind || pinned && !exactReleasePattern.MatchString(exact) {
 		return fmt.Errorf("invalid %s selector %q", kind, selector)
 	}
 	return nil
@@ -57,8 +60,8 @@ func Supports(component, target string) bool {
 	return false
 }
 
-func (record InstallRecord) Destination(root string) string {
-	return filepath.Join(root, string(KindOf(record.Component))+"s", record.Component, record.Exact(), record.Target)
+func Destination(root, component, exact, target string) string {
+	return filepath.Join(root, string(KindOf(component))+"s", component, exact, target)
 }
 
 // LLVM installs target-specific libraries and configuration headers under

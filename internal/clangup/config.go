@@ -131,7 +131,6 @@ func Configure(c Config, resolve func(string, string) (*ResolveResult, error)) (
 	inst := v.Compiler.Install
 	v.ID = fmt.Sprintf("%x", h.Sum(nil))
 	v.CC, v.CXX = inst.CC, inst.CXX
-	v.StdlibModulesJSON = inst.StdlibModulesJSON
 	v.CompileFlags, v.LinkFlags = []string{}, []string{}
 	v.CCompileFlags, v.CLinkFlags = []string{}, []string{}
 	if v.Compiler.Component == "gcc" && v.Linkage == "static" {
@@ -198,6 +197,14 @@ func (v *Configuration) libcxxFlags() {
 	}
 }
 
+// BindFlags exposes the same component selections in clangup config and cmk toolchain.
+func (cfg *Config) BindFlags(cmd *cobra.Command) {
+	cmd.Flags().StringVar(&cfg.Target, "target", "", "target triple (defaults to host)")
+	cmd.Flags().StringVar(&cfg.Runtime, "runtime", "", "target runtime, e.g. libcxx@23.1.8-1")
+	cmd.Flags().StringVar(&cfg.Sysroot, "sysroot", "", "target sysroot, e.g. el8@2.28.0-1")
+	cmd.Flags().StringVar(&cfg.Linkage, "linkage", "", "runtime linkage (static or shared)")
+}
+
 func newConfigCommand() *cobra.Command {
 	var cfg Config
 	var format string
@@ -226,10 +233,7 @@ func newConfigCommand() *cobra.Command {
 			return nil
 		},
 	}
-	cmd.Flags().StringVar(&cfg.Target, "target", "", "target triple (defaults to host)")
-	cmd.Flags().StringVar(&cfg.Runtime, "runtime", "", "target runtime, e.g. libcxx@23.1.8-1")
-	cmd.Flags().StringVar(&cfg.Sysroot, "sysroot", "", "target sysroot, e.g. el8@2.28.0-1")
-	cmd.Flags().StringVar(&cfg.Linkage, "linkage", "", "runtime linkage (static or shared)")
+	cfg.BindFlags(cmd)
 	cmd.Flags().StringVar(&format, "format", "json", outputFormatHelp)
 	return cmd
 }

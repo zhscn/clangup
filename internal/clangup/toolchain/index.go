@@ -37,7 +37,7 @@ func (ch IndexComponent) Lookup(exact string) (IndexRelease, ReleaseStatus) {
 	return IndexRelease{}, Unknown
 }
 
-// A missing cache or a locally imported release is not evidence of deletion.
+// Only an explicit deletion in the cached index marks a release as deleted.
 func (idx *Index) Status(record InstallRecord) ReleaseStatus {
 	if idx == nil {
 		return Unknown
@@ -46,7 +46,7 @@ func (idx *Index) Status(record InstallRecord) ReleaseStatus {
 	return status
 }
 
-var deletedReleasePattern = regexp.MustCompile(`^[0-9]+\.[0-9]+\.[0-9]+-[1-9][0-9]*$`)
+var exactReleasePattern = regexp.MustCompile(`^[0-9]+\.[0-9]+\.[0-9]+-[1-9][0-9]*$`)
 
 func ValidateIndex(index *Index) error {
 	if index.Schema != "clangup.index/v2" || index.DefaultComponent == "" || len(index.Components) == 0 {
@@ -62,7 +62,7 @@ func ValidateIndex(index *Index) error {
 		seen := make(map[string]bool)
 		for _, r := range ch.Releases {
 			id := r.Exact()
-			if !deletedReleasePattern.MatchString(id) || r.Version == "" || r.Release < 1 || r.Path == "" || seen[id] {
+			if !exactReleasePattern.MatchString(id) || r.Version == "" || r.Release < 1 || r.Path == "" || seen[id] {
 				return fmt.Errorf("invalid or duplicate release %s@%s", name, id)
 			}
 			seen[id] = true
@@ -71,7 +71,7 @@ func ValidateIndex(index *Index) error {
 			return fmt.Errorf("current release %s@%s is missing from the index", name, ch.Current)
 		}
 		for _, id := range ch.Deleted {
-			if !deletedReleasePattern.MatchString(id) || seen[id] {
+			if !exactReleasePattern.MatchString(id) || seen[id] {
 				return fmt.Errorf("invalid or conflicting deletion %s@%s", name, id)
 			}
 			seen[id] = true

@@ -2,12 +2,8 @@ package clangup
 
 import (
 	"bytes"
-	"os"
-	"path/filepath"
 	"strings"
 	"testing"
-
-	"github.com/zhscn/clangup/internal/clangup/toolchain"
 )
 
 func TestCompareNumericVersion(t *testing.T) {
@@ -25,39 +21,13 @@ func TestCompareNumericVersion(t *testing.T) {
 	}
 }
 
-func TestInstalledExactResolvesImportedComponent(t *testing.T) {
-	root := t.TempDir()
-	t.Setenv("CLANGUP_HOME", root)
-	prefix := filepath.Join(root, "toolchains", "clang", "23.1.0-1", "x86_64-unknown-linux-gnu")
-	if err := os.MkdirAll(filepath.Join(prefix, "bin"), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	for _, name := range []string{"clang", "clang++"} {
-		if err := os.WriteFile(filepath.Join(prefix, "bin", name), []byte(name), 0o755); err != nil {
-			t.Fatal(err)
-		}
-	}
-	record := toolchain.InstallRecord{
-		Component: "clang", Version: "23.1.0", Release: 1,
-		Target: "x86_64-unknown-linux-gnu", Prefix: prefix,
-		ManifestSHA256: "manifest", ArtifactSHA256: "artifact",
-		Driver: toolchain.Driver{CXXStdlib: toolchain.CXXStdlib{Name: "libc++"}},
-	}
-	if err := toolchain.RecordInstall(record); err != nil {
-		t.Fatal(err)
-	}
-	installed, err := installedExact("clang@23.1.0-1", "")
-	if err != nil || installed == nil || installed.Component != "clang" {
-		t.Fatalf("installed = %#v, %v", installed, err)
-	}
-	result := resolveResultFor("clang@23.1.0-1", installed)
-	if result.Component != "clang" || result.Driver.CXXStdlib.Name != "libc++" {
-		t.Fatalf("result = %#v", result)
-	}
-}
-
 func TestInvalidRequests(t *testing.T) {
 	for name, args := range map[string][]string{
+		"local archive":               {"install", "--file", "component.tar.zst", "--format=json"},
+		"archive URL":                 {"install", "--url", "https://example.org/component.tar.zst", "--format=json"},
+		"install prefix":              {"install", "--prefix", "/tmp/custom", "--format=json"},
+		"resolve prefix":              {"resolve", "clang", "--prefix", "/tmp/custom", "--format=json"},
+		"ensure prefix":               {"ensure", "clang", "--prefix", "/tmp/custom", "--format=json"},
 		"unknown command":             {"unknown", "--format=json"},
 		"output format":               {"install", "--format=bogus"},
 		"all without remote":          {"list", "--all"},

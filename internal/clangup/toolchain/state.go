@@ -41,17 +41,23 @@ func CompilerPaths(component string) (cc, cxx string) {
 	return "bin/clang", "bin/clang++"
 }
 
-func IsInstalled(prefix, manifestSHA256, artifactSHA256 string) bool {
-	record, err := LoadInstallRecord(prefix)
-	if err != nil || record.Prefix != prefix || record.ManifestSHA256 != manifestSHA256 || record.ArtifactSHA256 != artifactSHA256 {
-		return false
-	}
-	return record.Schema == "clangup.install-record/v3" && checkPayload(prefix, record.Component, record.Target) == nil
+func (record InstallRecord) managed(root string) bool {
+	return !strings.Contains(record.Component, "@") && Supports(record.Component, record.Target) &&
+		exactReleasePattern.MatchString(record.Exact()) &&
+		record.Prefix == Destination(root, record.Component, record.Exact(), record.Target)
+}
+
+func (record InstallRecord) Intact() bool {
+	return record.Schema == "clangup.install-record/v3" && checkPayload(record.Prefix, record.Component, record.Target) == nil
 }
 
 func RecordInstall(record InstallRecord) error {
-	if record.Component == "" || record.Version == "" || record.Release < 1 || record.Target == "" || record.Prefix == "" {
-		return fmt.Errorf("incomplete install record")
+	root, err := DataRoot()
+	if err != nil {
+		return err
+	}
+	if !record.managed(root) {
+		return fmt.Errorf("invalid component location for %s: %s", record.ID(), record.Prefix)
 	}
 	record.Schema = "clangup.install-record/v3"
 	path, err := installRecordPath(record.Prefix)
@@ -65,12 +71,22 @@ func RecordInstall(record InstallRecord) error {
 	return WriteFileAtomic(path, append(contents, '\n'))
 }
 
-func LoadInstallRecord(prefix string) (*InstallRecord, error) {
+func Installed(prefix string) (*InstallRecord, error) {
 	path, err := installRecordPath(prefix)
 	if err != nil {
 		return nil, err
 	}
-	return loadInstallRecordPath(path)
+	record, err := loadInstallRecordPath(path)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	if record.Prefix != prefix || !record.Intact() {
+		return nil, nil
+	}
+	return record, nil
 }
 
 func ListInstalls() ([]InstallRecord, error) {
@@ -92,7 +108,7 @@ func ListInstalls() ([]InstallRecord, error) {
 			continue
 		}
 		record, err := loadInstallRecordPath(filepath.Join(directory, entry.Name()))
-		if err != nil || record.Schema != "clangup.install-record/v3" {
+		if err != nil || record.Schema != "clangup.install-record/v3" || !record.managed(root) {
 			continue
 		}
 		result = append(result, *record)

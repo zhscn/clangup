@@ -183,7 +183,7 @@ cmk install -c Release --component runtime --strip
 
 ```sh
 cmk update                  # refresh floating toolchains, managed cmake/ninja, and Git pins in cmk.lock
-cmk update toolchain        # upgrade host toolchain (also updates exact selector in cmk.yaml)
+cmk update toolchain        # upgrade compiler, runtime and sysroot together, including exact cmk.yaml pins
 cmk update cmake ninja      # refresh managed cmake and ninja pins in cmk.lock
 ```
 

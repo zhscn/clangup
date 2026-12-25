@@ -6,6 +6,7 @@ target=${2:?target}
 work="${RUNNER_TEMP:?}/sdk"
 export CLANGUP_SOURCE="$work/llvm" CLANGUP_BUILD="$work/build" CLANGUP_RUNTIME="$work/runtime"
 export CLANGUP_JOBS=4 CLANGUP_BUILD_COMMIT="${GITHUB_SHA:?}"
+export CLANGUP_HOME="$work/home"
 mkdir -p "$work"
 compiler=$(jq -r '.llvm | "clang@\(.version)-\(.releases.clang)"' distribution/releases.json)
 runtime=$(jq -r '.llvm | "libcxx@\(.version)-\(.releases.libcxx)"' distribution/releases.json)
@@ -36,7 +37,7 @@ else
 fi
 
 python3 distribution/build/sdk.py "$component" "$target" "$prefix" out/stage
-clangup install --file out/stage/component.tar.zst
+CLANGUP_TEST_STAGE="$PWD/out/stage" go test -count=1 -run "^TestStagedComponent$" ./internal/clangup
 if [[ $component != libcxx ]]; then
     exit 0
 fi

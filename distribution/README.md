@@ -83,7 +83,11 @@ Each target produces three files.
 | `manifest.json` | Release identity, archive integrity, host requirements and driver settings used by clangup and cmk |
 | `build-info.json` | CI record of the build commit, source and patch hashes, bootstrap compiler, build environment and optimization settings |
 
-Keep the archive and manifest together for `clangup install --file`.
+The GCC and SDK jobs serve the staged archive and manifest through a
+[temporary HTTPS repository](../internal/clangup/stage_test.go). The jobs
+use the regular component resolver to install the release in an isolated
+`CLANGUP_HOME` before running the compiler and recipe checks.
+
 [assemble.py](build/assemble.py) checks that each target appears once,
 verifies the archive and metadata against the current checkout, and writes
 `release.json` with the object keys, sizes and hashes. Only the release

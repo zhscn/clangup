@@ -10,7 +10,7 @@ Use this index to find the right guide for your workflow.
 
 | Guide | What it covers |
 | --- | --- |
-| [Managing toolchains (`clangup`)](toolchains.md) | `clang`, `libcxx`, and `gcc` components; host OS/glibc/CPU ISA requirements; Clang package revisions and BMI caches; `clangup tool` (`cmake`, `ninja`, `cmk`); offline archive imports; handling deleted upstream releases; `clangup doctor`. |
+| [Managing toolchains (`clangup`)](toolchains.md) | `clang`, `libcxx`, and `gcc` components; host OS/glibc/CPU ISA requirements; Clang package revisions and BMI caches; `clangup tool` (`cmake`, `ninja`, `cmk`); offline reuse of installed releases; handling deleted upstream releases; `clangup doctor`. |
 
 ## 2. CMake projects with `cmk`
 

@@ -328,7 +328,7 @@ Exports are collected in dependency name order before project, preset, and CLI a
 | File | Git status | Purpose |
 | --- | --- | --- |
 | `cmk.yaml` | **Commit** | Project configuration (`version: 1`): toolchain, CMake presets/configurations, dependencies, Rust crates, install/env/lint settings. |
-| `cmk.lock` | **Commit** | Lockfile (`version: 1`): per-platform `toolchains` (`selector`, `target`, `manifest-sha256`, `artifact-sha256`), `tools` (`cmake`/`ninja` `version`, `url`, `sha256`), and `dependencies` (`url`/`sha256` or `git`/`ref`/`commit` + per-platform `stamps`). |
+| `cmk.lock` | **Commit** | Lockfile (`version: 1`): per-host `toolchains` (compiler selector and digests, `target`, optional `linkage` and separate `runtime` and `sysroot` pins), `tools` (`cmake`/`ninja` `version`, `url`, `sha256`), and `dependencies` (`url`/`sha256` or `git`/`ref`/`commit` + per-platform `stamps`). |
 | `cmk/deps/*` | **Commit** | Project-owned dependency Bash recipes and patches. |
 | `cmk.user.yaml` | **Ignore** | Machine-local `env` overrides merged over `cmk.yaml` `env`. |
 | `cmk.dev.yaml` | **Ignore** | Machine-local `cmk dev` dependency path overrides and quarantined stamps. Rejected by `--locked`. |
@@ -377,7 +377,7 @@ Exports are collected in dependency name order before project, preset, and CLI a
 
 - **`cmk add <name> [--url <url> [--sha256 <hex>] | --git <url> --ref <ref>] [--cmake-name <pkg>] [--needs <a,b>] [--script <path>]`** (`a`) — Add a dependency declaration and Bash recipe stub.
 - **`cmk sync [dep...] [-f|--force]`** (`s`) — Build external dependencies into the shared store and update `cmk.lock` / `cmk.dev.yaml`.
-- **`cmk update [dep|toolchain|cmake|ninja...]`** — Without arguments, refresh floating toolchain components, managed `cmake`/`ninja` pins, and Git refs in `cmk.lock` while preserving exact pins in `cmk.yaml`. Naming `toolchain` upgrades the host's component and updates an exact selector in `cmk.yaml` if pinned.
+- **`cmk update [dep|toolchain|cmake|ninja...]`** — Without arguments, refresh floating toolchain components, managed `cmake`/`ninja` pins, and Git refs in `cmk.lock` while preserving exact pins in `cmk.yaml`. Naming `toolchain` updates the compiler, runtime and sysroot selected for the current host together. It rewrites exact selectors in the active `cmk.yaml` entry and leaves floating selectors floating.
 - **`cmk dev [dep [path]] [--drop [dep...]]`** — List, set, or drop local dependency overlays in `cmk.dev.yaml`.
 - **`cmk clean [--prune | --all]`** — List store entries, prune unreferenced non-dev entries, or wipe the store and downloads cache.
 
@@ -406,18 +406,18 @@ Exports are collected in dependency name order before project, preset, and CLI a
 
 - **`clangup config <compiler> [--runtime <selector>] [--target <triple>] [--sysroot <selector>] [--linkage static|shared] [--format text|json]`** — Ensure the components and print real compiler paths, target, identities and per-action argument lists. The default is JSON. See [driver arguments](toolchains.md#choosing-a-component).
 - **`clangup update [--format text|json]`** — Refresh component index (`clangup.update/v1`).
-- **`clangup install [component[@ver-rel]] [--file <tar.zst> | --url <https-url>] [--prefix <dir>] [--target <triple>] [--force] [--format text|json]`** — Install a component (`clangup.install/v2`). Omitting the selector installs the index `default_component`.
+- **`clangup install [component[@ver-rel]] [--target <triple>] [--force] [--format text|json]`** — Install a component (`clangup.install/v2`). Omitting the selector installs the index `default_component`.
 - **`clangup list [component] [--remote [--all]] [--format text|json]`** — List local installations (`clangup.install-list/v2`) or remote components and releases (`clangup.component-list/v1`, `clangup.component-show/v1`, `clangup.remote-list/v1`).
 - **`clangup default <installed-toolchain>`** — Point `<CLANGUP_HOME>/bin` symlinks to an installed toolchain.
 - **`clangup env`** — Print `export PATH='<CLANGUP_HOME>/bin':"$PATH"`.
-- **`clangup uninstall <installed-toolchain>`** (`remove`) — Delete an installed toolchain and unpin default if active.
-- **`clangup gc`** — Remove `*.partial` downloads, `.clangup-install-*` staging directories, and dangling install records.
+- **`clangup uninstall <installed-component>`** (`remove`) — Delete a managed component and unpin the default if active.
+- **`clangup gc`** — Remove inactive `*.partial` downloads, `.clangup-install-*` staging directories, and dangling install records.
 - **`clangup doctor [--full]`** — Check host requirements, CPU ISA, installed toolchains, and cached upstream status. `--full` compiles and runs smoke tests (exits `5` on failure).
 - **`clangup completion <bash|zsh|fish|powershell>`** — Generate shell completions.
 - **`clangup version`** (`--version`) — Print the `clangup` version.
-- **Hidden build-system consumer commands** (serve installed exact selectors offline when `--prefix` is omitted):
-  - `clangup resolve <selector> [--prefix <dir>] [--target <triple>] [--format text|json]` (`clangup.resolve/v2`)
-  - `clangup ensure <selector> [--prefix <dir>] [--target <triple>] [--format text|json]` (`clangup.resolve/v2` with `install` populated)
+- **Hidden build-system consumer commands** (reuse exact local installations offline):
+  - `clangup resolve <selector> [--target <triple>] [--format text|json]` (`clangup.resolve/v2`)
+  - `clangup ensure <selector> [--target <triple>] [--format text|json]` (`clangup.resolve/v2` with `install` populated)
   - `clangup path <selector> [--target <triple>] [--format text|json]` (`clangup.path/v2`)
 
 #### `clangup` exit codes and `clangup.error/v1`
@@ -446,7 +446,7 @@ Accepts exact `<name>@<version>` selectors for `cmake`, `ninja`, and `cmk`. Supp
 
 `clangup update`, `list --remote`, and floating requests to `install`, `resolve`, and `ensure` fetch the live index (a failed refresh leaves the previous cache intact). Local `list`, `doctor`, and `path` work offline from the cache (a floating `path` requires a cached component head).
 
-An intact exact local installation satisfies a request offline unless `--force` or `--prefix` is set. Otherwise `clangup` consults the cached index, refreshing if the selector is unknown or if a release descriptor/manifest/archive returns HTTP 404 (retrying once; floating selectors follow a new head while exact selectors keep their version and revision).
+An intact exact local installation satisfies a request offline unless `install --force` is requested. Otherwise `clangup` consults the cached index, refreshing if the selector is unknown or if a release descriptor/manifest/archive returns HTTP 404 (retrying once; floating selectors follow a new head while exact selectors keep their version and revision).
 
 Removed releases listed under `components.<component>.deleted` report `release_deleted` (exit `5`) on fresh downloads and `remote_status: "deleted"` (`[deleted upstream]` in text) in `clangup list` / `resolve`. See [When an upstream release is removed](toolchains.md#when-an-upstream-release-is-removed).
 

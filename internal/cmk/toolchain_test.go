@@ -25,11 +25,12 @@ func TestResolveToolchainUsesClangupInProcess(t *testing.T) {
 	if err := os.MkdirAll(toolchain.RuntimeLibDir(prefix, target), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	for _, name := range []string{"clang", "clang++", "clangd", "clang-format", "clang-tidy", "clang-scan-deps"} {
+	for _, name := range []string{"clang", "clang++", "clangd", "clang-format", "clang-tidy", "clang-scan-deps", "llvm-ar", "llvm-ranlib", "llvm-nm"} {
 		if err := os.WriteFile(filepath.Join(prefix, "bin", name), []byte(name), 0o755); err != nil {
 			t.Fatal(err)
 		}
 	}
+	// Only a selected runtime can supply the module manifest.
 	modulesJSON := filepath.Join(toolchain.RuntimeLibDir(prefix, target), "libc++.modules.json")
 	if err := os.WriteFile(modulesJSON, []byte("{}\n"), 0o644); err != nil {
 		t.Fatal(err)
@@ -71,17 +72,22 @@ func TestResolveToolchainUsesClangupInProcess(t *testing.T) {
 	if err != nil || !strings.Contains(string(contents), "if(NOT DEFINED CMAKE_CXX_COMPILER_CLANG_SCAN_DEPS)") || strings.Contains(string(contents), "CMAKE_CXX_STDLIB_MODULES_JSON") {
 		t.Fatalf("unexpected scanner or manifest defaults: %s (%v)", contents, err)
 	}
-	if !dirty || tc.Selector != "clang@23.1.0-1" || tc.CXXStdlib != "libc++" {
+	if !dirty || tc.Selector != "clang@23.1.0-1" || tc.Config.Compiler.Driver.CXXStdlib.Name != "libc++" {
 		t.Fatalf("unexpected toolchain: %#v, dirty=%v", tc, dirty)
 	}
 	scanner := tc.bundledTool("clang-scan-deps")
-	if scanner != filepath.Join(prefix, "bin", "clang-scan-deps") || tc.StdlibModulesJSON != modulesJSON {
-		t.Fatalf("module paths = (%q, %q)", scanner, tc.StdlibModulesJSON)
+	if scanner != filepath.Join(prefix, "bin", "clang-scan-deps") || tc.Config.StdlibModulesJSON != "" {
+		t.Fatalf("module paths = (%q, %q)", scanner, tc.Config.StdlibModulesJSON)
 	}
 	cmakeArgs := strings.Join(tc.cmakeArgs(nil), "\n")
 	if !strings.Contains(cmakeArgs, "-DCMAKE_CXX_COMPILER_CLANG_SCAN_DEPS="+scanner) ||
 		strings.Contains(cmakeArgs, "CMAKE_CXX_STDLIB_MODULES_JSON") {
 		t.Fatalf("unexpected module defaults:\n%s", cmakeArgs)
+	}
+	for _, name := range []string{"ar", "nm", "ranlib"} {
+		if tc.Tools[name] != filepath.Join(prefix, "bin", "llvm-"+name) {
+			t.Fatalf("missing tool mapping: %v", tc.Tools)
+		}
 	}
 	if tc.Tools["clangd"] != filepath.Join(prefix, "bin", "clangd") {
 		t.Fatalf("clangd missing from toolchain metadata: %v", tc.Tools)
@@ -94,7 +100,7 @@ func TestResolveToolchainUsesClangupInProcess(t *testing.T) {
 		}
 	}
 	pin := lock.Toolchains[hostPlatform(runtime.GOOS, runtime.GOARCH)]
-	if pin == nil || pin.Selector != "clang@23.1.0-1" || pin.Target != target {
+	if pin == nil || pin.Compiler.Selector != "clang@23.1.0-1" || pin.Target != target {
 		t.Fatalf("unexpected lock: %#v", lock.Toolchains)
 	}
 	if len(calls) != 1 || calls[0] != "clang#"+target {
@@ -121,7 +127,7 @@ func TestResolveToolchainUsesClangupInProcess(t *testing.T) {
 }
 
 func TestEffectiveSelectorUsesMatchingComponentPin(t *testing.T) {
-	pin := &LockToolchain{Selector: "clang@23.1.0-1"}
+	pin := ComponentPin{Selector: "clang@23.1.0-1"}
 	if got := effectiveSelector("clang", pin.Selector); got != "clang@23.1.0-1" {
 		t.Fatalf("effectiveSelector() = %q", got)
 	}
@@ -155,10 +161,11 @@ func TestToolchainEnvironmentAndIdentity(t *testing.T) {
 	if err := os.Mkdir(bin, 0755); err != nil {
 		t.Fatal(err)
 	}
-	tc := &Toolchain{Root: root, ID: "first", CC: bin + "/clang", CXX: bin + "/clang++", File: root + "/toolchain.cmake"}
+	tc := &Toolchain{Root: root, ID: "first", Tools: map[string]string{}, CC: bin + "/clang", CXX: bin + "/clang++", File: root + "/toolchain.cmake"}
 	want := map[string]string{"CC": tc.CC, "CXX": tc.CXX, "CMK_TOOLCHAIN_FILE": tc.File}
 	for _, tool := range []string{"ar", "nm", "ranlib"} {
 		path := filepath.Join(bin, "llvm-"+tool)
+		tc.Tools[tool] = path
 		if err := os.WriteFile(path, nil, 0755); err != nil {
 			t.Fatal(err)
 		}

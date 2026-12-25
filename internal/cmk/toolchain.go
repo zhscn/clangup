@@ -18,16 +18,14 @@ import (
 // ID includes the exact component release, target and artifact digest so
 // dependency stamps change whenever the selected toolchain changes.
 type Toolchain struct {
-	ID                string
-	Selector          string
-	DeletedUpstream   bool
-	Root              string
-	CC                string
-	CXX               string
-	File              string
-	CXXStdlib         string
-	StdlibModulesJSON string
-	Tools             map[string]string
+	ID       string
+	Selector string
+	Config   *clangup.Configuration
+	Root     string
+	CC       string
+	CXX      string
+	File     string
+	Tools    map[string]string
 }
 
 var (
@@ -49,10 +47,51 @@ func componentPin(r *clangup.ResolveResult) ComponentPin {
 	return ComponentPin{Selector: r.ExactSelector(), ManifestSHA256: r.ManifestSHA256, ArtifactSHA256: r.ArtifactSHA256}
 }
 
+// The compiler belongs to the host. Runtime and sysroot digests identify
+// artifacts for a particular target, even when release numbers match.
+func (pin *LockToolchain) resolve(selector, target string, resolve func(string, string) (*clangup.ResolveResult, error)) (*clangup.ResolveResult, error) {
+	var part ComponentPin
+	switch toolchain.KindOf(selector) {
+	case toolchain.Compiler:
+		part = pin.Compiler
+	case toolchain.Runtime:
+		if pin.Target == target {
+			part = pin.Runtime
+		}
+	case toolchain.Sysroot:
+		if pin.Target == target {
+			part = pin.Sysroot
+		}
+	}
+	selected := effectiveSelector(selector, part.Selector)
+	r, err := resolve(selected, target)
+	if err != nil || r == nil {
+		return r, err
+	}
+	if selected != r.Component && selected != r.ExactSelector() || r.Target != target {
+		return nil, fmt.Errorf("unexpected component for %s on %s", selected, target)
+	}
+	if part.Selector != selected {
+		return r, nil
+	}
+	if (part.ManifestSHA256 != "" && part.ManifestSHA256 != r.ManifestSHA256) ||
+		(part.ArtifactSHA256 != "" && part.ArtifactSHA256 != r.ArtifactSHA256) {
+		return nil, fmt.Errorf("%s for %s differs from the digests in %s", part.Selector, target, lockFileName)
+	}
+	return r, nil
+}
+
+func configurationPin(v *clangup.Configuration) LockToolchain {
+	return LockToolchain{
+		Target: v.Target, Linkage: v.Linkage,
+		Compiler: componentPin(v.Compiler), Runtime: componentPin(v.Runtime), Sysroot: componentPin(v.Sysroot),
+	}
+}
+
 func toolchainError(err error) error {
 	var deleted *clangup.DeletedReleaseError
 	if errors.As(err, &deleted) {
-		return fmt.Errorf("%w. Run `cmk update toolchain` to upgrade the host toolchain", err)
+		return fmt.Errorf("%w. Run `cmk update toolchain` to update the selected components", err)
 	}
 	return err
 }
@@ -69,18 +108,22 @@ func locateToolchain(spec compilerSpec, lock *Lock) (*Toolchain, error) {
 func configuredToolchain(spec compilerSpec, lock *Lock, install bool) (*Toolchain, bool, error) {
 	if spec.Compiler == "" {
 		tc, err := systemToolchain()
+		if err == nil && install && lock != nil {
+			if pin := lock.Toolchains[platform.Host()]; pin != nil && !pin.empty() {
+				delete(lock.Toolchains, platform.Host())
+				return tc, true, nil
+			}
+		}
 		return tc, false, err
 	}
-	pin := lock.toolchainFor(runtime.GOOS, runtime.GOARCH)
-	cfg := clangup.Config(spec)
-	cfg.Compiler = effectiveSelector(cfg.Compiler, pin.Selector)
-	cfg.Runtime = effectiveSelector(cfg.Runtime, pin.Runtime.Selector)
-	cfg.Sysroot = effectiveSelector(cfg.Sysroot, pin.Sysroot.Selector)
+	pin := lock.hostToolchain()
 	resolve := clangupLocate
 	if install {
 		resolve = clangupEnsure
 	}
-	v, err := clangup.Configure(cfg, resolve)
+	v, err := clangup.Configure(clangup.Config(spec), func(selector, target string) (*clangup.ResolveResult, error) {
+		return pin.resolve(selector, target, resolve)
+	})
 	if err != nil {
 		return nil, false, toolchainError(err)
 	}
@@ -90,32 +133,16 @@ func configuredToolchain(spec compilerSpec, lock *Lock, install bool) (*Toolchai
 	if !fileExists(v.CC) || !fileExists(v.CXX) {
 		return nil, false, fmt.Errorf("clangup toolchain is missing its C/C++ compiler")
 	}
-	r := v.Compiler
-	next := LockToolchain{
-		Selector: r.ExactSelector(), Target: v.Target, Linkage: v.Linkage,
-		ManifestSHA256: r.ManifestSHA256, ArtifactSHA256: r.ArtifactSHA256,
-		Runtime: componentPin(v.Runtime), Sysroot: componentPin(v.Sysroot),
-	}
-	deleted := false
-	for _, part := range []*clangup.ResolveResult{r, v.Runtime, v.Sysroot} {
-		if part != nil && part.RemoteStatus == toolchain.Deleted {
-			deleted = true
-		}
-	}
-	stdlib := r.CXXStdlib()
-	if v.Runtime != nil {
-		stdlib = "libc++"
-	}
+	next := configurationPin(v)
 	tc := &Toolchain{
-		ID:       next.Selector + "#" + v.Target + ":sha256:" + v.ID,
-		Selector: next.Selector, DeletedUpstream: deleted,
-		Root: r.Install.Prefix, CC: v.CC, CXX: v.CXX,
-		CXXStdlib: stdlib, StdlibModulesJSON: v.StdlibModulesJSON, Tools: r.Install.Tools,
+		ID:       next.Compiler.Selector + "#" + v.Target + ":sha256:" + v.ID,
+		Selector: next.Compiler.Selector, Config: v,
+		Root: v.Compiler.Install.Prefix, CC: v.CC, CXX: v.CXX, Tools: v.Compiler.Install.Tools,
 	}
 	if err := tc.adapt(v, install); err != nil {
 		return nil, false, err
 	}
-	dirty := *pin != next || lock.dirty
+	dirty := *pin != next
 	if install {
 		*pin = next
 	}
@@ -249,11 +276,7 @@ func (tc *Toolchain) environment(bt *BuildTools, inheritedPath string, extraBins
 		// Darwin uses the system archive tools selected by the SDK.
 		if runtime.GOOS != "darwin" {
 			for _, name := range []string{"ar", "nm", "ranlib"} {
-				tool := tc.Tools[name]
-				if tool == "" {
-					tool = filepath.Join(tc.Root, "bin", "llvm-"+name)
-				}
-				if fileExists(tool) {
+				if tool := tc.Tools[name]; tool != "" && fileExists(tool) {
 					env[strings.ToUpper(name)] = tool
 				}
 			}

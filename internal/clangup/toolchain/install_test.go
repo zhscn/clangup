@@ -101,16 +101,17 @@ func TestInstallGCCArchive(t *testing.T) {
 		{name: "bin/gcc", contents: "gcc", mode: 0o755},
 		{name: "bin/g++", contents: "g++", mode: 0o755},
 	})
-	prefix := filepath.Join(t.TempDir(), "gcc")
+	root := t.TempDir()
+	t.Setenv("CLANGUP_HOME", root)
+	prefix := Destination(root, "gcc", "16.2.0-1", "x86_64-unknown-linux-gnu")
 	if err := InstallArchive(archive, prefix, false, "gcc", "x86_64-unknown-linux-gnu"); err != nil {
 		t.Fatal(err)
 	}
 	record := InstallRecord{Component: "gcc", Version: "16.2.0", Release: 1, Target: "x86_64-unknown-linux-gnu", Prefix: prefix}
-	t.Setenv("CLANGUP_HOME", t.TempDir())
 	if err := RecordInstall(record); err != nil {
 		t.Fatal(err)
 	}
-	if !IsInstalled(prefix, "", "") {
+	if got, err := Installed(prefix); err != nil || got == nil || got.Component != "gcc" {
 		t.Fatal("GCC installation was not recognized")
 	}
 }

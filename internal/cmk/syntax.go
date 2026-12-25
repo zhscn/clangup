@@ -52,7 +52,7 @@ func syntaxFiles(db string, paths []string) ([]string, error) {
 }
 
 func (t *buildTree) clangCheck() (string, error) {
-	if selector := t.p.toolchainSelector(); selector == "" || selector == "system" {
+	if t.p.toolchainSelector() == "" {
 		// A foreign tree can use a different LLVM release from PATH.
 		cache, _ := readCMakeCache(filepath.Join(t.dir, "CMakeCache.txt"))
 		if cxx := cache["CMAKE_CXX_COMPILER"]; filepath.IsAbs(cxx) {

@@ -214,8 +214,11 @@ func TestInstalledDeletionStaysLocal(t *testing.T) {
 	}
 	for _, cmd := range []string{"install", "resolve", "ensure", "path"} {
 		var out bytes.Buffer
-		if code := Run([]string{cmd, oldSelector}, &out, &out, "test"); code != 0 {
+		if code := Run([]string{cmd, oldSelector, "--target", testTarget, "--format=json"}, &out, &out, "test"); code != 0 {
 			t.Fatalf("%s: %s", cmd, out.String())
+		}
+		if (cmd == "resolve" || cmd == "ensure") && !strings.Contains(out.String(), `"remote_status":"deleted"`) {
+			t.Fatalf("missing deletion status for %s: %s", cmd, out.String())
 		}
 	}
 	var out bytes.Buffer
@@ -250,7 +253,7 @@ func TestMissingExactRefreshesAndMirrorsAreIndependent(t *testing.T) {
 		t.Errorf("unexpected request %s", r.URL.Path)
 		http.NotFound(w, r)
 	})
-	got, err := consumerResult("clang@23.1.8-1", "", testTarget, false)
+	got, err := resolveComponent("clang@23.1.8-1", testTarget, metadataOnly)
 	if err != nil || got.Version != "23.1.8" || requests.Load() != 1 {
 		t.Fatalf("refresh: %+v, %v", got, err)
 	}
@@ -274,5 +277,82 @@ func TestRemoteFailurePreservesCache(t *testing.T) {
 	}
 	if _, status := index.Components["clang"].Lookup("23.1.7-1"); status != toolchain.Deleted {
 		t.Errorf("previous index lost: %+v", index)
+	}
+}
+
+func TestManagedComponentInstall(t *testing.T) {
+	files := releaseFiles(t, "new", "23.1.8")
+	testRepository(t, "", func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/index.json" {
+			fmt.Fprint(w, newIndex)
+		} else if data, ok := files[r.URL.Path]; ok {
+			w.Write(data)
+		} else {
+			t.Errorf("unexpected request %s", r.URL.Path)
+			http.NotFound(w, r)
+		}
+	})
+	install := func(args ...string) InstallResult {
+		t.Helper()
+		var out bytes.Buffer
+		cmd := append([]string{"install", "--target", testTarget, "--format=json"}, args...)
+		if code := Run(cmd, &out, &out, "test"); code != 0 {
+			t.Fatalf("install: %s", out.String())
+		}
+		var result InstallResult
+		if err := json.Unmarshal(out.Bytes(), &result); err != nil {
+			t.Fatal(err)
+		}
+		return result
+	}
+	first := install()
+	want := filepath.Join(os.Getenv("CLANGUP_HOME"), "toolchains", "clang", "23.1.8-1", testTarget)
+	if first.Schema != "clangup.install/v2" || first.Prefix != want {
+		t.Fatalf("install = %+v", first)
+	}
+	if err := os.WriteFile(first.CXX, []byte("changed"), 0755); err != nil {
+		t.Fatal(err)
+	}
+	const exact = "clang@23.1.8-1"
+	for _, test := range []struct {
+		args []string
+		want string
+	}{
+		{[]string{exact}, "changed"}, {[]string{exact, "--force"}, first.Version},
+	} {
+		got := install(test.args...)
+		if data, err := os.ReadFile(got.CXX); got.Prefix != first.Prefix || err != nil || string(data) != test.want {
+			t.Fatalf("install %v: prefix=%q contents=%q err=%v", test.args, got.Prefix, data, err)
+		}
+	}
+}
+
+func TestConcurrentComponentInstall(t *testing.T) {
+	files := releaseFiles(t, "new", "23.1.8")
+	var archives, manifests atomic.Int32
+	testRepository(t, newIndex, func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/new/manifest.json":
+			manifests.Add(1)
+		case "/new/component.tar.zst":
+			archives.Add(1)
+		}
+		w.Write(files[r.URL.Path])
+	})
+	const jobs = 8
+	done := make(chan error, jobs)
+	for range jobs {
+		go func() {
+			_, err := Ensure("clang@23.1.8-1", testTarget)
+			done <- err
+		}()
+	}
+	for range jobs {
+		if err := <-done; err != nil {
+			t.Error(err)
+		}
+	}
+	if manifests.Load() != 1 || archives.Load() != 1 {
+		t.Fatalf("downloads: %d manifests, %d archives", manifests.Load(), archives.Load())
 	}
 }

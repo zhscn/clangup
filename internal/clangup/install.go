@@ -1,6 +1,7 @@
 package clangup
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -8,9 +9,6 @@ import (
 	"github.com/zhscn/clangup/internal/clangup/toolchain"
 	"github.com/zhscn/clangup/internal/platform"
 )
-
-// Installing a resolved selector, and the result documents both the JSON
-// consumer interface and the text output are rendered from.
 
 type ResolveResult struct {
 	Schema             string                  `json:"schema"`
@@ -27,10 +25,6 @@ type ResolveResult struct {
 	Install            *InstallResult          `json:"install,omitempty"`
 }
 
-func (r *ResolveResult) CXXStdlib() string {
-	return r.Driver.CXXStdlib.Name
-}
-
 type InstallResult struct {
 	Schema             string            `json:"schema"`
 	Component          string            `json:"component"`
@@ -43,7 +37,6 @@ type InstallResult struct {
 	Prefix             string            `json:"prefix"`
 	CC                 string            `json:"cc,omitempty"`
 	CXX                string            `json:"cxx,omitempty"`
-	StdlibModulesJSON  string            `json:"stdlib_modules_json,omitempty"`
 	Tools              map[string]string `json:"tools,omitempty"`
 	Driver             toolchain.Driver  `json:"driver"`
 }
@@ -51,26 +44,41 @@ type InstallResult struct {
 // Ensure resolves selector and installs it if missing, serving already-installed
 // exact selectors directly from local state without network access.
 func Ensure(selector, target string) (*ResolveResult, error) {
-	return consumerResult(selector, "", target, true)
+	return resolveComponent(selector, target, installMissing)
 }
 
 // Locate is read-only. Use the cached component head for floating selectors
 // and always prefer an intact installation, even after upstream deletion.
 // A missing installation returns nil.
 func Locate(selector, target string) (*ResolveResult, error) {
+	return locate(selector, target, true)
+}
+
+func locate(selector, target string, withInstall bool) (*ResolveResult, error) {
+	if err := toolchain.ValidateSelector(selector, toolchain.KindOf(selector)); err != nil {
+		return nil, err
+	}
 	name, exact, _ := strings.Cut(selector, "@")
 	index, _ := toolchain.LoadIndex()
 	var component toolchain.IndexComponent
 	if index != nil {
-		if name == "" {
-			name = index.DefaultComponent
-		}
 		component = index.Components[name]
+		if exact == "" {
+			exact = component.Current
+		}
 	}
 	if exact == "" {
-		exact = component.Current
+		return nil, nil
 	}
-	record, err := installedExact(name+"@"+exact, target)
+	target = componentTarget(name, target)
+	if !toolchain.Supports(name, target) {
+		return nil, fmt.Errorf("unsupported %s target %s", name, target)
+	}
+	root, err := toolchain.DataRoot()
+	if err != nil {
+		return nil, err
+	}
+	record, err := toolchain.Installed(toolchain.Destination(root, name, exact, target))
 	if err != nil {
 		return nil, err
 	}
@@ -80,138 +88,102 @@ func Locate(selector, target string) (*ResolveResult, error) {
 		}
 		return nil, nil
 	}
-	result := resolveResultFor(selector, record)
-	result.RemoteStatus = index.Status(*record)
-	result.Install = installationResult(record)
-	return result, nil
+	if record.Component != name || record.Exact() != exact || record.Target != target {
+		return nil, fmt.Errorf("installation identity mismatch for %s on %s", selector, target)
+	}
+	return resolveResultFor(selector, record, index.Status(*record), withInstall), nil
 }
 
-// resolveResultFor renders the resolve document for an install record.
-// A selector that was only resolved and one that is already installed
-// describe the same toolchain, so both go through here and cannot
-// disagree about what a resolve result contains.
-func resolveResultFor(selector string, record *toolchain.InstallRecord) *ResolveResult {
-	return &ResolveResult{
-		Schema: "clangup.resolve/v2", Selector: selector,
+func resolveResultFor(selector string, record *toolchain.InstallRecord, status toolchain.ReleaseStatus, installed bool) *ResolveResult {
+	result := &ResolveResult{
+		Schema: "clangup.resolve/v2", Selector: selector, RemoteStatus: status,
 		Component: record.Component, Version: record.Version, Release: record.Release, Target: record.Target,
 		ManifestSHA256: record.ManifestSHA256, ArtifactSHA256: record.ArtifactSHA256,
 		DriverRequirements: record.DriverRequirements, Driver: record.Driver,
 	}
-}
-
-type installOptions struct {
-	prefix string
-	force  bool
-}
-
-func installSelector(selector, prefix, target string, force bool) (*InstallResult, error) {
-	if prefix == "" && !force {
-		record, err := installedExact(selector, target)
-		if err != nil {
-			return nil, err
-		}
-		if record != nil {
-			if err := ensureFirstDefault(record); err != nil {
-				return nil, err
-			}
-			return installationResult(record), nil
-		}
+	if installed {
+		result.Install = installationResult(record)
 	}
-	result, err := resolveRemote(selector, target, &installOptions{prefix, force})
+	return result
+}
+
+func reusableInstall(record *toolchain.InstallRecord, force bool) (bool, error) {
+	if force {
+		return false, nil
+	}
+	installed, err := toolchain.Installed(record.Prefix)
+	if err != nil || installed == nil {
+		return false, err
+	}
+	if installed.ID() != record.ID() || installed.ManifestSHA256 != record.ManifestSHA256 || installed.ArtifactSHA256 != record.ArtifactSHA256 {
+		return false, fmt.Errorf("installed %s differs from the published release", record.ID())
+	}
+	return true, nil
+}
+
+func installComponent(client *toolchain.Client, base string, object toolchain.Object, record *toolchain.InstallRecord, force bool) error {
+	root, err := toolchain.DataRoot()
 	if err != nil {
-		return nil, err
+		return err
 	}
-	return result.Install, nil
+	record.Prefix = toolchain.Destination(root, record.Component, record.Exact(), record.Target)
+	if ok, err := reusableInstall(record, force); ok || err != nil {
+		return err
+	}
+	archive, err := client.Object(base, object)
+	if err != nil {
+		return err
+	}
+	// Another process may have published this release during the download.
+	lock, err := lockInstallState()
+	if err != nil {
+		return err
+	}
+	defer lock.Close()
+	if ok, err := reusableInstall(record, force); ok || err != nil {
+		return err
+	}
+	if err := toolchain.InstallArchive(archive, record.Prefix, force, record.Component, record.Target); err != nil {
+		return err
+	}
+	if err := toolchain.RecordInstall(*record); err != nil {
+		_ = os.RemoveAll(record.Prefix)
+		return err
+	}
+	return ensureFirstDefault(record)
 }
 
-func (selected *selection) install(client *toolchain.Client, opts installOptions) (*InstallResult, error) {
-	prefix, force := opts.prefix, opts.force
-	if prefix == "" {
-		root, err := toolchain.DataRoot()
-		if err != nil {
-			return nil, err
-		}
-		prefix = selected.record("").Destination(root)
-	}
-	prefix, err := filepath.Abs(prefix)
-	if err != nil {
-		return nil, err
-	}
-	record := selected.record(prefix)
-	if !force && toolchain.IsInstalled(prefix, record.ManifestSHA256, record.ArtifactSHA256) {
-		if err := toolchain.RecordInstall(record); err != nil {
-			return nil, err
-		}
-		if err := ensureFirstDefault(&record); err != nil {
-			return nil, err
-		}
-		return installationResult(&record), nil
-	}
-	archive, err := client.Object(selected.base, selected.artifact.Artifact)
-	if err != nil {
-		return nil, err
-	}
-	if err := toolchain.InstallArchive(archive, prefix, force, record.Component, record.Target); err != nil {
-		return nil, err
-	}
-	if err := toolchain.RecordInstall(record); err != nil {
-		_ = os.RemoveAll(prefix)
-		return nil, err
-	}
-	if err := ensureFirstDefault(&record); err != nil {
-		return nil, err
-	}
-	return installationResult(&record), nil
-}
-
-// installationResult renders the install document for a record: its
-// identity plus what is actually present under the prefix — the
-// compilers, whichever tools the artifact shipped, and the toolchain
-// file if it has one.
 func installationResult(record *toolchain.InstallRecord) *InstallResult {
-	cc, cxx := toolchain.CompilerPaths(record.Component)
 	result := &InstallResult{
 		Schema: "clangup.install/v2", Component: record.Component, Version: record.Version,
 		Release: record.Release, Target: record.Target, ManifestSHA256: record.ManifestSHA256,
 		ArtifactSHA256: record.ArtifactSHA256, DriverRequirements: record.DriverRequirements,
-		Prefix: record.Prefix, CC: filepath.Join(record.Prefix, cc),
-		CXX: filepath.Join(record.Prefix, cxx), Driver: record.Driver,
-		Tools: map[string]string{},
+		Prefix: record.Prefix, Driver: record.Driver,
 	}
 	if toolchain.KindOf(record.Component) != toolchain.Compiler {
-		result.CC = ""
-		result.CXX = ""
 		return result
 	}
-	tools := installedTools()
-	if cc == "bin/gcc" {
-		tools = map[string]string{"ar": "gcc-ar", "nm": "gcc-nm", "ranlib": "gcc-ranlib"}
-	}
-	for name, executable := range tools {
-		if path := filepath.Join(record.Prefix, "bin", executable); fileExists(path) {
+	cc, cxx := toolchain.CompilerPaths(record.Component)
+	result.CC, result.CXX = filepath.Join(record.Prefix, cc), filepath.Join(record.Prefix, cxx)
+	result.Tools = make(map[string]string)
+	for name, executable := range installedTools(record.Component) {
+		path := filepath.Join(record.Prefix, "bin", executable)
+		if info, err := os.Stat(path); err == nil && info.Mode().IsRegular() {
 			result.Tools[name] = path
-		}
-	}
-	if record.Driver.CXXStdlib.Name == "libc++" {
-		if path := filepath.Join(toolchain.RuntimeLibDir(record.Prefix, record.Target), "libc++.modules.json"); fileExists(path) {
-			result.StdlibModulesJSON = path
 		}
 	}
 	return result
 }
 
-func installedTools() map[string]string {
+func installedTools(component string) map[string]string {
+	if component == "gcc" {
+		return map[string]string{"ar": "gcc-ar", "nm": "gcc-nm", "ranlib": "gcc-ranlib"}
+	}
 	return map[string]string{
 		"ar": "llvm-ar", "nm": "llvm-nm", "ranlib": "llvm-ranlib",
 		"clang-format": "clang-format", "clang-tidy": "clang-tidy", "clangd": "clangd",
 		"clang-scan-deps": "clang-scan-deps", "llvm-symbolizer": "llvm-symbolizer",
 	}
-}
-
-// fileExists reports whether path is an existing regular file.
-func fileExists(path string) bool {
-	info, err := os.Stat(path)
-	return err == nil && info.Mode().IsRegular()
 }
 
 func ensureFirstDefault(r *toolchain.InstallRecord) error {

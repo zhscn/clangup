@@ -49,31 +49,27 @@ func newDoctorCommand() *cobra.Command {
 			check.fail("cannot detect host glibc")
 		}
 
-		records, err := toolchain.ListInstalls()
+		records, defaultPrefix, err := installedToolchains()
 		if err != nil {
 			return installFailure(err)
 		}
-		state, err := toolchain.LoadDefault()
-		if err != nil {
-			return installFailure(err)
-		}
-		fmt.Fprintln(command.OutOrStdout(), "toolchains:")
+		fmt.Fprintln(command.OutOrStdout(), "components:")
 		if len(records) == 0 {
 			check.fail("none installed")
 		}
 		var active *toolchain.InstallRecord
 		for _, record := range listWithStatus(records) {
 			switch {
-			case !toolchain.IsInstalled(record.Prefix, record.ManifestSHA256, record.ArtifactSHA256):
+			case !record.Intact():
 				check.fail("%s is incomplete", record.ID())
+				continue
 			case record.Status == toolchain.Deleted:
 				check.warn("%s is installed locally but was deleted upstream", record.ID())
 			default:
 				check.ok("%s [%s]", record.ID(), record.Status)
 			}
-			if record.Prefix == state.Prefix {
-				copy := record.InstallRecord
-				active = &copy
+			if record.Prefix == defaultPrefix {
+				active = &record.InstallRecord
 			}
 		}
 		cpuCompatible := active == nil || checkCPUISA(check, active)
@@ -86,21 +82,15 @@ func newDoctorCommand() *cobra.Command {
 			}
 		}
 		fmt.Fprintln(command.OutOrStdout(), "setup:")
-		if state.Prefix == "" {
+		if defaultPrefix == "" {
 			check.fail("no default toolchain")
-		} else if active == nil || !toolchain.IsInstalled(active.Prefix, active.ManifestSHA256, active.ArtifactSHA256) {
+		} else if active == nil {
 			check.fail("default toolchain is missing")
 		} else {
-			check.ok("default prefix %s", state.Prefix)
+			check.ok("default prefix %s", defaultPrefix)
 		}
 		bin, _ := toolchain.BinRoot()
-		inPath := false
-		for _, entry := range filepath.SplitList(os.Getenv("PATH")) {
-			if entry == bin {
-				inPath = true
-			}
-		}
-		if inPath {
+		if slices.Contains(filepath.SplitList(os.Getenv("PATH")), bin) {
 			check.ok("%s is in PATH", bin)
 		} else {
 			check.warn("%s is not in PATH; run clangup env", bin)
@@ -180,7 +170,7 @@ func runDoctorSmoke(check *doctorCheck, record *toolchain.InstallRecord) {
 		name  string
 		flags []string
 	}{{"default C++", []string{"-std=c++11"}}, {"default ASan", []string{"-std=c++11", "-fsanitize=address"}}}
-	if cxx == "bin/g++" {
+	if record.Component == "gcc" {
 		variants[0].flags = []string{"-std=c++20", "-static-libstdc++", "-static-libgcc"}
 		variants[1].flags = []string{"-std=c++20", "-static-libstdc++", "-static-libgcc", "-fsanitize=address", "-static-libasan"}
 	}
@@ -197,41 +187,16 @@ func runDoctorSmoke(check *doctorCheck, record *toolchain.InstallRecord) {
 		}
 		check.ok("%s", variant.name)
 	}
-	if record.Driver.CXXStdlib.Name == "libc++" {
-		modern := filepath.Join(directory, "modern.cc")
-		program := "#include <format>\n#include <string>\nint main(){return std::format(\"{}\",42)!=\"42\";}\n"
-		if err := os.WriteFile(modern, []byte(program), 0o644); err != nil {
-			check.fail("write C++20 smoke source: %v", err)
-			return
-		}
-		binary := filepath.Join(directory, "cxx20")
-		if output, err := exec.Command(compiler, "-std=c++20", modern, "-o", binary).CombinedOutput(); err != nil {
-			check.fail("default C++20 compile: %v\n%s", err, output)
-		} else if output, err := exec.Command(binary).CombinedOutput(); err != nil {
-			check.fail("default C++20 run: %v\n%s", err, output)
-		} else {
-			check.ok("default C++20")
-		}
-	}
 }
 
 func checkDriverContract(check *doctorCheck, driver toolchain.Driver, trace string) {
 	linkArgs := strings.Fields(strings.ReplaceAll(trace, `"`, ""))
-	cxx := driver.CXXStdlib.Name
-	switch cxx {
-	case "libc++":
-		if !slices.Contains(linkArgs, "-lc++") {
-			check.fail("default driver does not select libc++")
-			return
-		}
-	case "system", "libstdc++":
-		if (runtime.GOOS == "linux" || cxx == "libstdc++") && !slices.Contains(linkArgs, "-lstdc++") {
-			check.fail("default driver does not select system libstdc++")
-			return
-		}
+	stdlib := "-lstdc++"
+	if runtime.GOOS == "darwin" && driver.CXXStdlib.Name == "system" {
+		stdlib = "-lc++"
 	}
-	if driver.Linker == "lld" && !strings.Contains(trace, "ld.lld") {
-		check.fail("default driver does not select lld")
+	if !slices.Contains(linkArgs, stdlib) {
+		check.fail("default driver does not link %s", stdlib)
 		return
 	}
 	if driver.RTLib == "compiler-rt" && !strings.Contains(trace, "libclang_rt.builtins") {

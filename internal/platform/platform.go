@@ -1,15 +1,7 @@
-// Package platform holds the naming clangup and cmk agree on for hosts
-// and targets. The two binaries talk over clangup's JSON interface and
-// key their state files by these names — cmk.lock pins a toolchain per
-// "linux-x86_64", clangup's manifests declare os/arch the same way — so
-// the mapping from Go's GOOS/GOARCH to those names is a contract between
-// them, not an implementation detail of either.
+// Package platform defines host keys for cmk.lock and compiler packages.
 package platform
 
-import (
-	"runtime"
-	"strings"
-)
+import "runtime"
 
 // OS maps a GOOS to the name used in platform keys and artifact
 // manifests ("darwin" is spelled "macos").
@@ -43,32 +35,17 @@ func Host() string { return Name(runtime.GOOS, runtime.GOARCH) }
 // HostTarget is the target triple of the running host, or "" on a
 // platform clangup publishes no toolchains for.
 func HostTarget() string {
-	switch Host() {
+	return hostTarget(Host())
+}
+
+func hostTarget(key string) string {
+	switch key {
 	case "linux-x86_64":
 		return "x86_64-unknown-linux-gnu"
 	case "linux-aarch64":
 		return "aarch64-unknown-linux-gnu"
 	case "macos-aarch64":
 		return "arm64-apple-darwin"
-	default:
-		return ""
-	}
-}
-
-// FromTarget is the platform key a target triple belongs to, or "" when
-// the triple names no platform this understands. Linux triples cmk does
-// not recognize the architecture of still map to a linux key, so a lock
-// pinned on such a host stays distinguishable from a macOS one.
-func FromTarget(target string) string {
-	switch {
-	case strings.Contains(target, "apple-darwin"):
-		return "macos-aarch64"
-	case strings.HasPrefix(target, "x86_64-") && strings.Contains(target, "linux"):
-		return "linux-x86_64"
-	case strings.HasPrefix(target, "aarch64-") && strings.Contains(target, "linux"):
-		return "linux-aarch64"
-	case strings.Contains(target, "linux"):
-		return "linux-unknown"
 	default:
 		return ""
 	}

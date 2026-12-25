@@ -1,6 +1,7 @@
 package toolchain
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"testing"
@@ -9,7 +10,8 @@ import (
 func TestInstallStateAndDefaultLinks(t *testing.T) {
 	root := t.TempDir()
 	t.Setenv("CLANGUP_HOME", root)
-	prefix := filepath.Join(root, "toolchains", "example", "clang", "1-1", "target")
+	const target = "x86_64-unknown-linux-gnu"
+	prefix := Destination(root, "clang", "1.0.0-1", target)
 	if err := os.MkdirAll(filepath.Join(prefix, "bin"), 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -18,12 +20,12 @@ func TestInstallStateAndDefaultLinks(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	record := InstallRecord{Component: "clang", Version: "1", Release: 1, Target: "target", Prefix: prefix, ManifestSHA256: "manifest", ArtifactSHA256: "artifact"}
+	record := InstallRecord{Component: "clang", Version: "1.0.0", Release: 1, Target: target, Prefix: prefix, ManifestSHA256: "manifest", ArtifactSHA256: "artifact"}
 	if err := RecordInstall(record); err != nil {
 		t.Fatal(err)
 	}
 	installed, err := ListInstalls()
-	if err != nil || len(installed) != 1 || installed[0].ID() != "clang@1-1#target" {
+	if err != nil || len(installed) != 1 || installed[0].ID() != "clang@1.0.0-1#"+target {
 		t.Fatalf("installs = %#v, %v", installed, err)
 	}
 	if err := SetDefault(prefix); err != nil {
@@ -39,5 +41,30 @@ func TestInstallStateAndDefaultLinks(t *testing.T) {
 	}
 	if _, err := os.Lstat(filepath.Join(bin, "clang")); !os.IsNotExist(err) {
 		t.Fatalf("default link remains: %v", err)
+	}
+}
+
+func TestOnlyManagedPrefixesAreListed(t *testing.T) {
+	t.Setenv("CLANGUP_HOME", t.TempDir())
+	record := InstallRecord{
+		Schema: "clangup.install-record/v3", Component: "clang", Version: "23.1.8", Release: 1,
+		Target: "x86_64-unknown-linux-gnu", Prefix: t.TempDir(),
+	}
+	if err := RecordInstall(record); err == nil {
+		t.Fatal("registered a custom prefix")
+	}
+	path, err := installRecordPath(record.Prefix)
+	if err != nil {
+		t.Fatal(err)
+	}
+	data, err := json.Marshal(record)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := WriteFileAtomic(path, data); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := ListInstalls(); err != nil || len(got) != 0 {
+		t.Fatalf("unmanaged prefix visible to uninstall: %v, %v", got, err)
 	}
 }

@@ -145,7 +145,7 @@ func (p *Project) compilerSpec() compilerSpec {
 	return p.Cfg.Toolchain[p.Cfg.Toolchain.keyFor(runtime.GOOS, runtime.GOARCH)]
 }
 func (p *Project) toolchainSelector() string {
-	return p.Cfg.Toolchain.selectorFor(runtime.GOOS, runtime.GOARCH)
+	return p.compilerSpec().Compiler
 }
 
 // buildTools resolves the project's managed cmake/ninja once per invocation,
@@ -205,7 +205,6 @@ func (p *Project) ninjaBin() string {
 func (p *Project) tool(name string) (string, error) {
 	if p.toolchainSelector() == "" {
 		return lookupTool(name)
-
 	}
 	tc, err := p.toolchain()
 	if err != nil {

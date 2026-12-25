@@ -21,7 +21,6 @@ type Lock struct {
 	Toolchains map[string]*LockToolchain        `yaml:"toolchains,omitempty"`
 	Tools      map[string]map[string]*tools.Pin `yaml:"tools,omitempty"`
 	Deps       map[string]*LockDep              `yaml:"dependencies,omitempty"`
-	dirty      bool
 }
 
 type ComponentPin struct {
@@ -31,14 +30,11 @@ type ComponentPin struct {
 }
 
 type LockToolchain struct {
-	Runtime ComponentPin `yaml:"runtime,omitempty"`
-	Sysroot ComponentPin `yaml:"sysroot,omitempty"`
-	Linkage string       `yaml:"linkage,omitempty"`
-
-	Selector       string `yaml:"selector,omitempty"`
-	Target         string `yaml:"target,omitempty"`
-	ManifestSHA256 string `yaml:"manifest-sha256,omitempty"`
-	ArtifactSHA256 string `yaml:"artifact-sha256,omitempty"`
+	Compiler ComponentPin `yaml:",inline"`
+	Runtime  ComponentPin `yaml:"runtime,omitempty"`
+	Sysroot  ComponentPin `yaml:"sysroot,omitempty"`
+	Target   string       `yaml:"target,omitempty"`
+	Linkage  string       `yaml:"linkage,omitempty"`
 }
 
 type LockDep struct {
@@ -118,7 +114,6 @@ func saveLock(root string, lk *Lock) error {
 	if err := os.WriteFile(filepath.Join(root, lockFileName), buf.Bytes(), 0o644); err != nil {
 		return err
 	}
-	lk.dirty = false
 	return nil
 }
 
@@ -151,25 +146,19 @@ func (lk *Lock) toolPin(tool, goos, goarch string) *tools.Pin {
 	return pin
 }
 
-// hostPlatform and platformForTarget are the platform keys cmk.lock is
-// indexed by; the naming is shared with clangup (see internal/platform).
 func hostPlatform(goos, goarch string) string {
 	return platform.Name(goos, goarch)
 }
 
-func platformForTarget(target string) string {
-	return platform.FromTarget(target)
-}
-
-func (lk *Lock) toolchainFor(goos, goarch string) *LockToolchain {
+func (lk *Lock) hostToolchain() *LockToolchain {
 	if lk.Toolchains == nil {
 		lk.Toolchains = map[string]*LockToolchain{}
 	}
-	platform := hostPlatform(goos, goarch)
-	if lk.Toolchains[platform] == nil {
-		lk.Toolchains[platform] = &LockToolchain{}
+	host := platform.Host()
+	if lk.Toolchains[host] == nil {
+		lk.Toolchains[host] = &LockToolchain{}
 	}
-	return lk.Toolchains[platform]
+	return lk.Toolchains[host]
 }
 
 func (dep *LockDep) stampFor(goos, goarch string) string {

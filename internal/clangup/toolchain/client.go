@@ -16,6 +16,8 @@ import (
 	"regexp"
 	"strings"
 	"time"
+
+	"github.com/zhscn/clangup/internal/filelock"
 )
 
 const maxJSONSize = 8 << 20
@@ -287,11 +289,13 @@ func (client *Client) Object(base string, object Object) (string, error) {
 		return "", err
 	}
 	path := filepath.Join(root, "objects", "sha256", object.SHA256)
+	lock, _, err := filelock.Acquire(path+".lock", true)
+	if err != nil {
+		return "", err
+	}
+	defer lock.Close()
 	if digest, size, err := fileIdentity(path); err == nil && digest == object.SHA256 && size == object.Size {
 		return path, nil
-	}
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-		return "", err
 	}
 	temporary := path + ".partial"
 	location, err := Resolve(base, object.Key)
@@ -302,9 +306,7 @@ func (client *Client) Object(base string, object Object) (string, error) {
 		return "", err
 	}
 	if err := os.Rename(temporary, path); err != nil {
-		if digest, size, identityErr := fileIdentity(path); identityErr != nil || digest != object.SHA256 || size != object.Size {
-			return "", err
-		}
+		return "", err
 	}
 	return path, nil
 }
@@ -322,8 +324,6 @@ func fileIdentity(path string) (string, int64, error) {
 	}
 	return hex.EncodeToString(digest.Sum(nil)), size, nil
 }
-
-func FileIdentity(path string) (string, int64, error) { return fileIdentity(path) }
 
 func WriteFileAtomic(path string, contents []byte) error {
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {

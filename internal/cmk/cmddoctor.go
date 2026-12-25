@@ -12,6 +12,8 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/zhscn/clangup/internal/clangup"
+	"github.com/zhscn/clangup/internal/clangup/toolchain"
 	"github.com/zhscn/clangup/internal/clangup/tools"
 	"github.com/zhscn/clangup/internal/cmk/fileapi"
 )
@@ -174,15 +176,23 @@ func doctorToolchain(c *doctorChecker, p *Project) *Toolchain {
 		return nil
 	}
 	if tc == nil {
-		c.fail("clangup %s not installed (cmk config installs it, or run: clangup ensure %s)", selector, selector)
+		c.fail("missing components for %s (run cmk config to install the project toolchain)", selector)
 		return nil
 	}
 	if selector == "" {
 		c.note("system compilers (CMake discovers module tools during configuration)")
 	} else {
-		c.ok("clangup %s", tc.Selector)
-		if tc.DeletedUpstream {
-			c.warn("this release was deleted upstream. Run `cmk update toolchain` before setting up a new machine")
+		v := tc.Config
+		c.note("target %s", v.Target)
+		for _, part := range []*clangup.ResolveResult{v.Compiler, v.Runtime, v.Sysroot} {
+			if part == nil {
+				continue
+			}
+			if part.RemoteStatus == toolchain.Deleted {
+				c.warn("%s was deleted upstream. Run `cmk update toolchain` before setting up a new machine", part.ExactSelector())
+			} else {
+				c.ok("clangup %s", part.ExactSelector())
+			}
 		}
 	}
 	for _, compiler := range []string{tc.CC, tc.CXX} {
@@ -200,11 +210,14 @@ func doctorToolchain(c *doctorChecker, p *Project) *Toolchain {
 	} else {
 		c.note("no toolchain.cmake, using explicit compiler paths")
 	}
-	stdlib := tc.CXXStdlib
+	stdlib := tc.Config.Compiler.Driver.CXXStdlib.Name
+	if tc.Config.Runtime != nil {
+		stdlib = "libc++"
+	}
 	if stdlib == "" {
 		stdlib = "system"
 	}
-	c.note("default C++ stdlib: %s", stdlib)
+	c.note("C++ standard library: %s", stdlib)
 	if scanner := tc.bundledTool("clang-scan-deps"); scanner != "" {
 		c.ok("bundled module scanner %s", scanner)
 	} else if strings.HasSuffix(tc.CXX, "clang++") {
@@ -213,8 +226,8 @@ func doctorToolchain(c *doctorChecker, p *Project) *Toolchain {
 	if path := tc.bundledTool("clangd"); path != "" {
 		c.note("clangd %s", path)
 	}
-	if tc.StdlibModulesJSON != "" {
-		c.note("bundled libc++ manifest %s", tc.StdlibModulesJSON)
+	if tc.Config.StdlibModulesJSON != "" {
+		c.note("libc++ module manifest %s", tc.Config.StdlibModulesJSON)
 	}
 	return tc
 }

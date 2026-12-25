@@ -220,10 +220,7 @@ func newToolchainCommand() *cobra.Command {
 			return nil
 		},
 	}
-	cmd.Flags().StringVar(&spec.Runtime, "runtime", "", "Target runtime selector")
-	cmd.Flags().StringVar(&spec.Sysroot, "sysroot", "", "Target sysroot selector")
-	cmd.Flags().StringVar(&spec.Target, "target", "", "Target triple")
-	cmd.Flags().StringVar(&spec.Linkage, "linkage", "", "Runtime linkage (static or shared)")
+	(*clangup.Config)(&spec).BindFlags(cmd)
 	registerRuntimeCompletions(cmd)
 	return cmd
 }

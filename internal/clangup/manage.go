@@ -10,10 +10,19 @@ import (
 	"strings"
 
 	"github.com/zhscn/clangup/internal/clangup/toolchain"
+	"github.com/zhscn/clangup/internal/filelock"
 )
 
-// The installed-toolchain side: finding, listing, removing, and garbage
-// collecting what is on disk.
+// Publishing a component, selecting a default and cleaning up share the
+// same local state. Downloads use independent locks in the object cache.
+func lockInstallState() (*os.File, error) {
+	root, err := toolchain.DataRoot()
+	if err != nil {
+		return nil, err
+	}
+	lock, _, err := filelock.Acquire(filepath.Join(root, "state", "install.lock"), true)
+	return lock, err
+}
 
 func findInstalled(selector string) (*toolchain.InstallRecord, error) {
 	records, err := toolchain.ListInstalls()
@@ -24,8 +33,7 @@ func findInstalled(selector string) (*toolchain.InstallRecord, error) {
 	base, exact, _ := strings.Cut(selector, "@")
 	for _, record := range records {
 		if selector == record.ID() || selector == record.Prefix {
-			copy := record
-			return &copy, nil
+			return &record, nil
 		}
 		matched := record.Component == base || record.Version == base || record.Exact() == base
 		if matched && (exact == "" || exact == record.Exact()) {
@@ -40,8 +48,7 @@ func findInstalled(selector string) (*toolchain.InstallRecord, error) {
 		for index := range matches {
 			ids[index] = matches[index].ID()
 		}
-		sort.Strings(ids)
-		return nil, fmt.Errorf("installed toolchain is ambiguous: %s (%s)", selector, strings.Join(ids, ", "))
+		return nil, fmt.Errorf("installed component is ambiguous: %s (%s)", selector, strings.Join(ids, ", "))
 	}
 	return &matches[0], nil
 }
@@ -53,7 +60,9 @@ func removeMissingInstallRecords() error {
 	}
 	for _, record := range records {
 		if _, err := os.Stat(record.Prefix); errors.Is(err, fs.ErrNotExist) {
-			_ = toolchain.RemoveInstallRecord(record.Prefix)
+			if err := toolchain.RemoveInstallRecord(record.Prefix); err != nil {
+				return err
+			}
 		}
 	}
 	return nil
@@ -94,7 +103,7 @@ func ListHostToolchains(target string) ([]InstalledToolchain, error) {
 		if toolchain.KindOf(record.Component) != toolchain.Compiler || target != "" && record.Target != target {
 			continue
 		}
-		if !toolchain.IsInstalled(record.Prefix, record.ManifestSHA256, record.ArtifactSHA256) {
+		if !record.Intact() {
 			continue
 		}
 		out = append(out, InstalledToolchain{
@@ -169,9 +178,8 @@ func removeToolchain(record *toolchain.InstallRecord) error {
 	return toolchain.RemoveInstallRecord(record.Prefix)
 }
 
-// collectGarbage removes what an interrupted download or install left
-// behind — .partial objects and .clangup-install-* staging trees — plus
-// install records whose prefix is gone. It returns the paths removed.
+// Match only download objects and staging directories beside target prefixes.
+// SDK payloads can contain their own files ending in .partial.
 func collectGarbage() ([]string, error) {
 	cache, err := toolchain.CacheRoot()
 	if err != nil {
@@ -181,24 +189,52 @@ func collectGarbage() ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
+	lock, err := lockInstallState()
+	if err != nil {
+		return nil, err
+	}
+	defer lock.Close()
 	var removed []string
-	for _, root := range []string{cache, filepath.Join(data, "toolchains")} {
-		_ = filepath.WalkDir(root, func(path string, entry fs.DirEntry, walkErr error) error {
-			if walkErr != nil || path == root {
-				return nil
+	for _, job := range []struct{ dir, pattern string }{
+		{cache, "objects/sha256/*.partial"},
+		{data, "toolchains/*/*/.clangup-install-*"},
+		{data, "runtimes/*/*/.clangup-install-*"},
+		{data, "sysroots/*/*/.clangup-install-*"},
+	} {
+		root, err := os.OpenRoot(job.dir)
+		if os.IsNotExist(err) {
+			continue
+		}
+		if err != nil {
+			return removed, err
+		}
+		defer root.Close()
+		paths, err := fs.Glob(root.FS(), job.pattern)
+		if err != nil {
+			return removed, err
+		}
+		for _, path := range paths {
+			if strings.HasPrefix(path, "objects/") {
+				lock, ok, err := filelock.Acquire(filepath.Join(job.dir, strings.TrimSuffix(path, ".partial")+".lock"), false)
+				if err != nil {
+					return removed, err
+				}
+				if !ok {
+					continue
+				}
+				err = root.Remove(path)
+				lock.Close()
+				if os.IsNotExist(err) {
+					continue
+				}
+				if err != nil {
+					return removed, err
+				}
+			} else if err := root.RemoveAll(path); err != nil {
+				return removed, err
 			}
-			name := entry.Name()
-			if !strings.HasSuffix(name, ".partial") && !(entry.IsDir() && strings.HasPrefix(name, ".clangup-install-")) {
-				return nil
-			}
-			if os.RemoveAll(path) == nil {
-				removed = append(removed, path)
-			}
-			if entry.IsDir() {
-				return filepath.SkipDir
-			}
-			return nil
-		})
+			removed = append(removed, filepath.Join(job.dir, path))
+		}
 	}
 	return removed, removeMissingInstallRecords()
 }

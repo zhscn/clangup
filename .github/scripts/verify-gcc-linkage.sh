@@ -33,7 +33,7 @@ write_json(work / "manifest.json", make_manifest(spec, archive))
 PY
     set -- "$work/component.tar.zst"
 fi
-clangup install --file "$1"
+CLANGUP_TEST_STAGE="$(realpath "$(dirname "$1")")" go test -count=1 -run "^TestStagedComponent$" ./internal/clangup
 compiler=$(jq -er '.release | "gcc@\(.version)-\(.release)"' "$(dirname "$1")/manifest.json")
 cd "$work"
 cat > main.cc <<'CPP'

@@ -242,9 +242,9 @@ func newUpdateCommand() *cobra.Command {
 		Short: "Refresh locked versions or upgrade the project toolchain",
 		Long: `Run cmk update to refresh cmk.lock while keeping exact versions in cmk.yaml.
 
-Run cmk update toolchain to install the current release of the host's component.
-If cmk.yaml pins an exact release, cmk also updates the matching selector.
-A floating component stays floating. Only the host's toolchain pin changes in cmk.lock.`,
+Run cmk update toolchain to upgrade the compiler, runtime and sysroot together.
+This updates exact selectors in the active cmk.yaml entry and refreshes the
+current host's lock entries. Floating selectors stay floating.`,
 		Args:              cobra.ArbitraryArgs,
 		ValidArgsFunction: completeDepNames(true),
 		RunE: func(_ *cobra.Command, args []string) error {

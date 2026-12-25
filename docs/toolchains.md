@@ -42,6 +42,14 @@ cmake -S . -B build -DCMAKE_TOOLCHAIN_FILE="$prefix/toolchain.cmake"
 
 For a cmk project, use `cmk new hello --toolchain clang --runtime libcxx` or set the configuration in `cmk.yaml`. cmk resolves the components, records their exact versions and digests in `cmk.lock` and passes the configured compilers to recipes.
 
+### Updating a project toolchain
+
+`cmk.lock` records the host compiler separately from the target runtime and sysroot. Each pin identifies a release by its selector and the SHA-256 digests of its manifest and archive. When you change the target triple, cmk keeps the host compiler pin and resolves the target components again. A linkage change can reuse all three packages.
+
+Regular builds check the installation metadata against the matching pins. If a digest changes for the same release and target, cmk stops before using the component. Check the mirror and package identity before refreshing the lock.
+
+Use `cmk update` to refresh floating selectors while keeping exact versions in `cmk.yaml`. Use `cmk update toolchain` to upgrade all selected components together. The latter updates exact selectors in the active platform entry and the corresponding lock entries after checking the LLVM versions. A shared `default` or OS entry also applies to other hosts that inherit it. Review the resulting configuration and commit both files.
+
 ### GCC linkage
 
 GCC uses its bundled native libstdc++ and libgcc. The default `shared` setting keeps the driver defaults. Set `linkage: static` to link libstdc++ and libgcc statically. The C driver receives only `-static-libgcc`. The system C library keeps its normal linkage.
@@ -142,11 +150,11 @@ clangup doctor --full
 clangup gc
 ```
 
-Only an installed host compiler can become the shell default. The first host compiler becomes the default automatically. Use `clangup uninstall` with an exact selector, full ID (`component@version-release#target`) or prefix to remove an installation. Keep each component installed for as long as a configuration uses it.
+Only an installed host compiler can become the shell default. The first host compiler becomes the default automatically. Use `clangup uninstall` with an exact selector, full ID (`component@version-release#target`) or managed installation path to remove a component. Only canonical paths under `CLANGUP_HOME` participate in local discovery and removal. Keep each component installed for as long as a configuration uses it.
 
 ## Installing host build tools
 
-Use `clangup tool install <name>@<version>` to install versioned copies of `cmake`, `ninja`, or `cmk` without altering tools already on your `PATH`. The command prints the absolute path to the installed executable. (Buck2 is pinned per-workspace via DotSlash rather than managed by `clangup tool`.)
+Use `clangup tool install <name>@<version>` to install versioned copies of `cmake`, `ninja`, or `cmk` without altering tools already on your `PATH`. The command prints the absolute path to the installed executable.
 
 ```sh
 clangup tool install cmk@0.10.0
@@ -173,20 +181,19 @@ Before publishing a tool under `$CLANGUP_HOME/tools/<name>/<version>/<os>-<arch>
 
 Projects declaring `cmake.version` or `cmake.ninja` in `cmk.yaml` share this exact installer and store, verifying the cached receipt against the digest pinned in `cmk.lock`.
 
-## Direct archive or URL imports
+## Component storage and offline use
 
-To install a toolchain offline or from an internal HTTPS mirror without consulting the component index, keep its manifest next to the `.tar.zst` archive. `clangup` probes three sibling paths in order:
+`clangup` resolves new installations through the [component index](https://dl.clangup.dev/index.json). Set `CLANGUP_INDEX_URL` to use an HTTPS mirror with the same index, release descriptors, manifests and archives. The client verifies the manifest and archive against the sizes and SHA-256 digests in the release descriptor. Concurrent installs share downloads by digest. `clangup gc` skips active downloads and waits for component installation to finish before removing staging directories.
 
-1. `<dir>/manifest.json`
-2. `<archive>.manifest.json` (for example, `component.tar.zst.manifest.json`)
-3. `<archive-stem>.manifest.json` (for example, `toolchain.manifest.json`)
+Set `CLANGUP_HOME` to choose the installation root. Each component, release and target has one location under that root. For example, an x86-64 Linux installation can contain these directories.
 
-```sh
-clangup install --file ./component.tar.zst
-clangup install --url https://mirror.example.com/libcxx-23.1.8-1.tar.zst
+```text
+toolchains/clang/23.1.8-1/x86_64-unknown-linux-gnu/
+runtimes/libcxx/23.1.8-1/aarch64-unknown-linux-musl/
+sysroots/musl/1.2.5-1/aarch64-unknown-linux-musl/
 ```
 
-`--url` requires `https://` (including across redirects), and `--file`/`--url` cannot be combined with a component selector.
+For offline builds, install every required component in advance. An exact selector such as `clang@23.1.8-1` reuses the installed release after checking its record and required files. A floating selector such as `clang` refreshes the index. Use `clangup install --force` to replace an installation from a published release.
 
 ## When an upstream release is removed
 
@@ -199,9 +206,9 @@ Run `clangup update` followed by `clangup list` to compare local installations a
 | `current` | Current head of the component for new installs. |
 | `available` | Still downloadable by its exact selector. |
 | `deleted upstream` | Removed by the publisher; local copy stays usable. |
-| `unknown` | No index record (for example, a direct `--file` or `--url` import). |
+| `unknown` | The cached index is missing or has no entry for this release. |
 
-`clangup doctor` and `cmk doctor` warn when an installed or pinned release is marked deleted upstream. Before onboarding a new machine, install from an archived package or run `cmk update toolchain` to move the project onto the current release of its component.
+`clangup doctor` and `cmk doctor` warn when an installed or pinned release is marked deleted upstream. Before onboarding a new machine, run `cmk update toolchain` to move the project onto the current release of its component.
 
 ## Related documentation
 

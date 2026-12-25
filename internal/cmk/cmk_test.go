@@ -288,19 +288,15 @@ func TestLockRoundTrip(t *testing.T) {
 	lk := &Lock{
 		Toolchains: map[string]*LockToolchain{
 			"linux-x86_64": {
-				Selector:       "clang@23.1.0-1",
-				Target:         "aarch64-unknown-linux-gnu",
-				Runtime:        ComponentPin{Selector: "libcxx@23.1.0-2", ManifestSHA256: strings.Repeat("e", 64), ArtifactSHA256: strings.Repeat("f", 64)},
-				Sysroot:        ComponentPin{Selector: "el8@2.28.0-1", ManifestSHA256: strings.Repeat("1", 64), ArtifactSHA256: strings.Repeat("2", 64)},
-				Linkage:        "shared",
-				ManifestSHA256: strings.Repeat("a", 64),
-				ArtifactSHA256: strings.Repeat("b", 64),
+				Target:   "aarch64-unknown-linux-gnu",
+				Runtime:  ComponentPin{Selector: "libcxx@23.1.0-2", ManifestSHA256: strings.Repeat("e", 64), ArtifactSHA256: strings.Repeat("f", 64)},
+				Sysroot:  ComponentPin{Selector: "el8@2.28.0-1", ManifestSHA256: strings.Repeat("1", 64), ArtifactSHA256: strings.Repeat("2", 64)},
+				Linkage:  "shared",
+				Compiler: ComponentPin{Selector: "clang@23.1.0-1", ManifestSHA256: strings.Repeat("a", 64), ArtifactSHA256: strings.Repeat("b", 64)},
 			},
 			"macos-aarch64": {
-				Selector:       "clang@23.1.0-1",
-				Target:         "arm64-apple-darwin",
-				ManifestSHA256: strings.Repeat("c", 64),
-				ArtifactSHA256: strings.Repeat("d", 64),
+				Target:   "arm64-apple-darwin",
+				Compiler: ComponentPin{Selector: "clang@23.1.0-1", ManifestSHA256: strings.Repeat("c", 64), ArtifactSHA256: strings.Repeat("d", 64)},
 			},
 		},
 		Deps: map[string]*LockDep{

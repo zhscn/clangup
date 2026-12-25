@@ -77,7 +77,7 @@ Browse the full [Documentation Index](docs/README.md), or jump directly to a top
 
 ### Toolchains & build tools
 
-- **[Managing toolchains (`clangup`)](docs/toolchains.md)** — Components (`clang`, `libcxx`, `gcc`), host requirements, package revisions, installing host build tools (`cmake`, `ninja`, `cmk`), offline archive imports, and handling removed upstream releases.
+- **[Managing toolchains (`clangup`)](docs/toolchains.md)** — Components (`clang`, `libcxx`, `gcc`), host requirements, package revisions, installing host build tools (`cmake`, `ninja`, `cmk`), offline reuse of installed releases, and handling removed upstream releases.
 
 ### CMake projects (`cmk`)
 

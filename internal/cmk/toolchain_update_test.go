@@ -63,7 +63,7 @@ func TestUpdateToolchain(t *testing.T) {
 				t.Fatal(err)
 			}
 			lock := &Lock{Toolchains: map[string]*LockToolchain{
-				host: {Selector: old}, other: {Selector: "gcc@23.1.0-1"},
+				host: {Compiler: ComponentPin{Selector: old}}, other: {Compiler: ComponentPin{Selector: "gcc@23.1.0-1"}},
 			}}
 			if err := saveLock(root, lock); err != nil {
 				t.Fatal(err)
@@ -83,7 +83,7 @@ func TestUpdateToolchain(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			want := LockToolchain{Selector: tt.wantPin, Target: hostTarget(), ManifestSHA256: strings.Repeat("a", 64), ArtifactSHA256: strings.Repeat("b", 64)}
+			want := LockToolchain{Target: hostTarget(), Compiler: ComponentPin{Selector: tt.wantPin, ManifestSHA256: strings.Repeat("a", 64), ArtifactSHA256: strings.Repeat("b", 64)}}
 			if pin := got.Toolchains[host]; pin == nil || *pin != want {
 				t.Errorf("host pin = %+v, want %+v", pin, want)
 			}
@@ -144,8 +144,8 @@ func TestUpdateToolchainFailurePreservesProject(t *testing.T) {
 func TestDeletedPinRequiresExplicitUpgrade(t *testing.T) {
 	const selector = "clang@23.1.7-1"
 	lock := &Lock{}
-	pin := lock.toolchainFor(runtime.GOOS, runtime.GOARCH)
-	*pin = LockToolchain{Selector: selector, Target: hostTarget(), ArtifactSHA256: "pinned"}
+	pin := lock.hostToolchain()
+	*pin = LockToolchain{Target: hostTarget(), Compiler: ComponentPin{Selector: selector, ArtifactSHA256: "pinned"}}
 	before := *pin
 	ensure, locate := clangupEnsure, clangupLocate
 	t.Cleanup(func() { clangupEnsure, clangupLocate = ensure, locate })
@@ -188,6 +188,87 @@ func TestTargetToolchainMapping(t *testing.T) {
 	} {
 		if err := validateRenderedConfig(strings.Replace(spec, before, after, 1), root); err == nil {
 			t.Errorf("accepted %s", after)
+		}
+	}
+}
+
+func TestUpdatePinnedComponentsTogether(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("Linux sysroot")
+	}
+	root := t.TempDir()
+	t.Chdir(root)
+	t.Setenv("CMK_CACHE_DIR", t.TempDir())
+	const before = "version: 1\ntoolchain:\n  linux: {compiler: 'clang@22.1.8-1', runtime: libcxx@22.1.8-1, target: aarch64-unknown-linux-musl, sysroot: \"musl@1.2.5-1\"} # keep\n"
+	const after = "version: 1\ntoolchain:\n  linux: {compiler: 'clang@23.1.8-12', runtime: libcxx@23.1.8-2, target: aarch64-unknown-linux-musl, sysroot: \"musl@1.2.5-3\"} # keep\n"
+	if err := os.WriteFile(configFileName, []byte(before), 0644); err != nil {
+		t.Fatal(err)
+	}
+	ensure := clangupEnsure
+	t.Cleanup(func() { clangupEnsure = ensure })
+	clangupEnsure = func(name, target string) (*clangup.ResolveResult, error) {
+		version, revision := "23.1.8", 12
+		switch name {
+		case "clang":
+		case "libcxx":
+			revision = 2
+		case "musl":
+			version, revision = "1.2.5", 3
+		default:
+			t.Fatalf("expected floating selector, got %s", name)
+		}
+		return &clangup.ResolveResult{
+			Component: name, Version: version, Release: revision, Target: target,
+			ManifestSHA256: strings.Repeat("a", 64), ArtifactSHA256: strings.Repeat("b", 64),
+			Install: &clangup.InstallResult{Prefix: root, CC: configFileName, CXX: configFileName},
+		}, nil
+	}
+	if err := cmdUpdate([]string{"toolchain"}); err != nil {
+		t.Fatal(err)
+	}
+	if data, err := os.ReadFile(configFileName); err != nil || string(data) != after {
+		t.Fatalf("cmk.yaml after update (%v):\n%s", err, data)
+	}
+	lock, err := loadLock(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pin := lock.hostToolchain()
+	if pin.Compiler.Selector != "clang@23.1.8-12" || pin.Runtime.Selector != "libcxx@23.1.8-2" || pin.Sysroot.Selector != "musl@1.2.5-3" || pin.Target != "aarch64-unknown-linux-musl" {
+		t.Fatalf("inconsistent pins: %+v", pin)
+	}
+}
+
+func TestComponentPinScopeAndDigest(t *testing.T) {
+	pin := LockToolchain{
+		Target:   "aarch64-unknown-linux-musl",
+		Compiler: ComponentPin{Selector: "clang@23.1.8-1", ManifestSHA256: "locked"},
+		Runtime:  ComponentPin{Selector: "libcxx@23.1.8-1", ArtifactSHA256: "locked"},
+		Sysroot:  ComponentPin{Selector: "musl@1.2.5-1", ManifestSHA256: "locked"},
+	}
+	for _, name := range []string{"clang", "libcxx", "musl"} {
+		for _, changed := range []bool{false, true} {
+			target := pin.Target
+			if changed {
+				target = "x86_64-unknown-linux-musl"
+			}
+			if name == "clang" {
+				target = hostTarget()
+			}
+			locked := name == "clang" || !changed
+			_, err := pin.resolve(name, target, func(selector, target string) (*clangup.ResolveResult, error) {
+				if strings.Contains(selector, "@") != locked {
+					t.Fatalf("wrong selector %s for %s", selector, target)
+				}
+				version := "23.1.8"
+				if name == "musl" {
+					version = "1.2.5"
+				}
+				return &clangup.ResolveResult{Component: name, Version: version, Release: 1, Target: target, ManifestSHA256: "new", ArtifactSHA256: "new"}, nil
+			})
+			if locked != (err != nil) || err != nil && !strings.Contains(err.Error(), lockFileName) {
+				t.Fatalf("%s on %s: %v", name, target, err)
+			}
 		}
 	}
 }

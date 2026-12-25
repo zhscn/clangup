@@ -66,35 +66,12 @@ func cmdUpdate(names []string) error {
 	}
 
 	dirty := false
-	var upgradeTo string
-	upgradeToolchain := slices.Contains(names, "toolchain")
-	if all || upgradeToolchain {
-		configured := p.toolchainSelector()
-		selector := configured
-		component, _, exact := strings.Cut(configured, "@")
-		if configured != "" && (upgradeToolchain || !exact) {
-			if component == "" {
-				return fmt.Errorf("missing toolchain component in %q", selector)
-			}
-			selector = component
+	var edits []selectorEdit
+	if explicit := slices.Contains(names, "toolchain"); all || explicit {
+		edits, dirty, err = refreshToolchain(p, explicit)
+		if err != nil {
+			return err
 		}
-		// Resolve against an empty pin so a floating component can advance.
-		pin := lk.toolchainFor(runtime.GOOS, runtime.GOARCH)
-		before := *pin
-		*pin = LockToolchain{}
-		if selector != "" {
-			spec := p.compilerSpec()
-			spec.Compiler = selector
-			if _, _, err := resolveToolchain(spec, lk); err != nil {
-				return err
-			}
-			if upgradeToolchain && exact && pin.Selector != configured {
-				upgradeTo = pin.Selector
-			} else {
-				fmt.Fprintf(os.Stderr, "cmk: toolchain pinned to %s\n", pin.Selector)
-			}
-		}
-		dirty = before != *pin
 	}
 	for _, tool := range requestedTools(p.Cfg) {
 		if !all && !slices.Contains(names, tool.name) {
@@ -145,11 +122,13 @@ func cmdUpdate(names []string) error {
 		}
 		dirty = dirty || depsDirty
 	}
-	if upgradeTo != "" {
-		if err := saveToolchainUpgrade(p, upgradeTo); err != nil {
+	if len(edits) > 0 {
+		if err := saveToolchainUpgrade(p, edits); err != nil {
 			return err
 		}
-		fmt.Fprintf(os.Stderr, "cmk: updated cmk.yaml and cmk.lock (%s -> %s)\n", p.toolchainSelector(), upgradeTo)
+		for _, edit := range edits {
+			fmt.Fprintf(os.Stderr, "cmk: updated %s -> %s\n", edit.old, edit.next)
+		}
 	} else if dirty {
 		if err := saveLock(p.Root, lk); err != nil {
 			return err

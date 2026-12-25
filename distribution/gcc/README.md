@@ -55,9 +55,10 @@ build_gcc_stage feedback
 
 The builder checks the drivers, C and C++ frontends and LTO compiler for
 dynamic math library dependencies. CI also compiles and runs a C++20 program
-on the Ubuntu host with the relocated toolchain. Install the local archive and its accompanying
-[manifest](../README.md#package-files) with
-`clangup install --file /work/artifacts/component.tar.zst`.
+on the Ubuntu host with the relocated toolchain. To exercise the
+[staged package](../README.md#package-files) on a Linux build host, run
+`bash .github/scripts/verify-gcc-linkage.sh /work/artifacts/component.tar.zst`
+from the repository root with the matching `clangup` and `cmk` on `PATH`.
 
 For single-file deployment, link the application with
 `-static-libstdc++ -static-libgcc`. Check the remaining system dependencies and
