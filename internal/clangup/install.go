@@ -193,7 +193,7 @@ func installationResult(record *toolchain.InstallRecord) *InstallResult {
 		}
 	}
 	if record.Driver.CXXStdlib.Name == "libc++" {
-		if path := filepath.Join(record.Prefix, "lib", "libc++.modules.json"); fileExists(path) {
+		if path := filepath.Join(toolchain.RuntimeLibDir(record.Prefix, record.Target), "libc++.modules.json"); fileExists(path) {
 			result.StdlibModulesJSON = path
 		}
 	}

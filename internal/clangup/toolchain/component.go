@@ -61,6 +61,22 @@ func (record InstallRecord) Destination(root string) string {
 	return filepath.Join(root, string(KindOf(record.Component))+"s", record.Component, record.Exact(), record.Target)
 }
 
+// LLVM installs target-specific libraries and configuration headers under
+// the canonical triple on Linux. Darwin uses a single SDK layout.
+func RuntimeLibDir(prefix, target string) string {
+	if target == "arm64-apple-darwin" {
+		return filepath.Join(prefix, "lib")
+	}
+	return filepath.Join(prefix, "lib", target)
+}
+
+func RuntimeHeaderDir(prefix, target string) string {
+	if target == "arm64-apple-darwin" {
+		return filepath.Join(prefix, "include/c++/v1")
+	}
+	return filepath.Join(prefix, "include", target, "c++/v1")
+}
+
 func checkPayload(root, component, target string) error {
 	var files []string
 	switch KindOf(component) {
@@ -68,10 +84,18 @@ func checkPayload(root, component, target string) error {
 		cc, cxx := CompilerPaths(component)
 		files = []string{cc, cxx}
 	case Runtime:
-		files = []string{"include/c++/v1/__config_site", "lib/libc++.a", "lib/libc++.modules.json", "share/libc++/v1/std.cppm", "share/libc++/v1/std.compat.cppm"}
+		lib := RuntimeLibDir("", target)
+		files = []string{
+			filepath.Join(RuntimeHeaderDir("", target), "__config_site"),
+			"include/c++/v1/vector", "include/omp.h", "share/libc++/v1/std.cppm", "share/libc++/v1/std.compat.cppm",
+			filepath.Join(lib, "libc++.a"), filepath.Join(lib, "libc++.modules.json"), filepath.Join(lib, "libomp.a"),
+		}
 		if target != "arm64-apple-darwin" {
-			files = append(files, "lib/libunwind.a", "lib/libc++abi.a")
-			for _, file := range []string{"libclang_rt.builtins.a", "clang_rt.crtbegin.o", "clang_rt.crtend.o"} {
+			for _, file := range []string{"libc++abi.a", "libunwind.a", "libc++.so", "libc++abi.so", "libunwind.so", "libomp.so"} {
+				files = append(files, filepath.Join(lib, file))
+			}
+			for _, file := range []string{"libclang_rt.builtins.a", "clang_rt.crtbegin.o", "clang_rt.crtend.o",
+				"libclang_rt.asan.a", "libclang_rt.profile.a", "libclang_rt.ubsan_standalone.a", "libclang_rt.fuzzer.a"} {
 				files = append(files, filepath.Join("resource/lib", target, file))
 			}
 		}

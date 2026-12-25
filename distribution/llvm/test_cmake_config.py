@@ -30,41 +30,59 @@ class CMakeConfigTest(unittest.TestCase):
             overlap = common & self.cache_entries(platform)
             self.assertEqual(set(), overlap, f"duplicate entries in {platform}")
 
-    def test_linux_driver_defaults_and_build_flags(self):
+    def probe(self, *caches: str, **env: str) -> dict[str, str]:
         with tempfile.TemporaryDirectory() as tmp:
             script = Path(tmp) / "probe.cmake"
             script.write_text(
-                f'include("{ROOT.resolve()}/linux.cmake")\n'
-                f'include("{ROOT.resolve()}/final.cmake")\n'
-                'message("${CLANG_DEFAULT_CXX_STDLIB}|${CLANG_DEFAULT_LINKER}|'
-                '${CLANG_DEFAULT_RTLIB}|${CLANG_DEFAULT_UNWINDLIB}")\n'
-                'message("${LLVM_ENABLE_LTO}|${CMAKE_EXE_LINKER_FLAGS}")\n'
-                f'include("{ROOT.resolve()}/training.cmake")\n'
-                'message("${CMAKE_CXX_FLAGS}")\n',
+                "".join(
+                    f'include("{ROOT.resolve()}/{name}.cmake")\n' for name in caches
+                )
+                + "get_cmake_property(keys CACHE_VARIABLES)\n"
+                "foreach(key IN LISTS keys)\n"
+                '  message("${key}=${${key}}")\n'
+                "endforeach()\n",
                 encoding="utf-8",
             )
-            for component, driver in [
-                ("clang", "|||"),
-            ]:
-                for bolt in ("0", "1"):
-                    with self.subTest(component=component, bolt=bolt):
-                        env = dict(
-                            os.environ,
-                            CLANGUP_COMPONENT=component,
-                            CLANGUP_OPTIMIZATION_BOLT=bolt,
-                        )
-                        result = subprocess.run(
-                            ["cmake", "-P", script],
-                            env=env,
-                            check=True,
-                            capture_output=True,
-                            text=True,
-                        )
-                        defaults, link, training = result.stderr.strip().splitlines()
-                        self.assertEqual(defaults, driver)
-                        self.assertTrue(link.startswith("Thin|"))
-                        self.assertEqual("--emit-relocs" in link, bolt == "1")
-                        self.assertIn("-stdlib=libc++", training)
+            result = subprocess.run(
+                ["cmake", "-P", script],
+                env={**os.environ, **env},
+                check=True,
+                capture_output=True,
+                text=True,
+            )
+            return dict(line.split("=", 1) for line in result.stderr.splitlines())
+
+    def test_linux_compiler_and_driver_defaults(self):
+        for bolt in ("0", "1"):
+            with self.subTest(bolt=bolt):
+                cache = self.probe(
+                    "../build/llvm",
+                    "linux",
+                    "final",
+                    CLANGUP_OPTIMIZATION_BOLT=bolt,
+                    CLANGUP_TARGET_TRIPLE="x86_64-unknown-linux-gnu",
+                )
+                self.assertEqual(cache["LLVM_ENABLE_RUNTIMES"], "compiler-rt")
+                self.assertNotIn("COMPILER_RT_BUILD_BUILTINS", cache)
+                self.assertEqual(cache["LLVM_TARGETS_TO_BUILD"], "all")
+                self.assertEqual(cache["LLVM_ENABLE_LIBCXX"], "ON")
+                self.assertEqual(cache["LLVM_STATIC_LINK_CXX_STDLIB"], "ON")
+                self.assertEqual(cache["LLVM_ENABLE_LTO"], "Thin")
+                self.assertEqual(
+                    "--emit-relocs" in cache.get("CMAKE_EXE_LINKER_FLAGS", ""),
+                    bolt == "1",
+                )
+                for setting in ("CXX_STDLIB", "LINKER", "RTLIB", "UNWINDLIB"):
+                    self.assertNotIn("CLANG_DEFAULT_" + setting, cache)
+
+    def test_linux_workload_and_runtime_use_seed_gcc(self):
+        for name in ("training", "linux-runtimes"):
+            with self.subTest(name=name):
+                cache = self.probe(name, CLANGUP_GCC_PREFIX="/usr")
+                for lang in ("C", "CXX"):
+                    self.assertEqual(
+                        cache[f"CMAKE_{lang}_FLAGS"], "--gcc-toolchain=/usr"
+                    )
 
     def test_instrumented_build_uses_ir_profiles(self):
         flags = (ROOT / "instrumented.cmake").read_text(encoding="utf-8")

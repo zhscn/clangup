@@ -10,12 +10,10 @@ trap 'rm -rf "$work"' EXIT
 "${prefix}/bin/ld.lld" --version
 
 runtime_dir="$("${prefix}/bin/clang" --print-runtime-dir)"
-case "$(uname -m)" in
-  x86_64) compatible_triple=x86_64-pc-linux ;;
-  aarch64) compatible_triple=aarch64-pc-linux-gnu ;;
-  *) echo "unsupported verification architecture: $(uname -m)" >&2; exit 2 ;;
-esac
-test "$("${prefix}/bin/clang" --target="${compatible_triple}" --print-runtime-dir)" = "${runtime_dir}"
+triple="$(uname -m)-unknown-linux-gnu"
+test "$("$prefix/bin/clang" -print-target-triple)" = "$triple"
+test "$runtime_dir" -ef "$("$prefix/bin/clang" --print-resource-dir)/lib/$triple"
+test -f "$runtime_dir/libclang_rt.builtins.a"
 
 cat >"$work/default-smoke.cc" <<'EOF'
 #include <stdexcept>
@@ -46,8 +44,22 @@ fi
 "$work/default-smoke"
 ldd "$work/default-smoke" | tee "$work/default-smoke.ldd"
 grep -q 'libstdc[+][+][.]so' "$work/default-smoke.ldd"
-for arch in x86_64 aarch64; do
-  "$prefix/bin/clang" --target="$arch-unknown-linux-gnu" -x c -c /dev/null -o "$work/$arch.o"
+
+cat >"$work/fuzz.cc" <<'EOF'
+#include <stddef.h>
+#include <stdint.h>
+extern "C" int LLVMFuzzerTestOneInput(const uint8_t *, size_t) { return 0; }
+EOF
+echo 'int main(void) { return 0; }' >"$work/asan.c"
+for linker in bfd lld; do
+  "$prefix/bin/clang++" -fuse-ld="$linker" -fsanitize=fuzzer "$work/fuzz.cc" -o "$work/fuzz"
+  "$work/fuzz" -runs=1
+
+  # A pure C executable leaves the shared sanitizer responsible for its C++ ABI.
+  "$prefix/bin/clang" -fuse-ld="$linker" -fsanitize=address -shared-libasan \
+    "$work/asan.c" -o "$work/asan"
+  LD_LIBRARY_PATH="$runtime_dir${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" \
+    ASAN_OPTIONS=detect_leaks=0 "$work/asan"
 done
 
 clang_ldd="$(ldd "${prefix}/bin/clang")"

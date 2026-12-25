@@ -67,8 +67,17 @@ func TestConfigResolvesCrossFlagsWithoutAdapters(t *testing.T) {
 		t.Fatal("linkage should change configuration identity only")
 	}
 	for _, v := range []*Configuration{static, shared} {
+		lib := filepath.Join(root, "libcxx/lib", target)
+		if v.StdlibModulesJSON != filepath.Join(lib, "libc++.modules.json") || !slices.Contains(v.LinkFlags, "-L"+lib) {
+			t.Fatal(v.StdlibModulesJSON, v.LinkFlags)
+		}
+		headers := "-isystem" + filepath.Join(root, "libcxx/include", target, "c++/v1")
+		i := slices.Index(v.CompileFlags, headers)
+		if i < 0 || i >= slices.Index(v.CompileFlags, "-isystem"+filepath.Join(root, "libcxx/include/c++/v1")) || slices.Contains(v.CCompileFlags, headers) {
+			t.Fatal(v.CompileFlags, v.CCompileFlags)
+		}
 		for _, flags := range [][]string{v.CompileFlags, v.LinkFlags, v.CCompileFlags, v.CLinkFlags} {
-			if !slices.Contains(flags, "--target="+target) || !slices.Contains(flags, "--sysroot="+filepath.Join(root, "musl")) {
+			if !slices.Contains(flags, "-B"+lib) || !slices.Contains(flags, "-resource-dir="+filepath.Join(root, "libcxx/resource")) || !slices.Contains(flags, "--target="+target) || !slices.Contains(flags, "--sysroot="+filepath.Join(root, "musl")) {
 				t.Fatal(flags)
 			}
 		}

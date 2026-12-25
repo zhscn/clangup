@@ -55,3 +55,15 @@ if [[ $deps != *"/usr/lib/libc++abi.dylib"* || $deps == *"/usr/lib/libc++."* ]];
     exit 1
 fi
 ./client
+
+cat > openmp.c <<'C'
+#include <omp.h>
+int main(void) {
+    int n = 0;
+    #pragma omp parallel num_threads(2) reduction(+:n)
+    n += omp_get_num_threads();
+    return n != 4;
+}
+C
+"$prefix/bin/clang" -isysroot "$sdk" -fopenmp openmp.c -o openmp
+OMP_DYNAMIC=FALSE ./openmp

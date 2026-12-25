@@ -105,7 +105,7 @@ func Configure(c Config, resolve func(string, string) (*ResolveResult, error)) (
 	}
 	v := &Configuration{Target: c.Target, Linkage: c.Linkage}
 	h := sha256.New()
-	fmt.Fprintf(h, "config/v3 %s %s\n", c.Target, c.Linkage)
+	fmt.Fprintf(h, "config/v4 %s %s\n", c.Target, c.Linkage)
 	for _, part := range []struct {
 		selector, target string
 		out              **ResolveResult
@@ -151,18 +151,27 @@ func Configure(c Config, resolve func(string, string) (*ResolveResult, error)) (
 // runtime search path and sysroot. Only C++ uses the libc++ headers.
 func (v *Configuration) libcxxFlags() {
 	rt := v.Runtime.Install.Prefix
-	lib := filepath.Join(rt, "lib")
+	lib := toolchain.RuntimeLibDir(rt, v.Target)
+	linux := strings.Contains(v.Target, "-linux-")
 	v.StdlibModulesJSON = filepath.Join(lib, "libc++.modules.json")
 	common := []string{"--target=" + v.Target, "-B" + lib}
 	if v.Sysroot != nil {
 		root := v.Sysroot.Install.Prefix
-		common = append(common, "--sysroot="+root, "--gcc-toolchain="+filepath.Join(root, "usr"),
-			"-resource-dir="+filepath.Join(rt, "resource"))
+		common = append(common, "--sysroot="+root, "--gcc-toolchain="+filepath.Join(root, "usr"))
+	}
+	if linux {
+		common = append(common, "-resource-dir="+filepath.Join(rt, "resource"))
 	}
 	v.CCompileFlags = append([]string{}, common...)
 	v.CompileFlags = append(v.CompileFlags, common...)
-	v.CompileFlags = append(v.CompileFlags, "-nostdinc++", "-isystem"+filepath.Join(rt, "include/c++/v1"))
-	if v.Sysroot != nil {
+	v.CompileFlags = append(v.CompileFlags, "-nostdinc++", "-isystem"+toolchain.RuntimeHeaderDir(rt, v.Target))
+	if linux {
+		v.CompileFlags = append(v.CompileFlags, "-isystem"+filepath.Join(rt, "include/c++/v1"))
+	}
+	omp := "-isystem" + filepath.Join(rt, "include")
+	v.CompileFlags = append(v.CompileFlags, omp)
+	v.CCompileFlags = append(v.CCompileFlags, omp)
+	if linux {
 		// The target resource directory contains compiler-rt. Builtin
 		// headers come from the compiler and follow the C++ headers.
 		major, _, _ := strings.Cut(v.Compiler.Version, ".")
@@ -171,7 +180,6 @@ func (v *Configuration) libcxxFlags() {
 		v.CompileFlags = append(v.CompileFlags, header)
 	}
 	v.CLinkFlags = append(common, "-L"+lib)
-	linux := strings.Contains(v.Target, "-linux-")
 	if linux {
 		v.CLinkFlags = append(v.CLinkFlags, "-fuse-ld=lld", "--rtlib=compiler-rt", "--unwindlib=libunwind")
 		if v.Linkage == "static" {

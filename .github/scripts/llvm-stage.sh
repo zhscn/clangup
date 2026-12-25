@@ -83,7 +83,7 @@ case "$STAGE" in
   bolt-profile) archive bolt-profiles bolt-profiles ;;
   final|bolt)
     if [[ $STAGE == final && $TARGET == x86_64-unknown-linux-gnu ]]; then
-      archive final-prefix prefix pgo/clang.profdata cmake-arguments.final.txt cmake-arguments.compiler-rt.txt
+      archive final-prefix prefix pgo/clang.profdata cmake-arguments.final.txt
     elif [[ $RUNNER_OS == Linux ]]; then
       baseline=7
       if [[ $TARGET == aarch64-unknown-linux-gnu ]]; then

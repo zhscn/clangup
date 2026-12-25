@@ -47,14 +47,7 @@ if [[ $target == *-darwin ]]; then
 else
     for linkage in static shared; do
         view=$(cmk toolchain "$compiler" --target "$target" --runtime "$runtime" --sysroot "$selector" --linkage "$linkage")
-        echo '#include <stdexcept>
-int main() { try { throw std::runtime_error("ok"); } catch (const std::exception&) { return 0; } }' > "$work/example.cc"
-        "$view/bin/$target-clang++" -std=c++20 "$work/example.cc" -o "$work/example"
-        if [[ $target == *-musl && $linkage == shared ]]; then
-            "$root/usr/lib/libc.so" --library-path "$view/runtime/lib" "$work/example"
-        else
-            LD_LIBRARY_PATH="$view/runtime/lib" "$work/example"
-        fi
+        bash distribution/sdk/verify-config.sh "$view" "$target" "$linkage" "$root"
     done
     if [[ $target == *-musl ]]; then
         view=$(cmk toolchain "$compiler" --target "$target" --runtime "$runtime" --sysroot "$selector")

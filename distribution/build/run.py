@@ -186,7 +186,6 @@ def prepare_work(
             "pgo/",
             "pgo/clang.profdata",
             "cmake-arguments.final.txt",
-            "cmake-arguments.compiler-rt.txt",
         }
         for entry in entries:
             path = Path(entry)
@@ -437,43 +436,96 @@ def rewrite_python_shebangs(prefix: Path) -> None:
                 break
 
 
-def validate_linux_runtime_layout(prefix: Path) -> Path:
-    clang = prefix / "bin" / "clang"
-    runtime_dir = Path(
-        subprocess.check_output([str(clang), "--print-runtime-dir"], text=True).strip()
+def require_files(root: Path, names: tuple[str, ...]) -> None:
+    for name in names:
+        if not (root / name).is_file():
+            fail(f"missing runtime file: {root / name}")
+
+
+def validate_compiler_rt(resource: Path, target: str) -> Path:
+    runtime = resource / "lib" / target
+    require_files(runtime, ("clang_rt.crtbegin.o", "clang_rt.crtend.o", "liborc_rt.a"))
+    libraries = (
+        "builtins",
+        "asan",
+        "tsan",
+        "ubsan_standalone",
+        "profile",
+        "fuzzer",
+        "xray",
     )
-    try:
-        runtime_dir.resolve().relative_to(prefix.resolve())
-    except ValueError:
-        fail(f"Clang runtime directory escapes the payload: {runtime_dir}")
-    required_runtimes = ("builtins", "asan", "profile", "fuzzer")
-    for name in required_runtimes:
-        if not any(runtime_dir.glob(f"libclang_rt.{name}*.a")):
-            fail(f"installed compiler-rt library is missing: {name} in {runtime_dir}")
-    for pattern in ("libc++.so*", "libc++abi.so*"):
+    if target.startswith("x86_64-"):
+        libraries += ("memprof",)
+    require_files(runtime, tuple(f"libclang_rt.{name}.a" for name in libraries))
+    if (resource / "lib/linux").exists():
+        fail(f"unexpected unqualified compiler-rt directory: {resource / 'lib/linux'}")
+    return runtime
+
+
+def validate_linux_runtime_layout(prefix: Path, target: str) -> None:
+    clang = prefix / "bin/clang"
+    resource = Path(
+        subprocess.check_output([clang, "--print-resource-dir"], text=True).strip()
+    )
+    if not resource.resolve().is_relative_to(prefix.resolve()):
+        fail(f"Clang resource directory escapes the payload: {resource}")
+    runtime = validate_compiler_rt(resource, target)
+    reported = Path(
+        subprocess.check_output([clang, "--print-runtime-dir"], text=True).strip()
+    )
+    if reported.resolve() != runtime.resolve():
+        fail(f"Clang reported {reported}, expected {runtime}")
+    for pattern in (
+        "libc++.a",
+        "libc++abi.a",
+        "libc++.modules.json",
+        "libc++.so*",
+        "libc++abi.so*",
+    ):
         if any(prefix.rglob(pattern)):
-            fail(f"Linux payload unexpectedly contains shared C++ runtime: {pattern}")
-    return runtime_dir
+            fail(f"Linux compiler payload contains private C++ runtime: {pattern}")
 
 
-def validate_libcxx_layout(prefix: Path, *, system_abi: bool) -> None:
-    target_libdir = prefix / "lib"
-    if system_abi:
+def validate_libcxx_layout(prefix: Path, target: str) -> None:
+    lib = prefix / "lib"
+    include = prefix / "include"
+    if target.endswith("-darwin"):
         for pattern in ("libc++abi.a", "libc++*.dylib"):
-            if any(target_libdir.glob(pattern)):
+            if any(lib.glob(pattern)):
                 fail(f"macOS payload must use system libc++abi: {pattern}")
-    elif not (target_libdir / "libc++abi.a").is_file():
-        fail("installed static C++ runtime is missing: libc++abi.a")
-    for name in ("libc++.a", "libc++.modules.json"):
-        if not (target_libdir / name).is_file():
-            fail(f"installed static C++ runtime is missing: {target_libdir / name}")
-    for name in ("std.cppm", "std.compat.cppm"):
-        source = prefix / "share" / "libc++" / "v1" / name
-        if not source.is_file():
-            fail(f"installed libc++ module source is missing: {source}")
-    config_site = prefix / "include" / "c++" / "v1" / "__config_site"
-    if not config_site.is_file():
-        fail(f"installed libc++ configuration is missing: {config_site}")
+    else:
+        for path in (
+            lib / "libc++.a",
+            lib / "libc++.modules.json",
+            include / "c++/v1/__config_site",
+        ):
+            if path.exists():
+                fail(f"unexpected unqualified runtime file: {path}")
+        lib /= target
+        include /= target
+        require_files(
+            lib,
+            (
+                "libc++abi.a",
+                "libunwind.a",
+                "libc++.so",
+                "libc++abi.so",
+                "libunwind.so",
+                "libomp.so",
+            ),
+        )
+        validate_compiler_rt(prefix / "resource", target)
+    require_files(lib, ("libc++.a", "libc++.modules.json", "libomp.a"))
+    require_files(include, ("c++/v1/__config_site",))
+    require_files(
+        prefix,
+        (
+            "include/c++/v1/vector",
+            "include/omp.h",
+            "share/libc++/v1/std.cppm",
+            "share/libc++/v1/std.compat.cppm",
+        ),
+    )
 
 
 def validate_macos_runtime_layout(prefix: Path) -> Path:
@@ -570,6 +622,47 @@ def validate_payload(prefix: Path) -> None:
                 fail(f"payload symlink escapes prefix: {relative} -> {value}")
 
 
+def verify_codegen(prefix: Path, work: Path) -> None:
+    config = prefix / "bin/llvm-config"
+    cmakedir = Path(subprocess.check_output([config, "--cmakedir"], text=True).strip())
+    definitions = (cmakedir / "LLVMConfig.cmake").read_text(encoding="utf-8")
+    declared = re.search(r"set\(LLVM_ALL_TARGETS ([^)]+)\)", definitions)
+    if not declared:
+        fail(f"LLVM_ALL_TARGETS missing from {cmakedir}")
+    required = set(declared[1].split(";"))
+    built = set(subprocess.check_output([config, "--targets-built"], text=True).split())
+    if built != required:
+        fail(
+            f"LLVM targets differ: missing {sorted(required - built)}, extra {sorted(built - required)}"
+        )
+    clang = prefix / "bin/clang"
+    # Exercise backends independently of target SDK availability.
+    source = work / "codegen.c"
+    source.write_text(
+        "int increment(int value) { return value + 1; }\n", encoding="utf-8"
+    )
+    for triple in (
+        "x86_64-linux-gnu",
+        "aarch64-linux-gnu",
+        "riscv64-linux-gnu",
+        "loongarch64-linux-gnu",
+        "wasm32-unknown-unknown",
+        "bpfel",
+    ):
+        run(
+            [
+                str(clang),
+                "--no-default-config",
+                f"--target={triple}",
+                "-ffreestanding",
+                "-c",
+                str(source),
+                "-o",
+                str(work / f"{triple}.o"),
+            ]
+        )
+
+
 def smoke(prefix: Path, target: dict[str, Any], work: Path) -> None:
     clang = prefix / "bin" / "clang"
     clangxx = prefix / "bin" / "clang++"
@@ -577,6 +670,8 @@ def smoke(prefix: Path, target: dict[str, Any], work: Path) -> None:
         if not path.exists():
             fail(f"required payload executable is missing: {path}")
     run([str(clang), "--version"])
+    run([str(prefix / "bin/ld.lld"), "--version"])
+    verify_codegen(prefix, work)
     smoke_source = work / "driver-smoke.cc"
     smoke_source.write_text(
         "#include <string>\nint main() { return 0; }\n", encoding="utf-8"
@@ -624,7 +719,7 @@ def smoke(prefix: Path, target: dict[str, Any], work: Path) -> None:
             executable = prefix / "bin" / name
             if not executable.exists():
                 fail(f"required payload executable is missing: {executable}")
-        validate_linux_runtime_layout(prefix)
+        validate_linux_runtime_layout(prefix, target["triple"])
         for executable in (clang, prefix / "bin" / "lld"):
             if not executable.exists():
                 fail(f"required payload executable is missing: {executable}")
@@ -968,14 +1063,6 @@ def main() -> None:
     strip_and_sign(prefix, build, target["os"])
     drop_bolt_relocations(prefix, bolt_outputs, build)
     validate_bolt_outputs(prefix, build, optimization_record)
-    # Training uses a private C++ library. Target libraries are packaged separately.
-    if target["os"] == "linux":
-        for path in ("include/c++", "share/libc++", "lib/cmake/libcxx", "lib/cmake/libcxxabi"):
-            directory = prefix / path
-            if directory.exists():
-                shutil.rmtree(directory)
-        for path in (prefix / "lib").glob("libc++*"):
-            path.unlink()
     write_enable_script(prefix, target["os"])
     smoke(prefix, target, work)
     package_target(

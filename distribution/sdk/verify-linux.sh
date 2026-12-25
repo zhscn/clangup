@@ -10,9 +10,13 @@ case "$target" in
     *-unknown-linux-musl) max=0 ;;
     *) exit 1 ;;
 esac
-for lib in libc++.so.1 libc++abi.so.1 libunwind.so.1; do
-    path="$runtime/lib/$lib"
+for path in "$runtime/lib/$target"/{libc++.so.1,libc++abi.so.1,libunwind.so.1,libomp.so} \
+            "$runtime/resource/lib/$target"/*.so; do
     deps=$(readelf -d "$path")
+    if [[ $path == */libclang_rt.* ]] && grep -Fq '[libc++.so' <<<"$deps"; then
+        echo "Unexpected libc++ dependency in $path" >&2
+        exit 1
+    fi
     if grep -Eq 'NEEDED.*\[(libatomic|libgcc_s|libstdc\+\+)\.' <<<"$deps"; then
         echo "Unexpected runtime dependency in $path" >&2
         echo "$deps" >&2

@@ -18,9 +18,8 @@ stop_after="${CLANGUP_STOP_AFTER:-bolt}"
 
 export CLANGUP_BOOTSTRAP_PREFIX="${CLANGUP_BOOTSTRAP_PREFIX:-/opt/clangup-seed}"
 export CLANGUP_BUILDER_PREFIX="${CLANGUP_BUILDER_PREFIX:-/opt/clangup-builder}"
-export CLANGUP_BUILD_CONFIG_DIR="${script_dir}"
+export CLANGUP_GCC_PREFIX="${CLANGUP_GCC_PREFIX:-/opt/clangup-gcc}"
 
-export CLANGUP_LLVM_TARGETS="X86;AArch64"
 case "${CLANGUP_ARCH}" in
   x86_64)
     expected_machine=x86_64
@@ -72,15 +71,6 @@ record_command() {
   printf '%s\n' "$@" > "${path}"
 }
 
-write_driver_config() {
-  local prefix="$1"
-  local driver
-  mkdir -p "${prefix}/etc/clang"
-  for driver in clang clang++; do
-    printf '%s\n' '-B<CFGDIR>/../../lib' '-L<CFGDIR>/../../lib' >"${prefix}/etc/clang/${driver}.cfg"
-  done
-}
-
 configure_training_tree() {
   local build_dir="$1"
   local cc="$2"
@@ -119,23 +109,6 @@ stage_instrumented() {
   record_command "${work_root}/cmake-arguments.instrumented.txt" "${cmake_args[@]}"
   "${cmake_args[@]}"
   ninja -C "${instrumented_build}" -j "${CLANGUP_JOBS}" install
-
-  # The seed linked the profiling runtime into the instrumented tools.
-  # Stage the libraries those tools need to link the training workload.
-  local seed_runtime resource crt
-  seed_runtime=$("${CLANGUP_BOOTSTRAP_PREFIX}/bin/clang" --print-runtime-dir)
-  resource=$("${CLANGUP_INSTRUMENTED_PREFIX}/bin/clang" --print-resource-dir)
-  mkdir -p "$resource/lib/linux" "${CLANGUP_INSTRUMENTED_PREFIX}/include/c++"
-  cp -a "$seed_runtime"/libclang_rt.builtins-*.a "$resource/lib/linux/"
-  for crt in "$seed_runtime"/clang_rt.crt*.o; do
-    [[ -f "$crt" ]] && cp -a "$crt" "$resource/lib/linux/"
-  done
-  cp -a "${CLANGUP_BOOTSTRAP_PREFIX}/include/c++/." \
-    "${CLANGUP_INSTRUMENTED_PREFIX}/include/c++/"
-  cp -a "${CLANGUP_BOOTSTRAP_PREFIX}/lib/libc++.a" \
-    "${CLANGUP_BOOTSTRAP_PREFIX}/lib/libc++abi.a" \
-    "${CLANGUP_INSTRUMENTED_PREFIX}/lib/"
-  write_driver_config "${CLANGUP_INSTRUMENTED_PREFIX}"
 
   test -x "${CLANGUP_INSTRUMENTED_PREFIX}/bin/clang++"
 }
@@ -190,21 +163,6 @@ stage_final() {
   ninja -C "${CLANGUP_BUILD}" -j "${CLANGUP_JOBS}"
   ninja -C "${CLANGUP_BUILD}" install
   ninja -C "${CLANGUP_BUILD}" install-builtins install-runtimes
-
-  export CLANGUP_RESOURCE_DIR="$("${CLANGUP_PREFIX}/bin/clang" --print-resource-dir)"
-  compiler_rt_build="${work_root}/compiler-rt"
-  rm -rf "${compiler_rt_build}"
-  local compiler_rt_args=(
-    cmake -G Ninja
-    -S "${CLANGUP_SOURCE}/compiler-rt"
-    -B "${compiler_rt_build}"
-    -C "${script_dir}/compiler-rt.cmake"
-  )
-  record_command "${work_root}/cmake-arguments.compiler-rt.txt" \
-    "${compiler_rt_args[@]}"
-  "${compiler_rt_args[@]}"
-  ninja -C "${compiler_rt_build}" -j "${CLANGUP_JOBS}"
-  ninja -C "${compiler_rt_build}" install
 
   test -x "${CLANGUP_PREFIX}/bin/clang"
   test -x "${CLANGUP_PREFIX}/bin/llvm-bolt"

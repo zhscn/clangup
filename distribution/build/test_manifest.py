@@ -68,6 +68,9 @@ class ManifestTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             prefix = Path(directory)
             for name in (
+                "lib/libomp.a",
+                "include/omp.h",
+                "include/c++/v1/vector",
                 "lib/libc++.a",
                 "lib/libc++.modules.json",
                 "include/c++/v1/__config_site",
@@ -77,17 +80,70 @@ class ManifestTest(unittest.TestCase):
                 path = prefix / name
                 path.parent.mkdir(parents=True, exist_ok=True)
                 path.touch()
-            RUN.validate_libcxx_layout(prefix, system_abi=True)
-            with self.assertRaisesRegex(SystemExit, "libc.*abi"):
-                RUN.validate_libcxx_layout(prefix, system_abi=False)
+            RUN.validate_libcxx_layout(prefix, "arm64-apple-darwin")
+            with self.assertRaisesRegex(SystemExit, "unqualified"):
+                RUN.validate_libcxx_layout(prefix, "x86_64-unknown-linux-gnu")
             (prefix / "lib/libc++abi.a").touch()
-            RUN.validate_libcxx_layout(prefix, system_abi=False)
             with self.assertRaisesRegex(SystemExit, "system libc"):
-                RUN.validate_libcxx_layout(prefix, system_abi=True)
+                RUN.validate_libcxx_layout(prefix, "arm64-apple-darwin")
             (prefix / "lib/libc++abi.a").unlink()
             (prefix / "lib/libc++.modules.json").unlink()
             with self.assertRaisesRegex(SystemExit, "modules.json"):
-                RUN.validate_libcxx_layout(prefix, system_abi=True)
+                RUN.validate_libcxx_layout(prefix, "arm64-apple-darwin")
+
+    def test_linux_runtime_uses_the_same_triple_for_headers_and_libraries(self):
+        with tempfile.TemporaryDirectory() as directory:
+            prefix = Path(directory)
+            target = "aarch64-unknown-linux-musl"
+            include = prefix / "include"
+            lib = prefix / "lib" / target
+            resource = prefix / "resource/lib" / target
+            modules = prefix / "share/libc++/v1"
+            for root, names in (
+                (include, ["omp.h", "c++/v1/vector", f"{target}/c++/v1/__config_site"]),
+                (
+                    lib,
+                    [
+                        "libc++.modules.json",
+                        "libc++.a",
+                        "libc++abi.a",
+                        "libunwind.a",
+                        "libomp.a",
+                        "libc++.so",
+                        "libc++abi.so",
+                        "libunwind.so",
+                        "libomp.so",
+                    ],
+                ),
+                (
+                    resource,
+                    [
+                        "clang_rt.crtbegin.o",
+                        "clang_rt.crtend.o",
+                        "liborc_rt.a",
+                        "libclang_rt.builtins.a",
+                        "libclang_rt.asan.a",
+                        "libclang_rt.tsan.a",
+                        "libclang_rt.ubsan_standalone.a",
+                        "libclang_rt.profile.a",
+                        "libclang_rt.xray.a",
+                        "libclang_rt.fuzzer.a",
+                    ],
+                ),
+                (modules, ["std.cppm", "std.compat.cppm"]),
+            ):
+                for name in names:
+                    path = root / name
+                    path.parent.mkdir(parents=True, exist_ok=True)
+                    path.touch()
+            RUN.validate_libcxx_layout(prefix, target)
+            (lib / "libc++abi.a").unlink()
+            with self.assertRaisesRegex(SystemExit, "libc.*abi"):
+                RUN.validate_libcxx_layout(prefix, target)
+            (lib / "libc++abi.a").touch()
+            resource.rename(resource.with_name("aarch64-unknown-linux-gnu"))
+            with self.assertRaisesRegex(SystemExit, target):
+                RUN.validate_libcxx_layout(prefix, target)
 
     def test_bolt_validation_returns_only_recorded_inputs(self):
         with tempfile.TemporaryDirectory() as directory:

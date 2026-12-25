@@ -28,7 +28,6 @@ export CLANGUP_APPLE_LD="$(xcrun -f ld)"
 export CLANGUP_APPLE_NM="$(xcrun -f nm)"
 export CLANGUP_APPLE_RANLIB="$(xcrun -f ranlib)"
 export CLANGUP_LLVM_PROFDATA="$(xcrun -f llvm-profdata)"
-export CLANGUP_LLVM_TARGETS=AArch64
 
 start_at="${CLANGUP_START_AT:-instrumented}"
 stop_after="${CLANGUP_STOP_AFTER:-bolt}"

@@ -11,7 +11,7 @@ index e606cdc..6de4580 100644
 +++ b/clang/lib/Driver/Driver.cpp
 @@ -6930,2 +6930,24 @@ std::string Driver::GetStdModuleManifestPath(const Compilation &C,
    case ToolChain::CST_Libcxx: {
-+    // clangup passes its flat library directory via both -B and -L. Looking
++    // clangup passes its target library directory via both -B and -L. Looking
 +    // for libc++.so across all paths first can select a host manifest even
 +    // when the linker picks the bundled libc++.a from an earlier directory.
 +    if (TC.getTriple().isOSLinux()) {

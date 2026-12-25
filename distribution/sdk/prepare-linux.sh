@@ -37,7 +37,7 @@ while read -r sha file; do
         (
             cd "$work/musl"
             CC="$CLANGUP_PREFIX/bin/clang --no-default-config --target=$target -fuse-ld=lld" \
-                AR=llvm-ar RANLIB=llvm-ranlib LIBCC="$work/builtins/libclang_rt.builtins-$arch.a" \
+                AR=llvm-ar RANLIB=llvm-ranlib \
                 ./configure --target="$arch-linux-musl" --prefix=/usr --syslibdir=/lib --disable-wrapper
             make DESTDIR="$root" install-headers
         )

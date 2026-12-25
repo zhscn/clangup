@@ -38,6 +38,10 @@ check_manifest "${work}/shared/libc++.modules.json" "${query[@]}" \
 check_manifest "${work}/static/libc++.modules.json" "${query[@]}" \
   -B"${work}/shared" -B"${work}/static" -static-libstdc++
 
+target=$("$prefix/bin/clang++" -print-target-triple)
+lib="$prefix/runtime/lib/$target"
+test "$("$prefix/bin/clang++" --print-runtime-dir)" -ef "$prefix/runtime/resource/lib/$target"
+
 verify_libcxx() {
   local driver name resolved
   # CMake queries the driver before linking. A successful link with -L alone
@@ -45,14 +49,14 @@ verify_libcxx() {
   for driver in clang clang++; do
     for name in libc++.modules.json libc++.a libc++abi.a; do
       resolved="$("${prefix}/bin/${driver}" "$@" -print-file-name="${name}")"
-      if [[ ! "${resolved}" -ef "${prefix}/runtime/lib/${name}" ]]; then
-        echo "${driver} $* -print-file-name=${name} returned '${resolved}', expected ${prefix}/runtime/lib/${name}" >&2
+      if [[ ! "${resolved}" -ef "${lib}/${name}" ]]; then
+        echo "${driver} $* -print-file-name=${name} returned '${resolved}', expected ${lib}/${name}" >&2
         exit 1
       fi
     done
   done
 
-  check_manifest "${prefix}/runtime/lib/libc++.modules.json" "$@"
+  check_manifest "${lib}/libc++.modules.json" "$@"
   "${prefix}/bin/clang++" "$@" -std=c++23 -fmodules-driver \
     "${work}/main.cc" -o "${work}/probe"
   "${work}/probe"

@@ -37,7 +37,7 @@ def main():
         parser.error("packaging requires a target, prefix and output directory")
     spec = resolve(args.component, args.target)
     if args.component == "libcxx":
-        validate_libcxx_layout(args.prefix, system_abi=args.target.endswith("-darwin"))
+        validate_libcxx_layout(args.prefix, args.target)
     validate_payload(args.prefix)
     args.output.mkdir(parents=True, exist_ok=True)
     artifact = package(args.prefix, args.output, "component.tar.zst", 0, 4, 10)

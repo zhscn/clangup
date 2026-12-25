@@ -22,7 +22,7 @@ func TestResolveToolchainUsesClangupInProcess(t *testing.T) {
 	if err := os.MkdirAll(filepath.Join(prefix, "bin"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.MkdirAll(filepath.Join(prefix, "lib"), 0o755); err != nil {
+	if err := os.MkdirAll(toolchain.RuntimeLibDir(prefix, target), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	for _, name := range []string{"clang", "clang++", "clangd", "clang-format", "clang-tidy", "clang-scan-deps"} {
@@ -30,7 +30,7 @@ func TestResolveToolchainUsesClangupInProcess(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	modulesJSON := filepath.Join(prefix, "lib", "libc++.modules.json")
+	modulesJSON := filepath.Join(toolchain.RuntimeLibDir(prefix, target), "libc++.modules.json")
 	if err := os.WriteFile(modulesJSON, []byte("{}\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}

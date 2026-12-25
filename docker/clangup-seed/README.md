@@ -12,8 +12,13 @@ packages for GCC. The x86-64 image also contains perf for BOLT sampling.
 
 Both platforms expose the GCC installation at `/opt/clangup-gcc`. The
 Clang prefix at `/opt/clangup-seed` includes LLD, the LLVM archive tools,
-`llvm-profdata`, static libc++ and libc++abi, compiler-rt builtins and the
-profiling runtime. The image build tests both compilers and runs a C++
+`llvm-profdata`, static libc++ and libc++abi, compiler-rt builtins, startup
+objects and the profiling runtime. The seed builds the host backend.
+The instrumented and final LLVM tools link the static C++ libraries.
+The training workloads and native compiler-rt use the image's GCC installation.
+Use `clang -print-target-triple` to locate `lib/<triple>` and
+`include/<triple>/c++/v1/__config_site`. The directory reported by
+`clang --print-runtime-dir` contains `libclang_rt.profile.a`. The image build tests both compilers and runs a C++
 program through instrumentation, profile merging and ThinLTO recompilation.
 
 ## Updating the seed

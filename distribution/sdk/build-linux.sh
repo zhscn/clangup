@@ -28,13 +28,13 @@ common=(
     -DCMAKE_ASM_COMPILER="$host/bin/clang"
     -DCMAKE_C_COMPILER_TARGET="$target" -DCMAKE_CXX_COMPILER_TARGET="$target"
     -DCMAKE_ASM_COMPILER_TARGET="$target" -DCMAKE_SYSROOT="$root"
+    -DLLVM_ENABLE_PER_TARGET_RUNTIME_DIR=ON
     -DCMAKE_AR="$host/bin/llvm-ar" -DCMAKE_RANLIB="$host/bin/llvm-ranlib"
 )
 resource="$out/resource"
 cmake -S "$src/compiler-rt/lib/builtins" -B "$work/builtins" "${common[@]}" \
     -DCMAKE_INSTALL_PREFIX="$resource" -DLLVM_CMAKE_DIR="$src/llvm/cmake/modules" \
     -DCOMPILER_RT_BUILD_CRT=ON -DCOMPILER_RT_DEFAULT_TARGET_ONLY=ON \
-    -DLLVM_ENABLE_PER_TARGET_RUNTIME_DIR=ON \
     -DCMAKE_C_FLAGS="--no-default-config $extra" -DCMAKE_ASM_FLAGS=--no-default-config
 ninja -C "$work/builtins" -j "$jobs" install
 # musl needs target builtins for its final link. Its installed headers suffice
@@ -47,7 +47,9 @@ fi
 if [[ ${5:-} == --sysroot-only ]]; then
     exit 0
 fi
-flags="--no-default-config --gcc-toolchain=$root/usr -resource-dir=$resource -isystem $("$host/bin/clang" -print-resource-dir)/include"
+base="--no-default-config --gcc-toolchain=$root/usr -resource-dir=$resource"
+builtin_headers=$("$host/bin/clang" -print-resource-dir)/include
+flags="$base -isystem $builtin_headers"
 link="-fuse-ld=lld -nostdlib++ --rtlib=compiler-rt --unwindlib=none"
 cmake -S "$src/runtimes" -B "$work/runtimes" "${common[@]}" \
     -DCMAKE_POSITION_INDEPENDENT_CODE=ON \
@@ -56,11 +58,51 @@ cmake -S "$src/runtimes" -B "$work/runtimes" "${common[@]}" \
     -DCMAKE_INSTALL_PREFIX="$out" -DCMAKE_CXX_FLAGS="$flags -nostdinc++" \
     -DCMAKE_C_FLAGS="$flags" -DCMAKE_ASM_FLAGS="$flags" \
     -DCMAKE_EXE_LINKER_FLAGS="$link" -DCMAKE_SHARED_LINKER_FLAGS="$link" \
-    -DLLVM_ENABLE_RUNTIMES="libunwind;libcxxabi;libcxx" -DLLVM_ENABLE_PER_TARGET_RUNTIME_DIR=OFF \
+    -DLLVM_ENABLE_RUNTIMES="libunwind;libcxxabi;libcxx" \
     -DLLVM_DEFAULT_TARGET_TRIPLE="$target" -DLIBCXX_HAS_MUSL_LIBC="$musl" \
-    -DLIBCXX_ENABLE_SHARED=ON -DLIBCXXABI_ENABLE_SHARED=ON -DLIBUNWIND_ENABLE_SHARED=ON \
+    -DLIBCXXABI_ENABLE_ASSERTIONS=OFF -DLIBUNWIND_ENABLE_ASSERTIONS=OFF \
     -DLIBCXX_USE_COMPILER_RT=ON -DLIBCXXABI_USE_COMPILER_RT=ON -DLIBUNWIND_USE_COMPILER_RT=ON \
     -DLIBCXXABI_USE_LLVM_UNWINDER=ON -DLIBCXX_STATICALLY_LINK_ABI_IN_STATIC_LIBRARY=ON \
-    -DLIBCXX_HAS_ATOMIC_LIB=OFF -DLIBCXX_INSTALL_MODULES=ON -DLIBCXX_INCLUDE_TESTS=OFF -DLIBCXXABI_INCLUDE_TESTS=OFF \
-    -DLIBUNWIND_INCLUDE_TESTS=OFF -DLIBCXX_INCLUDE_BENCHMARKS=OFF
+    -DLIBCXX_HAS_ATOMIC_LIB=OFF -DLIBCXX_INSTALL_MODULES=ON \
+    -DLLVM_INCLUDE_TESTS=OFF -DLIBCXX_INCLUDE_BENCHMARKS=OFF
 ninja -C "$work/runtimes" -j "$jobs" install-cxx install-cxxabi install-unwind
+
+# The remaining runtimes need a working target C++ library and unwinder.
+# Keep the target headers ahead of the compiler's builtin headers.
+libs="$out/lib/$target"
+cxxflags="$base -stdlib=libc++ -nostdinc++"
+cxxflags+=" -isystem $out/include/$target/c++/v1 -isystem $out/include/c++/v1"
+cxxflags+=" -isystem $builtin_headers"
+link="-fuse-ld=lld --rtlib=compiler-rt --unwindlib=libunwind -L$libs -Wl,-rpath-link,$libs"
+extras=(
+    "${common[@]}" -DCMAKE_C_FLAGS="$flags" -DCMAKE_ASM_FLAGS="$flags"
+    -DCMAKE_EXE_LINKER_FLAGS="$link" -DCMAKE_MODULE_LINKER_FLAGS="$link"
+    -DLLVM_DEFAULT_TARGET_TRIPLE="$target"
+    -DLLVM_INCLUDE_TESTS=OFF
+)
+# musl provides struct sysinfo and prctl_mm_map. The kernel headers included
+# indirectly by sanitizer_common would declare them a second time.
+rtflags=$cxxflags
+if [[ $musl == ON ]]; then
+    rtflags+=" -D_LINUX_SYSINFO_H -D_LINUX_PRCTL_H"
+fi
+# Use the installed target libc++ for libFuzzer and ORC.
+cmake -S "$src/runtimes" -B "$work/compiler-rt" "${extras[@]}" \
+    -DLLVM_ENABLE_RUNTIMES=compiler-rt -DCMAKE_INSTALL_PREFIX="$resource" \
+    -DCMAKE_CXX_FLAGS="$rtflags" -DCOMPILER_RT_INSTALL_PATH="$resource" \
+    -DCOMPILER_RT_DEFAULT_TARGET_ONLY=ON -DCOMPILER_RT_USE_LIBCXX=OFF \
+    -DCOMPILER_RT_BUILD_BUILTINS=OFF \
+    -DCOMPILER_RT_USE_BUILTINS_LIBRARY=ON -DCOMPILER_RT_INCLUDE_TESTS=OFF \
+    -DCMAKE_SHARED_LINKER_FLAGS="$link -Wl,--as-needed"
+ninja -C "$work/compiler-rt" -j "$jobs" install
+
+# libomp builds one linkage per CMake tree. Skip the host Python debugger.
+for shared in OFF ON; do
+    build="$work/openmp-$shared"
+    cmake -S "$src/runtimes" -B "$build" "${extras[@]}" \
+        -DCMAKE_CXX_FLAGS="$cxxflags" -DCMAKE_INSTALL_PREFIX="$out" \
+        -DCMAKE_SHARED_LINKER_FLAGS="$link" -DOPENMP_ENABLE_LIBOMPTARGET=OFF \
+        -DLLVM_ENABLE_RUNTIMES=openmp -DLIBOMP_ENABLE_SHARED="$shared" \
+        -DLIBOMP_OMPD_SUPPORT=OFF -DOPENMP_ENABLE_OMPT_TOOLS=OFF -DLIBOMP_INSTALL_ALIASES=OFF
+    ninja -C "$build" -j "$jobs" install-openmp
+done

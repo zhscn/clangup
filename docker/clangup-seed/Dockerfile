@@ -82,7 +82,8 @@ RUN set -eux; \
       -DLLVM_ENABLE_RUNTIMES="compiler-rt;libcxx;libcxxabi" \
       -DLLVM_TARGETS_TO_BUILD="${llvm_targets}" \
       -DLLVM_DEFAULT_TARGET_TRIPLE="${seed_triple}" \
-      -DLLVM_ENABLE_PER_TARGET_RUNTIME_DIR=OFF \
+      -DLLVM_ENABLE_PER_TARGET_RUNTIME_DIR=ON \
+      -DCOMPILER_RT_BUILD_CRT=ON \
       -DLLVM_INSTALL_TOOLCHAIN_ONLY=ON \
       -DLLVM_DISTRIBUTION_COMPONENTS="clang;clang-resource-headers;lld;llvm-ar;llvm-nm;llvm-ranlib;llvm-profdata" \
       -DCLANG_CONFIG_FILE_SYSTEM_DIR="${SEED_PREFIX}/etc/clang" \
@@ -98,12 +99,26 @@ RUN set -eux; \
       -DLLVM_PARALLEL_LINK_JOBS="${LLVM_PARALLEL_LINK_JOBS}" \
       -DCLANG_ENABLE_OBJC_REWRITER=OFF \
       -DCLANG_ENABLE_STATIC_ANALYZER=OFF \
-      -DRUNTIMES_CMAKE_ARGS="-DCOMPILER_RT_BUILD_CRT=OFF;-DCOMPILER_RT_BUILD_SANITIZERS=OFF;-DCOMPILER_RT_BUILD_LIBFUZZER=OFF;-DCOMPILER_RT_BUILD_PROFILE=ON;-DCOMPILER_RT_BUILD_MEMPROF=OFF;-DCOMPILER_RT_BUILD_ORC=OFF;-DCOMPILER_RT_INCLUDE_TESTS=OFF;-DLIBCXX_ENABLE_SHARED=OFF;-DLIBCXX_ENABLE_STATIC=ON;-DLIBCXX_ENABLE_STATIC_ABI_LIBRARY=ON;-DLIBCXX_INCLUDE_BENCHMARKS=OFF;-DLIBCXX_INCLUDE_TESTS=OFF;-DLIBCXXABI_ENABLE_SHARED=OFF;-DLIBCXXABI_ENABLE_STATIC=ON;-DLIBCXXABI_INCLUDE_TESTS=OFF;-DLIBCXXABI_USE_LLVM_UNWINDER=OFF"; \
+      -DCOMPILER_RT_BUILD_SANITIZERS=OFF \
+      -DCOMPILER_RT_BUILD_LIBFUZZER=OFF \
+      -DCOMPILER_RT_BUILD_PROFILE=ON \
+      -DCOMPILER_RT_BUILD_CTX_PROFILE=OFF \
+      -DCOMPILER_RT_BUILD_MEMPROF=OFF \
+      -DCOMPILER_RT_BUILD_ORC=OFF \
+      -DCOMPILER_RT_BUILD_XRAY=OFF \
+      -DCOMPILER_RT_BUILD_GWP_ASAN=OFF \
+      -DLIBCXX_ENABLE_SHARED=OFF \
+      -DLIBCXX_ENABLE_STATIC_ABI_LIBRARY=ON \
+      -DLIBCXX_INSTALL_MODULES=OFF \
+      -DLIBCXX_INCLUDE_BENCHMARKS=OFF \
+      -DLIBCXXABI_ENABLE_SHARED=OFF \
+      -DLIBCXXABI_ENABLE_ASSERTIONS=OFF \
+      -DLIBCXXABI_USE_LLVM_UNWINDER=OFF; \
     ninja -C build -j "${NINJA_JOBS}" distribution runtimes; \
     ninja -C build install-distribution install-builtins install-runtimes; \
     mkdir -p "${SEED_PREFIX}/etc/clang"; \
     for driver in clang clang++; do \
-      printf '%s\n' "--gcc-toolchain=${gcc_toolchain}" "-L${SEED_PREFIX}/lib" > "${SEED_PREFIX}/etc/clang/$driver.cfg"; \
+      printf '%s\n' "--gcc-toolchain=${gcc_toolchain}" "-L${SEED_PREFIX}/lib/${seed_triple}" > "${SEED_PREFIX}/etc/clang/$driver.cfg"; \
     done; \
     rm -rf /tmp/clangup-seed-src
 
@@ -139,10 +154,15 @@ RUN set -eux; \
     printf '%s\n' '#include <vector>' 'int main() { return std::vector<int>().size(); }' | \
       /opt/clangup-gcc/bin/g++ -std=c++14 -x c++ - -o /tmp/host-cxx; \
     /tmp/host-cxx; \
-    test -f "${SEED_PREFIX}/lib/libc++.a"; \
-    test -f "${SEED_PREFIX}/lib/libc++abi.a"; \
+    test -f "${SEED_PREFIX}/lib/${seed_triple}/libc++.a"; \
+    test -f "${SEED_PREFIX}/lib/${seed_triple}/libc++abi.a"; \
     test -f "${SEED_PREFIX}/include/c++/v1/vector"; \
-    test -f "$(clang --print-runtime-dir)/libclang_rt.profile-$(uname -m).a"; \
+    test -f "${SEED_PREFIX}/include/${seed_triple}/c++/v1/__config_site"; \
+    runtime_dir="$(clang --print-runtime-dir)"; \
+    test "$runtime_dir" -ef "$(clang --print-resource-dir)/lib/${seed_triple}"; \
+    for file in libclang_rt.builtins.a libclang_rt.profile.a clang_rt.crtbegin.o clang_rt.crtend.o; do \
+      test -f "$runtime_dir/$file"; \
+    done; \
     clang++ -### -x c++ /dev/null 2> /tmp/seed-default-driver.txt; \
     grep -Fq "${gcc_toolchain}/" /tmp/seed-default-driver.txt; \
     printf '%s\n' \

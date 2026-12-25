@@ -5,7 +5,7 @@ The compiler runs on the build host. Its target determines which headers, startu
 | Input | Selection | What it provides |
 | --- | --- | --- |
 | Host toolchain | `clang` or `gcc` | Compiler, tools and host defaults. GCC includes its native libstdc++ and libgcc. |
-| Target runtime | `libcxx` | LLVM libc++ headers, libraries and standard module sources. Linux packages also supply libc++abi, libunwind and compiler-rt builtins. |
+| Target runtime | `libcxx` | LLVM libc++, standard module sources and CPU OpenMP. Linux packages also supply libc++abi, libunwind and compiler-rt. |
 | Target sysroot | `el7`, `el8` or `musl` | C library, system headers and startup files. Native builds can use the host SDK. |
 | Local configuration | `clangup config` | Host compiler paths, target settings and separate compile and link argument lists. |
 
@@ -66,7 +66,7 @@ Linux hosts need glibc 2.17 or later on x86-64 and 2.28 or later on AArch64. Nat
 
 ### Linux cross compilation
 
-Both Linux Clang host packages support x86-64 and AArch64. Select the target triple explicitly when changing architecture or libc.
+Clang ships all backends in LLVM’s `LLVM_ALL_TARGETS` on Linux and macOS. Use `clang --print-targets` to list code generators. Linking a hosted application also requires startup objects, libraries and a sysroot for the target. On either Linux host, `clangup config` supports the following combinations. Select the full target triple when changing architecture or libc.
 
 | Target | Sysroot | Deployment baseline |
 | --- | --- | --- |
@@ -95,9 +95,29 @@ toolchain:
     linkage: static
 ```
 
-Linux uses LLD for these configurations. The default `static` linkage embeds the C++ runtime. A glibc build still loads glibc dynamically. A static musl build links the complete program statically. With `--linkage shared`, deploy the matching shared libraries from `runtime/lib` and arrange the loader search path. A shared musl executable requires the target musl loader. Use one C++ ABI runtime across shared libraries that exchange C++ objects or exceptions. Native sanitizer support belongs to the host compiler. A cross runtime supplies builtins and startup objects only.
+Linux uses LLD for these configurations. The default `static` linkage embeds the C++ runtime. A glibc build still loads glibc dynamically. A static musl build links the complete program statically. With `--linkage shared`, deploy the matching shared libraries from `runtime/lib/<target>` and arrange the loader search path. A shared musl executable requires the target musl loader. Use one C++ ABI runtime across shared libraries that exchange C++ objects or exceptions.
+
+### OpenMP and instrumentation
+
+With `--runtime libcxx`, Linux builds use the selected target’s compiler-rt even when using system headers. This keeps builtins, sanitizers and profiling libraries consistent with the target libc. A bare Clang installation has its own native compiler-rt. On macOS, Clang uses its Darwin resources and the Apple SDK.
+
+- Use `-fopenmp` for CPU OpenMP. Linux includes both `libomp.so` and `libomp.a`. Add `-static-openmp` to embed libomp independently of the C++ linkage setting. macOS supplies static libomp.
+- Use `-fprofile-instr-generate -fcoverage-mapping` to collect coverage. Process the resulting profile with the compiler's `llvm-profdata` and `llvm-cov`.
+- Linux supplies ASan, UBSan, TSan, libFuzzer and other runtimes supported by the target architecture. Their platform and linkage limits still apply. Use a dynamically linked executable for ASan. For libFuzzer on musl, select `--linkage shared` so the signal interceptors can resolve libc functions.
+- For `-shared-libasan` with `--runtime libcxx`, select `--linkage shared` so the program and ASan share libc++abi and libunwind. Add both `runtime/resource/lib/<target>` and `runtime/lib/<target>` to the loader search path.
+
+### Recipe target selection
 
 A recipe that compiles and links sources directly can inherit `CC` and `CXX`. Clang loads a configuration next to the driver so module scanning sees the same target and headers. A CMake recipe that needs target platform detection or target-only package discovery should also pass `-DCMAKE_TOOLCHAIN_FILE="$CMK_TOOLCHAIN_FILE"` when set. The toolchain file configures the target system and sysroot search rules. Build host generators separately and run target executables on the destination or under an emulator.
+
+Some build tools supply a second `--target` after reading the driver configuration. For example, Boost.Build can derive `x86_64-pc-linux` from the architecture and OS, losing the selected libc. This changes where Clang looks for compiler-rt. When using the Clang toolset, pass the configured triple through both steps. Keep the B2 architecture and address model consistent with that triple.
+
+```sh
+target=$("$CXX" -print-target-triple)
+./b2 toolset=clang cflags="--target=$target" linkflags="--target=$target"
+```
+
+Configure the B2 toolset to use `$CXX`. For a fully static musl executable, also pass `link=static runtime-link=static`.
 
 ### Configuration identity
 
