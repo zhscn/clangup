@@ -91,18 +91,19 @@ directory. The builder checks the release inputs, scripts, bootstrap and job
 settings against the checkpoint.
 
 For a single CI stage, pass `--stage` and use a fresh work directory. Place
-outputs from earlier jobs under `--inputs` using the paths below. Select
-`--build-type Debug` or `--build-type Release` for each training job.
+outputs from earlier jobs under `--inputs` using the paths below. Only the
+PGO `profile` stage takes `--build-type Debug` or `--build-type Release`.
 
 | Stage | Files under `--inputs` | Output |
 | --- | --- | --- |
 | `instrumented` | Omit `--inputs` | `instrumented-prefix.tar.zst` |
 | `profile` | `instrumented/instrumented-prefix.tar.zst` | `clang.profdata` for one workload |
 | `final` | `profile-{Debug,Release}/clang.profdata` | Linux x86-64 produces `final-prefix.tar.zst`. Other hosts produce the package. |
-| `bolt-profile` | `final/final-prefix.tar.zst` | `bolt-profiles.tar.zst` for one workload |
-| `bolt` | `final/final-prefix.tar.zst` and `bolt-{Debug,Release}/bolt-profiles.tar.zst` | Linux x86-64 package |
+| `bolt-profile` | `final/final-prefix.tar.zst` | `bolt-profiles.tar.zst` with both workloads and their checksums |
+| `bolt` | `final/final-prefix.tar.zst` and `bolt-profile/bolt-profiles.tar.zst` | Linux x86-64 package |
 
-Only `bolt` omits `--source`. It rewrites the exact binaries used for sampling.
+Only `bolt` omits `--source`. Intermediate archives use Zstandard level 7 to
+reduce compression time between stages. Compiler packages default to level 19.
 The [CI stage script](../../.github/scripts/compiler-stage.sh) maps these inputs
 into the builder and tests the relocated package.
 
@@ -127,10 +128,15 @@ and module checks before publication.
 
 ## Profile-guided optimization
 
-Each target first builds an IR-instrumented Clang. Separate Debug and Release
-jobs use it to compile Clang and LLD on Linux or Clang on macOS. Each job
-merges its raw profiles into a single `clang.profdata`. The final build
-combines both profiles and uses them to optimize the distribution.
+Each target first builds an IR-instrumented Clang. Debug and Release training
+compile Clang and LLD on Linux or Clang on macOS. CMake also runs the compiler
+while checking features. The builder directs those probes to a separate path
+and collects raw profiles only from Ninja in each fresh training tree. Each
+requested workload must produce at least one nonempty profile.
+
+CI runs the workloads in parallel. Each job merges its raw profiles into
+`clang.profdata`, then the final job combines the two files. A full local
+build merges both sets of raw profiles in one invocation.
 
 On Linux the [seed compiler](../../docker/clangup-seed/) links its profiling
 runtime into the instrumented tools. The seed's `llvm-profdata` merges the
@@ -146,14 +152,21 @@ and Linux AArch64 jobs produce their target packages during the final build.
 
 ## BOLT on Linux x86_64
 
-BOLT needs branch samples from the exact binaries it will rewrite. The final
-x86_64 build archives its installation tree so both sampling jobs and the
-reorder job use the same binaries. Like the instrumented compiler archive,
-this tar archive preserves symlinks, permissions, and the runtime layout.
+BOLT needs branch samples from the exact binaries it will rewrite. The
+dedicated `clangup-bolt` runner has hardware branch tracing and host `perf`
+access. It runs one sampling job for trusted builds on `main`. The job
+unpacks the final installation once, runs Debug and Release in sequence
+and converts each recording to `.fdata` before removing the recording and
+training tree.
 
-Debug and Release sampling require hardware branch tracing. The dedicated
-`clangup-bolt` runner has host perf access and runs these jobs only for
-trusted builds on `main`. Each job converts `perf.data` to compact `.fdata`
-files before upload and cleans up its work directory. A GitHub-hosted runner
-then merges both sets of samples, rewrites Clang, LLD, `libclang-cpp.so`,
-and `libLLVM.so`, and packages the x86_64 toolchain.
+The sample archive includes `bolt-profiles/inputs.json`. It records SHA-256
+digests for the real files behind Clang, LLD, `libclang-cpp.so` and
+`libLLVM.so` and the eight per-workload profiles. Paths are relative so a
+GitHub-hosted runner can validate the same files under a different work
+directory. The builder checks both sets of digests before merging profiles,
+including when resuming a local build.
+
+The rewrite reads tools and binaries from `prefix/` and writes to a separate
+`optimized-prefix/`. Each rewrite attempt starts with a fresh copy of the
+original tree. Stripping, relocation cleanup, driver checks and packaging
+operate on the optimized copy.

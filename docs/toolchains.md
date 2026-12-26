@@ -111,7 +111,7 @@ Linux uses LLD for these configurations. The default `static` linkage embeds the
 
 Use the binary runtime for ordinary builds. MemorySanitizer (MSan) tracks which bytes have been initialized. When an uninstrumented libc++ function writes to a buffer, MSan can miss the write and report a false positive in the caller. Build libc++ and libc++abi with matching instrumentation for these programs.
 
-Each libcxx release includes a target-independent source package. Use `source` as the package selector with `ensure` or `path`. Pass a Linux target triple to the build script and to `clangup config`. For example, to build for x86-64 glibc, install CMake, Ninja and Python, then run the following commands from a writable directory.
+Each libcxx release includes a target-independent source package. Use `source` as the package selector with `ensure` or `path`. Keep `build-linux.sh`, its `linux/` CMake files, `version` and the `llvm/` tree together when staging the package in a build sandbox. Pass a Linux target triple to the build script and to `clangup config`. To build for x86-64 glibc, install CMake, Ninja and Python, then run the following commands from a writable directory.
 
 ```sh
 target=x86_64-unknown-linux-gnu

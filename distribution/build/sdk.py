@@ -9,7 +9,7 @@ import platform
 import subprocess
 from pathlib import Path
 
-from .catalog import release_id, selector
+from .catalog import RUNTIME_CACHES, release_id, selector
 from .common import ROOT, download, fail, load_json, prepare_source, run
 from .layout import require_files, validate_libcxx_layout
 from .package import package_target
@@ -55,6 +55,7 @@ def source_tree(env: dict, tree: Path, version: str, prefix: Path) -> None:
         prefix,
         (
             "build-linux.sh",
+            *RUNTIME_CACHES,
             "version",
             "llvm/LICENSE.TXT",
             "llvm/runtimes/CMakeLists.txt",

@@ -7,6 +7,8 @@ sdk=$(dirname "$(realpath "$0")")
 mkdir -p "$out/llvm"
 printf '%s\n' "${3:?LLVM version}" >"$out/version"
 cp "$sdk/build-linux.sh" "$out/"
+mkdir -p "$out/linux"
+cp "$sdk/linux/"*.cmake "$out/linux/"
 cd "$src"
 tar -cf - LICENSE.TXT cmake runtimes libcxx libcxxabi libunwind compiler-rt openmp \
     libc third-party llvm/{CMakeLists.txt,cmake,include,utils,lib/Support} |

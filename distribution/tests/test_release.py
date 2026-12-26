@@ -49,14 +49,23 @@ class ReleaseTest(unittest.TestCase):
         linux = catalog.resolve("libcxx", x)
         self.assertEqual(linux["runtime_requirements"]["libc"]["min_version"], "2.17")
         self.assertNotIn("inputs", linux["source"])
+        caches = {
+            str(p.relative_to(catalog.ROOT)) for p in (catalog.ROOT / "sdk/linux").glob("*.cmake")
+        }
         for t in [x, "source"]:
             source = catalog.resolve("libcxx", t)["source"]
-            for f in ["sdk/build-linux.sh", "sdk/prepare-source.sh"]:
+            for f in ["sdk/build-linux.sh", "sdk/prepare-source.sh", *caches]:
                 self.assertEqual(source["scripts"][f], catalog.sha256_file(catalog.ROOT / f))
         darwin = catalog.resolve("libcxx", "arm64-apple-darwin")
         self.assertEqual(darwin["runtime_requirements"]["min_macos_version"], "11.0")
         self.assertIn("sdk/macos.cmake", darwin["source"]["scripts"])
+        self.assertTrue(caches.isdisjoint(darwin["source"]["scripts"]))
         musl = [catalog.resolve("musl", t)["source"] for t in catalog.TARGETS["musl"]]
+        for source in musl:
+            self.assertEqual(
+                caches.intersection(source["scripts"]),
+                {"sdk/linux/common.cmake", "sdk/linux/builtins.cmake"},
+            )
         self.assertEqual(musl[0]["inputs"], musl[1]["inputs"])
         self.assertTrue(any(f.startswith("linux-") for f in musl[0]["inputs"]))
         self.assertFalse(any(f.endswith(".rpm") for f in musl[0]["inputs"]))

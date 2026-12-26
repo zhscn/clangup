@@ -132,6 +132,14 @@ def sysroot_inputs(triple: str) -> dict:
 
 
 CLANG_MACOS_MIN = "11.0"
+BUILTIN_CACHES = ("linux/common.cmake", "linux/builtins.cmake")
+RUNTIME_CACHES = (
+    *BUILTIN_CACHES,
+    "linux/libraries.cmake",
+    "linux/runtimes.cmake",
+    "linux/compiler-rt.cmake",
+    "linux/openmp.cmake",
+)
 
 
 def sdk_spec(component: str, triple: str, pins: dict) -> dict:
@@ -175,6 +183,8 @@ def sdk_spec(component: str, triple: str, pins: dict) -> dict:
             files.extend(["sdk/build-macos.sh", "sdk/macos.cmake"])
         else:
             files.append("sdk/build-linux.sh")
+            caches = RUNTIME_CACHES if component == "libcxx" else BUILTIN_CACHES
+            files.extend(f"sdk/{cache}" for cache in caches)
             if component == "libcxx":
                 files.append("sdk/prepare-source.sh")
     source["scripts"] = {path: sha256_file(ROOT / path) for path in files}

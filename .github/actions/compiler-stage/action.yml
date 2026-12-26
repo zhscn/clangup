@@ -5,7 +5,7 @@ inputs:
     description: Build stage to run
     required: true
   build_type:
-    description: Training configuration for PGO or BOLT
+    description: Training configuration for the Clang PGO profile stage
     required: false
   artifact:
     description: Output artifact name before the target suffix

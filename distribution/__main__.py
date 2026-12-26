@@ -88,7 +88,9 @@ def parse_args() -> argparse.Namespace:
             build.add_argument("--stage", choices=["all", *clang.STAGES], default="all")
             build.add_argument("--inputs", type=Path, help="preceding stage artifacts")
             build.add_argument(
-                "--build-type", choices=clang.TRAINING, help="run one training workload"
+                "--build-type",
+                choices=clang.TRAINING,
+                help="select the workload for --stage profile",
             )
             build.add_argument("--link-jobs", type=positive, default=2)
             build.add_argument(

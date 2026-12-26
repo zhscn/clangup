@@ -72,24 +72,29 @@ stage_instrumented() {
 stage_profile() {
   test -x "$CLANGUP_INSTRUMENTED_PREFIX/bin/clang"
   test -x "$CLANGUP_INSTRUMENTED_PREFIX/bin/clang++"
-  find "$CLANGUP_PGO_DIR" -name '*.profraw' -delete
-  local build_type build_dir
+  rm -f "$CLANGUP_PROFDATA"
+  local build_type build_dir raw profile found
+  local -a profiles=()
   for build_type in "${train_types[@]}"; do
     build_dir="$work_root/pgo-training-$build_type"
-    configure_training_tree pgo "$build_type" "$CLANGUP_INSTRUMENTED_PREFIX" "$build_dir"
-    LLVM_PROFILE_FILE="$CLANGUP_PGO_DIR/$build_type-%16m.profraw" \
+    # CMake runs the instrumented compiler during feature detection.
+    LLVM_PROFILE_FILE="$build_dir/probe-%16m.profraw" \
+      configure_training_tree pgo "$build_type" "$CLANGUP_INSTRUMENTED_PREFIX" "$build_dir"
+    raw="$build_dir/profiles"
+    mkdir "$raw"
+    LLVM_PROFILE_FILE="$raw/%16m.profraw" \
       ninja -C "$build_dir" -j "$CLANGUP_JOBS" "${train_targets[@]}"
+    found=0
+    for profile in "$raw"/*.profraw; do
+      [[ -f $profile && -s $profile ]] || continue
+      profiles+=("$profile")
+      found=1
+    done
+    if [[ $found == 0 ]]; then
+      echo "PGO $build_type training produced no raw profiles" >&2
+      exit 1
+    fi
   done
-
-  local -a profiles=()
-  local profile
-  while IFS= read -r -d '' profile; do
-    profiles+=("${profile}")
-  done < <(find "${CLANGUP_PGO_DIR}" -name '*.profraw' -print0)
-  if [[ "${#profiles[@]}" -eq 0 ]]; then
-    echo "PGO training produced no raw profiles" >&2
-    exit 1
-  fi
   "${CLANGUP_LLVM_PROFDATA}" merge -o "${CLANGUP_PROFDATA}" "${profiles[@]}"
   test -s "${CLANGUP_PROFDATA}"
 }

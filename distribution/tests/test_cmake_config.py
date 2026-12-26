@@ -15,6 +15,7 @@ COMMAND_LINE_CACHE_ENTRY = re.compile(r"(?:^|\s)-D[A-Z][A-Z0-9_]*", re.MULTILINE
 class CMakeConfigTest(unittest.TestCase):
     def test_build_configuration_uses_initial_cache_files(self) -> None:
         paths = [*ROOT.glob("*.cmake")] + list(ROOT.glob("*.sh"))
+        paths.append(ROOT.parent / "sdk/build-linux.sh")
         for path in paths:
             contents = path.read_text(encoding="utf-8")
             self.assertIsNone(
@@ -81,6 +82,68 @@ class CMakeConfigTest(unittest.TestCase):
     def test_instrumented_build_uses_ir_profiles(self):
         flags = (ROOT / "instrumented.cmake").read_text(encoding="utf-8")
         self.assertIn("set(LLVM_BUILD_INSTRUMENTED IR", flags)
+
+    def linux_sdk(self, stage, *, target="x86_64-unknown-linux-gnu", msan="", shared="OFF"):
+        return self.probe(
+            f"../sdk/linux/{stage}",
+            CLANGUP_TARGET_TRIPLE=target,
+            CLANGUP_PREFIX="/host",
+            CLANGUP_SYSROOT="/sysroot",
+            CLANGUP_RUNTIME="/runtime",
+            CLANGUP_SOURCE="/source",
+            CLANGUP_BUILTIN_HEADERS="/host/headers",
+            CLANGUP_MSAN_LINKAGE=msan,
+            CLANGUP_OMP_SHARED=shared,
+        )
+
+    def test_sdk_stages_use_host_tools_and_target_libraries(self):
+        target = "aarch64-unknown-linux-musl"
+        for stage in ("builtins", "runtimes", "compiler-rt", "openmp"):
+            with self.subTest(stage=stage):
+                cache = self.linux_sdk(stage, target=target)
+                self.assertEqual(cache["CMAKE_CXX_COMPILER"], "/host/bin/clang++")
+                self.assertEqual(cache["CMAKE_CXX_COMPILER_TARGET"], target)
+                self.assertEqual(cache["CMAKE_SYSROOT"], "/sysroot")
+                self.assertEqual(cache["CMAKE_FIND_ROOT_PATH_MODE_PROGRAM"], "NEVER")
+                for kind in ("LIBRARY", "INCLUDE", "PACKAGE"):
+                    self.assertEqual(cache[f"CMAKE_FIND_ROOT_PATH_MODE_{kind}"], "ONLY")
+                self.assertEqual(
+                    "-mno-outline-atomics" in cache["CMAKE_C_FLAGS"], stage == "builtins"
+                )
+                resource = stage in ("builtins", "compiler-rt")
+                self.assertEqual(
+                    cache["CMAKE_INSTALL_PREFIX"], "/runtime/resource" if resource else "/runtime"
+                )
+                if stage == "runtimes":
+                    self.assertEqual(cache["LIBCXX_HAS_MUSL_LIBC"], "ON")
+                if stage == "compiler-rt":
+                    self.assertEqual(cache["SANITIZER_CXX_ABI"], "libc++")
+                if stage in ("compiler-rt", "openmp"):
+                    flags = cache["CMAKE_CXX_FLAGS"]
+                    self.assertLess(
+                        flags.index(f"/runtime/include/{target}"), flags.index("/host/headers")
+                    )
+                    self.assertEqual("-D_LINUX_SYSINFO_H" in flags, stage == "compiler-rt")
+                    self.assertNotIn("-stdlib=", flags)
+                    self.assertIn("-stdlib=libc++", cache["CMAKE_SHARED_LINKER_FLAGS"])
+
+    def test_sdk_runtime_modes(self):
+        regular = self.linux_sdk("runtimes")
+        self.assertEqual(regular["LIBCXX_HAS_MUSL_LIBC"], "OFF")
+        self.assertEqual(regular["LIBCXX_INSTALL_MODULES"], "ON")
+        self.assertIn("-ffat-lto-objects", regular["LIBCXX_ADDITIONAL_COMPILE_FLAGS"])
+        self.assertNotIn("-D_LINUX_SYSINFO_H", self.linux_sdk("compiler-rt")["CMAKE_CXX_FLAGS"])
+        for linkage, shared in (("static", "OFF"), ("shared", "ON")):
+            with self.subTest(linkage=linkage):
+                cache = self.linux_sdk("runtimes", msan=linkage)
+                self.assertEqual(cache["LLVM_USE_SANITIZER"], "MemoryWithOrigins")
+                self.assertNotIn("LIBCXX_ADDITIONAL_COMPILE_FLAGS", cache)
+                self.assertNotIn("LIBCXXABI_ADDITIONAL_COMPILE_FLAGS", cache)
+                self.assertIn("-fno-sanitize=memory", cache["LIBUNWIND_ADDITIONAL_COMPILE_FLAGS"])
+                for lib in ("LIBCXX", "LIBCXXABI", "LIBUNWIND"):
+                    self.assertEqual(cache[f"{lib}_ENABLE_SHARED"], shared)
+                omp = self.linux_sdk("openmp", shared=shared)
+                self.assertEqual(omp["LIBOMP_ENABLE_SHARED"], shared)
 
     def test_macos_uses_xcode_tools_and_pgo_only(self) -> None:
         macos = (ROOT / "macos.cmake").read_text(encoding="utf-8")

@@ -6,6 +6,7 @@ import tarfile
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 from build import catalog, clang
 from build.common import ROOT, sha256_file
@@ -41,7 +42,7 @@ class ClangStageTest(unittest.TestCase):
             link_jobs=1,
         )
 
-    def test_training_runs_both_workloads_locally_and_one_per_ci_job(self):
+    def test_only_pgo_splits_workloads_across_ci_jobs(self):
         args = self.args
         self.assertEqual(clang.stages(args, False), ("instrumented", "profile", "final"))
         self.assertEqual(clang.stages(args, True), clang.STAGES)
@@ -51,13 +52,15 @@ class ClangStageTest(unittest.TestCase):
         with self.assertRaisesRegex(SystemExit, "--inputs"):
             clang.stages(args, True)
         args.inputs = self.root
+        self.assertEqual(clang.stages(args, True), ("bolt-profile",))
+        args.stage = "profile"
         with self.assertRaisesRegex(SystemExit, "--build-type"):
             clang.stages(args, True)
         args.build_type = "Debug"
-        self.assertEqual(clang.stages(args, True), ("bolt-profile",))
-        args.stage = "final"
-        with self.assertRaisesRegex(SystemExit, "--build-type"):
-            clang.stages(args, True)
+        self.assertEqual(clang.stages(args, True), ("profile",))
+        for args.stage in ("final", "bolt-profile", "bolt"):
+            with self.assertRaisesRegex(SystemExit, "--build-type"):
+                clang.stages(args, True)
 
     def test_resume_checks_the_source_archive_and_preserves_existing_work(self):
         args = self.args
@@ -92,34 +95,17 @@ class ClangStageTest(unittest.TestCase):
         self.assertTrue(driver.is_symlink())
         self.assertEqual(driver.read_text(), "driver")
 
-    def test_bolt_reuses_exact_binaries_and_profiles(self):
-        args = self.args
-        args.stage = "bolt"
-        args.inputs = self.root
-        spec = catalog.resolve("clang", args.target)
-        for name in ("prefix/bin/clang", "pgo/clang.profdata", "cmake-arguments.final.txt"):
-            file = self.root / name
-            file.parent.mkdir(parents=True, exist_ok=True)
-            file.write_text(name)
-        clang.export_stage("final", self.root, self.root / "final")
-        with self.assertRaisesRegex(SystemExit, "missing or empty"):
-            clang.prepare(args, spec)
-        for mode in clang.TRAINING:
-            job = self.root / f"bolt-{mode}"
-            profiles = job / "bolt-profiles"
-            profiles.mkdir(parents=True)
-            (profiles / f"clang-{mode}.fdata").write_text(mode)
-            clang.export_stage("bolt-profile", job, job)
-        self.assertEqual(clang.prepare(args, spec), self.work)
-        self.assertFalse((self.work / "source").exists())
-        self.assertEqual((self.work / "prefix/bin/clang").read_text(), "prefix/bin/clang")
-        for mode in clang.TRAINING:
-            self.assertEqual((self.work / f"bolt-profiles/clang-{mode}.fdata").read_text(), mode)
-        args.resume = True
-        self.assertEqual(clang.prepare(args, spec), self.work)
-        (self.root / "bolt-Debug/bolt-profiles.tar.zst").write_bytes(b"changed")
-        with self.assertRaisesRegex(SystemExit, "different inputs"):
-            clang.prepare(args, spec)
+    @patch("build.clang.archive")
+    def test_intermediate_archives_use_fast_compression(self, pack):
+        for stage in ("instrumented", "final", "bolt-profile"):
+            clang.export_stage(stage, self.root, self.root / stage)
+            self.assertEqual(pack.call_args.kwargs["level"], 7)
+
+    def test_bolt_inputs_must_stay_in_the_prefix(self):
+        (self.root / "bin").mkdir()
+        (self.root / "bin/clang").symlink_to(Path(__file__).resolve())
+        with self.assertRaisesRegex(SystemExit, "external BOLT input"):
+            clang.bolt_inputs(self.root)
 
     def test_unexpected_stage_files_are_rejected_before_extraction(self):
         self.work.mkdir()

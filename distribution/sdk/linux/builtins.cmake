@@ -1,0 +1,12 @@
+include("${CMAKE_CURRENT_LIST_DIR}/common.cmake")
+
+set(CMAKE_INSTALL_PREFIX "${_resource}" CACHE PATH "" FORCE)
+set(LLVM_CMAKE_DIR "$ENV{CLANGUP_SOURCE}/llvm/cmake/modules" CACHE PATH "" FORCE)
+set(COMPILER_RT_BUILD_CRT ON CACHE BOOL "" FORCE)
+set(COMPILER_RT_DEFAULT_TARGET_ONLY ON CACHE BOOL "" FORCE)
+set(_flags "--no-default-config")
+if(_arch STREQUAL "aarch64")
+    string(APPEND _flags " -mno-outline-atomics")
+endif()
+set(CMAKE_C_FLAGS "${_flags}" CACHE STRING "" FORCE)
+set(CMAKE_ASM_FLAGS "--no-default-config" CACHE STRING "" FORCE)

@@ -41,9 +41,9 @@ def stages(args: argparse.Namespace, bolt: bool) -> tuple[str, ...]:
         fail(f"{args.target} does not use BOLT")
     if bool(args.inputs) != (args.stage != "instrumented"):
         fail("only stages after instrumented require --inputs")
-    training = args.stage in ("profile", "bolt-profile")
+    training = args.stage == "profile"
     if training != bool(args.build_type):
-        fail("specify --build-type for profile and bolt-profile stages only")
+        fail("specify --build-type for the PGO profile stage only")
     return (args.stage,)
 
 
@@ -56,7 +56,7 @@ def stage_inputs(stage: str, root: Path | None) -> list[Path]:
         return [root / f"profile-{mode}/clang.profdata" for mode in TRAINING]
     files = [root / "final/final-prefix.tar.zst"]
     if stage == "bolt":
-        files.extend(root / f"bolt-{mode}/bolt-profiles.tar.zst" for mode in TRAINING)
+        files.append(root / "bolt-profile/bolt-profiles.tar.zst")
     return files
 
 
@@ -85,8 +85,8 @@ def import_stage(stage: str, inputs: list[Path], work: Path) -> None:
         run([*tool, "merge", "-o", str(out), *map(str, inputs)])
     elif stage in ("bolt-profile", "bolt"):
         restore(inputs[0], work, FINAL_FILES)
-        for path in inputs[1:]:
-            restore(path, work, ("bolt-profiles",))
+        if stage == "bolt":
+            restore(inputs[1], work, ("bolt-profiles",))
 
 
 def export_stage(stage: str, work: Path, output: Path) -> None:
@@ -99,7 +99,7 @@ def export_stage(stage: str, work: Path, output: Path) -> None:
         "final": ("final-prefix", FINAL_FILES),
         "bolt-profile": ("bolt-profiles", ("bolt-profiles",)),
     }[stage]
-    archive(work, output / f"{name}.tar.zst", files)
+    archive(work, output / f"{name}.tar.zst", files, level=7)
 
 
 def prepare(args: argparse.Namespace, spec: dict) -> Path:
@@ -146,13 +146,37 @@ def prepare(args: argparse.Namespace, spec: dict) -> Path:
     return source
 
 
-def package_clang(args, spec, started) -> None:
+def bolt_inputs(prefix: Path) -> dict[str, str]:
+    inputs = {}
+    for name in ("bin/clang", "lib/libclang-cpp.so", "lib/libLLVM.so", "bin/lld"):
+        path = (prefix / name).resolve()
+        if not path.is_relative_to(prefix) or not path.is_file():
+            fail(f"missing or external BOLT input: {name}")
+        relative = str(path.relative_to(prefix))
+        if relative in inputs or "\n" in relative:
+            fail(f"invalid BOLT input: {relative!r}")
+        inputs[relative] = sha256_file(path)
+    return inputs
+
+
+def bolt_manifest(work: Path, binaries: dict[str, str]) -> dict:
+    profiles = {}
+    for mode in TRAINING:
+        for name in binaries:
+            relative = f"{mode}/{name}.fdata"
+            path = work / "bolt-profiles" / relative
+            if not path.is_file() or not path.stat().st_size:
+                fail(f"missing or empty BOLT profile: {relative}")
+            profiles[relative] = sha256_file(path)
+    return {"binaries": binaries, "profiles": profiles}
+
+
+def package_clang(args, spec, started, inputs: list[str]) -> None:
     work = args.work
-    prefix = work / "prefix"
     build = work / "build"
     target = spec["runtime_requirements"]
     bolt = spec["optimization"]["bolt"]
-    inputs = (work / "bolt/inputs.list").read_text().splitlines() if bolt else []
+    prefix = work / ("optimized-prefix" if bolt else "prefix")
     profiles = {
         "schema": "clangup.optimization-build/v1",
         "pgo": {
@@ -207,12 +231,24 @@ def build(args: argparse.Namespace, spec: dict) -> None:
     }
     started = dt.datetime.now(dt.timezone.utc)
     training = [args.build_type] if args.build_type else list(TRAINING)
+    binaries = {}
+    manifest = args.work / "bolt-profiles/inputs.json"
     for step in steps:
         stamp = args.work / f"{step}.done"
-        if not stamp.exists():
+        complete = stamp.exists()
+        if step in ("bolt-profile", "bolt"):
+            binaries = bolt_inputs(args.work / "prefix")
+            env["CLANGUP_BOLT_INPUTS"] = "\n".join(binaries)
+            if step == "bolt" or complete:
+                expected = bolt_manifest(args.work, binaries)
+                if not manifest.is_file() or load_json(manifest) != expected:
+                    fail("BOLT profiles do not match the final binaries or training data")
+        if not complete:
             run(["bash", str(LLVM / "build.sh"), step, *training], env=env)
+            if step == "bolt-profile":
+                write_json(manifest, bolt_manifest(args.work, binaries))
             stamp.touch()
     if steps[-1] == ("bolt" if bolt else "final"):
-        package_clang(args, spec, started)
+        package_clang(args, spec, started, list(binaries))
     else:
         export_stage(steps[-1], args.work, args.output)

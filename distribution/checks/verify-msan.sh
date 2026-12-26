@@ -25,8 +25,8 @@ int main(int argc, char**) {
 }
 CPP
 "$host/bin/clang++" --no-default-config --target="$target" --sysroot="$root" \
-    -resource-dir="$out/resource" -isystem "$("$host/bin/clang" -print-resource-dir)/include" \
     -std=c++23 -nostdinc++ -isystem "$out/include/$target/c++/v1" -isystem "$out/include/c++/v1" \
+    -resource-dir="$out/resource" -isystem "$("$host/bin/clang" -print-resource-dir)/include" \
     -B"$lib" -L"$lib" -fuse-ld=lld --rtlib=compiler-rt --unwindlib=libunwind \
     -stdlib=libc++ "${linkage[@]}" -fPIE -pie \
     -fsanitize=memory -fsanitize-memory-track-origins=2 "$work/check.cc" -o "$work/check"

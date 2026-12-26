@@ -95,12 +95,8 @@ jobs:
   bolt-profile:
     if: github.ref == 'refs/heads/main' && inputs.bolt
     needs: final
-    strategy:
-      fail-fast: false
-      matrix:
-        build_type: [Debug, Release]
     runs-on: [self-hosted, linux, x64, clangup-bolt]
-    timeout-minutes: 720
+    timeout-minutes: 1440
     steps:
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
@@ -110,8 +106,7 @@ jobs:
       - uses: ./.github/actions/compiler-stage
         with:
           stage: bolt-profile
-          build_type: ${{ matrix.build_type }}
-          artifact: bolt-profile-${{ matrix.build_type }}
+          artifact: bolt-profile
       - name: Clean BOLT runner state
         if: always()
         run: |
@@ -132,12 +127,8 @@ jobs:
           path: out/final
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
-          name: clang-bolt-profile-Debug-${{ inputs.target }}
-          path: out/bolt-Debug
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
-        with:
-          name: clang-bolt-profile-Release-${{ inputs.target }}
-          path: out/bolt-Release
+          name: clang-bolt-profile-${{ inputs.target }}
+          path: out/bolt-profile
       - uses: ./.github/actions/compiler-stage
         with:
           stage: bolt
