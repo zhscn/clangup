@@ -129,6 +129,7 @@ def make_manifest(spec: dict, artifact: Path) -> dict:
             "payload_root": "prefix",
             "relocatable": True,
         },
+        "sdk": spec["sdk"],
         "runtime_requirements": spec["runtime_requirements"],
         "driver_requirements": spec["driver_requirements"],
         "driver": spec["driver"],

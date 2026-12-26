@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"reflect"
 	"testing"
 
 	"github.com/zhscn/clangup/internal/clangup/toolchain"
@@ -63,6 +64,9 @@ func TestStagedComponent(t *testing.T) {
 	result, err := Ensure(m.Release.Component, artifact.Target)
 	if err != nil {
 		t.Fatal(err)
+	}
+	if m.SDK == nil || !reflect.DeepEqual(result.SDK, m.SDK) || !reflect.DeepEqual(result.Install.SDK, m.SDK) {
+		t.Fatal("missing or inconsistent installed SDK contract")
 	}
 	if result.Install.ArtifactSHA256 != m.Artifact.SHA256 {
 		t.Fatal("unexpected installed artifact")

@@ -135,7 +135,7 @@ func resolveFromIndex(client *toolchain.Client, index *toolchain.Index, selector
 	record := toolchain.InstallRecord{
 		Component: componentName, Version: selected.Version, Release: selected.Release, Target: target,
 		ManifestSHA256: artifact.Manifest.SHA256, ArtifactSHA256: artifact.Artifact.SHA256,
-		CPUISA: m.RuntimeRequirements.CPUISA, DriverRequirements: m.DriverRequirements.ExternalComponents, Driver: m.Driver,
+		SDK: m.SDK, CPUISA: m.RuntimeRequirements.CPUISA, DriverRequirements: m.DriverRequirements.ExternalComponents, Driver: m.Driver,
 	}
 	if mode != metadataOnly {
 		if err := installComponent(client, base, artifact.Artifact, &record, mode == reinstall); err != nil {

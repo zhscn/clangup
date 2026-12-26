@@ -6,6 +6,7 @@ import (
 	"slices"
 	"testing"
 
+	"github.com/zhscn/clangup/internal/clangup/toolchain"
 	"github.com/zhscn/clangup/internal/platform"
 )
 
@@ -127,5 +128,39 @@ func TestGCCLinkage(t *testing.T) {
 		if _, err := c.Normalize(host); err == nil {
 			t.Fatalf("accepted %+v", c)
 		}
+	}
+}
+
+func TestRuntimeContract(t *testing.T) {
+	if platform.HostTarget() != "x86_64-unknown-linux-gnu" {
+		t.Skip("Linux x86 host")
+	}
+	sdk := toolchain.SDKContract{Role: "runtime", Compiler: "clang", CompilerVersion: "23.1.8", Sysroot: "el7", SysrootVersion: "2.17.0", Linkages: []string{"shared"}}
+	resolve := func(name, triple string) (*ResolveResult, error) {
+		r := &ResolveResult{Component: name, Target: triple, Version: "23.1.8", Release: 2, Install: &InstallResult{Prefix: "/sdk/" + name}}
+		switch name {
+		case "libcxx":
+			r.SDK = &sdk
+			r.Version = "1.0.0"
+		case "el7":
+			r.Version = "2.17.0"
+		}
+		return r, nil
+	}
+	cfg := Config{Compiler: "clang", Runtime: "libcxx", Sysroot: "el7", Linkage: "shared"}
+	if _, err := Configure(cfg, resolve); err != nil {
+		t.Fatal(err)
+	}
+	for _, change := range []func(){
+		func() { sdk.CompilerVersion = "22.1.8" },
+		func() { sdk.SysrootVersion = "2.18.0" },
+		func() { sdk.Linkages = []string{"static"} },
+	} {
+		before := sdk
+		change()
+		if _, err := Configure(cfg, resolve); err == nil {
+			t.Fatalf("accepted incompatible contract %+v", sdk)
+		}
+		sdk = before
 	}
 }

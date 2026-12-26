@@ -11,7 +11,7 @@ The compiler runs on the build host. Its target determines which headers, startu
 
 ## Choosing a component
 
-Use `clangup config clang` for host defaults. Linux Clang uses the system libstdc++ and linker. On macOS it uses the Apple SDK. Add `--runtime libcxx` for LLVM libc++ and its `std` and `std.compat` modules. The compiler and runtime must have the same upstream LLVM version. Each has its own package revision.
+Use `clangup config clang` for host defaults. Linux Clang uses the system libstdc++ and linker. On macOS it uses the Apple SDK. Add `--runtime libcxx` for LLVM libc++ and its `std` and `std.compat` modules. Current libc++ packages require the matching upstream Clang version. Each component has its own package revision.
 
 The Linux Clang package includes the LLVM tools, headers and shared libraries.
 Projects that link LLVM components statically or use `find_package(LLVM)`, `find_package(Clang)`
@@ -33,6 +33,15 @@ subprocess.run([cfg["cxx"], *cfg["link_flags"], "main.o", "-o", "app"],
 ```
 
 Each list applies to one compiler invocation. Keep each string as a separate argument. For C, use `cc` with `c_compile_flags` and `c_link_flags`. The `toolchain`, `runtime` and `sysroot` entries report the selected components and their installation paths. Optional entries appear only when selected.
+
+### Resolve a split SDK
+
+Each component manifest carries its [SDK role and compatibility requirements](../distribution/README.md#sdk-compatibility).
+`clangup config` checks the selected runtime against the compiler, linkage
+and any explicit sysroot. The installation record preserves these requirements
+for local resolution. Packaging revisions can differ when the required
+component names and upstream versions match. The host compiler runs on the
+build machine even when the runtime and sysroot target another architecture.
 
 ## CMake and recipe entry points
 

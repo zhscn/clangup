@@ -145,6 +145,15 @@ RUNTIME_CACHES = (
 def sdk_spec(component: str, triple: str, pins: dict) -> dict:
     linux = triple in SYSROOTS
     binary = component == "libcxx" and triple != "source"
+    sdk = {"role": "sysroot"}
+    if component == "libcxx":
+        sdk = {
+            "role": "runtime" if binary else "runtime_source",
+            "compiler": "clang",
+            "compiler_version": release_id("clang", pins)["version"],
+        }
+        if binary:
+            sdk["linkages"] = ["static", "shared"] if linux else ["static"]
     requirements = {"os": "any", "arch": "any", "triple": triple}
     source = {}
     files = [
@@ -158,12 +167,13 @@ def sdk_spec(component: str, triple: str, pins: dict) -> dict:
     if linux:
         requirements.update(os="linux", arch=triple.split("-")[0])
         root = SYSROOTS[triple]
+        requirements["libc"] = {
+            "name": "musl" if root == "musl" else "glibc",
+            "min_version": pins["sysroots"][root]["version"].removesuffix(".0"),
+        }
         if binary:
             source["sysroot"] = release_id(root, pins)
-            requirements["libc"] = {
-                "name": "musl" if root == "musl" else "glibc",
-                "min_version": pins["sysroots"][root]["version"].removesuffix(".0"),
-            }
+            sdk.update(sysroot=root, sysroot_version=source["sysroot"]["version"])
         else:
             source["inputs"] = sysroot_inputs(triple)
             files.append("sdk/prepare-linux.sh")
@@ -190,6 +200,7 @@ def sdk_spec(component: str, triple: str, pins: dict) -> dict:
     source["scripts"] = {path: sha256_file(ROOT / path) for path in files}
     return {
         "release": release_id(component, pins),
+        "sdk": sdk,
         "runtime_requirements": requirements,
         "source": source,
         "driver_requirements": {"external_components": []},
@@ -228,6 +239,7 @@ def resolve(component: str, triple: str) -> dict:
 
     return {
         "release": release_id(component, releases),
+        "sdk": {"role": "compiler", "driver": component},
         "source": {"url": pins["url"], "sha256": pins["sha256"], "patches": patches},
         "runtime_requirements": requirements,
         "driver_requirements": {"external_components": sorted(tools)},

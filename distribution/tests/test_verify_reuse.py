@@ -46,6 +46,7 @@ class PackageTest(unittest.TestCase):
                 "driver",
                 "driver_requirements",
                 "runtime_requirements",
+                "sdk",
             },
         )
 

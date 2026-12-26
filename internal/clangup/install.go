@@ -20,25 +20,27 @@ type ResolveResult struct {
 	Target             string                  `json:"target"`
 	ManifestSHA256     string                  `json:"manifest_sha256"`
 	ArtifactSHA256     string                  `json:"artifact_sha256"`
+	SDK                *toolchain.SDKContract  `json:"sdk,omitempty"`
 	DriverRequirements []string                `json:"driver_requirements"`
 	Driver             toolchain.Driver        `json:"driver"`
 	Install            *InstallResult          `json:"install,omitempty"`
 }
 
 type InstallResult struct {
-	Schema             string            `json:"schema"`
-	Component          string            `json:"component"`
-	Version            string            `json:"version"`
-	Release            int               `json:"release"`
-	Target             string            `json:"target"`
-	ManifestSHA256     string            `json:"manifest_sha256"`
-	ArtifactSHA256     string            `json:"artifact_sha256"`
-	DriverRequirements []string          `json:"driver_requirements"`
-	Prefix             string            `json:"prefix"`
-	CC                 string            `json:"cc,omitempty"`
-	CXX                string            `json:"cxx,omitempty"`
-	Tools              map[string]string `json:"tools,omitempty"`
-	Driver             toolchain.Driver  `json:"driver"`
+	Schema             string                 `json:"schema"`
+	Component          string                 `json:"component"`
+	Version            string                 `json:"version"`
+	Release            int                    `json:"release"`
+	Target             string                 `json:"target"`
+	ManifestSHA256     string                 `json:"manifest_sha256"`
+	ArtifactSHA256     string                 `json:"artifact_sha256"`
+	SDK                *toolchain.SDKContract `json:"sdk,omitempty"`
+	DriverRequirements []string               `json:"driver_requirements"`
+	Prefix             string                 `json:"prefix"`
+	CC                 string                 `json:"cc,omitempty"`
+	CXX                string                 `json:"cxx,omitempty"`
+	Tools              map[string]string      `json:"tools,omitempty"`
+	Driver             toolchain.Driver       `json:"driver"`
 }
 
 // Ensure resolves selector and installs it if missing, serving already-installed
@@ -99,7 +101,7 @@ func resolveResultFor(selector string, record *toolchain.InstallRecord, status t
 		Schema: "clangup.resolve/v2", Selector: selector, RemoteStatus: status,
 		Component: record.Component, Version: record.Version, Release: record.Release, Target: record.Target,
 		ManifestSHA256: record.ManifestSHA256, ArtifactSHA256: record.ArtifactSHA256,
-		DriverRequirements: record.DriverRequirements, Driver: record.Driver,
+		SDK: record.SDK, DriverRequirements: record.DriverRequirements, Driver: record.Driver,
 	}
 	if installed {
 		result.Install = installationResult(record)
@@ -157,7 +159,7 @@ func installationResult(record *toolchain.InstallRecord) *InstallResult {
 	result := &InstallResult{
 		Schema: "clangup.install/v2", Component: record.Component, Version: record.Version,
 		Release: record.Release, Target: record.Target, ManifestSHA256: record.ManifestSHA256,
-		ArtifactSHA256: record.ArtifactSHA256, DriverRequirements: record.DriverRequirements,
+		ArtifactSHA256: record.ArtifactSHA256, SDK: record.SDK, DriverRequirements: record.DriverRequirements,
 		Prefix: record.Prefix, Driver: record.Driver,
 	}
 	if toolchain.KindOf(record.Component) != toolchain.Compiler {

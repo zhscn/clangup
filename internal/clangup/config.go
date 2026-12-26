@@ -4,6 +4,7 @@ import (
 	"crypto/sha256"
 	"fmt"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/spf13/cobra"
@@ -138,7 +139,17 @@ func Configure(c Config, resolve func(string, string) (*ResolveResult, error)) (
 		v.LinkFlags = []string{"-static-libstdc++", "-static-libgcc"}
 	}
 	if v.Runtime != nil {
-		if v.Compiler.Version != v.Runtime.Version {
+		if sdk := v.Runtime.SDK; sdk != nil {
+			if sdk.Compiler != v.Compiler.Component || sdk.CompilerVersion != v.Compiler.Version {
+				return nil, fmt.Errorf("%s requires %s@%s, got %s", v.Runtime.ExactSelector(), sdk.Compiler, sdk.CompilerVersion, v.Compiler.ExactSelector())
+			}
+			if !slices.Contains(sdk.Linkages, v.Linkage) {
+				return nil, fmt.Errorf("%s does not support %s linkage", v.Runtime.ExactSelector(), v.Linkage)
+			}
+			if root := v.Sysroot; root != nil && (root.Component != sdk.Sysroot || root.Version != sdk.SysrootVersion) {
+				return nil, fmt.Errorf("%s requires sysroot %s@%s, got %s", v.Runtime.ExactSelector(), sdk.Sysroot, sdk.SysrootVersion, root.ExactSelector())
+			}
+		} else if v.Compiler.Version != v.Runtime.Version {
 			return nil, fmt.Errorf("Clang %s and libc++ %s must have the same LLVM version", v.Compiler.Version, v.Runtime.Version)
 		}
 		v.libcxxFlags()

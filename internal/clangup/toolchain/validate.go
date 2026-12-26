@@ -3,6 +3,7 @@ package toolchain
 import (
 	"fmt"
 	pathpkg "path"
+	"strings"
 )
 
 func ValidateManifest(release *Release, artifact *Artifact, manifest *Manifest) error {
@@ -17,6 +18,44 @@ func ValidateManifest(release *Release, artifact *Artifact, manifest *Manifest) 
 	}
 	if manifest.Artifact.Compression != "tar.zst" || manifest.Artifact.PayloadRoot != "prefix" || !manifest.Artifact.Relocatable {
 		return fmt.Errorf("unsupported artifact payload contract for %s", artifact.Target)
+	}
+	if manifest.SDK != nil {
+		return manifest.SDK.validate(manifest.Release.Component, artifact.Target)
+	}
+	return nil
+}
+
+func (sdk SDKContract) validate(component, target string) error {
+	kind := KindOf(component)
+	role := string(kind)
+	switch kind {
+	case Compiler:
+		role = "compiler"
+		if sdk.Driver != component {
+			return fmt.Errorf("unexpected SDK driver %q for %s", sdk.Driver, component)
+		}
+	case Runtime:
+		if sdk.Compiler == "" || sdk.CompilerVersion == "" {
+			return fmt.Errorf("missing SDK compiler requirement for %s", target)
+		}
+		if target == "source" {
+			role = "runtime_source"
+		} else {
+			if len(sdk.Linkages) == 0 {
+				return fmt.Errorf("missing SDK linkage for %s", target)
+			}
+			for _, linkage := range sdk.Linkages {
+				if linkage != "static" && linkage != "shared" {
+					return fmt.Errorf("invalid SDK linkage %q for %s", linkage, target)
+				}
+			}
+			if strings.Contains(target, "-linux-") && (sdk.Sysroot == "" || sdk.SysrootVersion == "") {
+				return fmt.Errorf("missing SDK sysroot requirement for %s", target)
+			}
+		}
+	}
+	if role == "" || role != sdk.Role {
+		return fmt.Errorf("unexpected SDK role %q for %s", sdk.Role, target)
 	}
 	return nil
 }

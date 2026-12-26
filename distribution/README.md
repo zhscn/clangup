@@ -181,8 +181,29 @@ Each target produces three files.
 | File | Purpose |
 | --- | --- |
 | `component.tar.zst` | Relocatable installation tree |
-| `manifest.json` | Release identity, archive integrity, host requirements and driver settings used by clangup and cmk |
+| `manifest.json` | Release identity, archive integrity, SDK compatibility, platform requirements and driver settings |
 | `build-info.json` | CI record of the build commit, source and patch hashes, bootstrap compiler, build environment and optimization settings |
+
+### SDK compatibility
+
+A resolver reads `release.json` to find the target, then verifies the size
+and SHA-256 of its `manifest.json` before selecting a payload. The
+[catalog](build/catalog.py) writes a target-specific `sdk` object into
+`clangup.artifact/v2`. The release descriptor covers that object through
+the manifest digest. Compatibility can differ across targets of one release.
+
+| `sdk.role` | Fields used by a resolver |
+| --- | --- |
+| `compiler` | `driver` identifies the driver family on the execution host. |
+| `runtime` | `compiler` and `compiler_version` select a compatible compiler. `linkages` lists the supported C++ runtime linkages. On Linux, `sysroot` and `sysroot_version` identify the matching packaged sysroot. |
+| `runtime_source` | `compiler` and `compiler_version` identify the compiler for the source recipe. The artifact target is `source`. |
+| `sysroot` | The release component, upstream version and target identify the headers, libraries and startup files. |
+
+Match component names and upstream versions independently of packaging
+revision. Pin the exact revision and both digests in the consuming workspace.
+For a Linux runtime and its sysroot, `runtime_requirements` describes the
+same target triple, libc and baseline. For a compiler it describes the
+execution host. Native builds may use host system headers and libraries.
 
 For SDK builds, `inputs_sha256` covers the target specification, hashes of
 the scripts used to build the component, and the selected compiler and

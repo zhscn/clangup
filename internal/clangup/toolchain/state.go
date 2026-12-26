@@ -14,17 +14,18 @@ import (
 )
 
 type InstallRecord struct {
-	Schema             string   `json:"schema"`
-	Component          string   `json:"component"`
-	Version            string   `json:"version"`
-	Release            int      `json:"release"`
-	Target             string   `json:"target"`
-	Prefix             string   `json:"prefix"`
-	ManifestSHA256     string   `json:"manifest_sha256"`
-	ArtifactSHA256     string   `json:"artifact_sha256"`
-	CPUISA             string   `json:"cpu_isa,omitempty"`
-	DriverRequirements []string `json:"driver_requirements,omitempty"`
-	Driver             Driver   `json:"driver"`
+	SDK                *SDKContract `json:"sdk,omitempty"`
+	Schema             string       `json:"schema"`
+	Component          string       `json:"component"`
+	Version            string       `json:"version"`
+	Release            int          `json:"release"`
+	Target             string       `json:"target"`
+	Prefix             string       `json:"prefix"`
+	ManifestSHA256     string       `json:"manifest_sha256"`
+	ArtifactSHA256     string       `json:"artifact_sha256"`
+	CPUISA             string       `json:"cpu_isa,omitempty"`
+	DriverRequirements []string     `json:"driver_requirements,omitempty"`
+	Driver             Driver       `json:"driver"`
 }
 
 func (record InstallRecord) Exact() string {

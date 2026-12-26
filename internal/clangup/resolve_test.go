@@ -78,6 +78,7 @@ func releaseFiles(t *testing.T, dir, version string) map[string][]byte {
 	}
 	archive := add("component.tar.zst", encoder.EncodeAll(buf.Bytes(), nil))
 	m := toolchain.Manifest{Schema: "clangup.artifact/v2", Release: toolchain.ReleaseIdentity{Component: "clang", Version: version, Release: 1}}
+	m.SDK = &toolchain.SDKContract{Role: "compiler", Driver: "clang"}
 	m.RuntimeRequirements.Triple = testTarget
 	m.RuntimeRequirements.OS, m.RuntimeRequirements.Arch = "linux", "x86_64"
 	m.Artifact.Name = "component.tar.zst"
@@ -146,6 +147,10 @@ func TestDeletionDuringDownload(t *testing.T) {
 				}
 				if syncs.Load() != 2 || newReleases.Load() != 1 || got.Version != "23.1.8" || got.Install.Version != got.Version || got.Install.ArtifactSHA256 != got.ArtifactSHA256 {
 					t.Fatalf("inconsistent selection: %+v, index=%d releases=%d", got, syncs.Load(), newReleases.Load())
+				}
+				cached, err := Locate(got.ExactSelector(), testTarget)
+				if err != nil || cached == nil || cached.SDK == nil || cached.SDK.Driver != "clang" || cached.Install.SDK == nil || cached.Install.SDK.Role != "compiler" {
+					t.Fatalf("SDK contract lost on local lookup: %+v, %v", cached, err)
 				}
 				if data, err := os.ReadFile(got.Install.CXX); err != nil || string(data) != got.Version {
 					t.Fatalf("installed %q: %v", data, err)

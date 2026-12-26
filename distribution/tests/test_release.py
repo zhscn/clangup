@@ -9,6 +9,9 @@ from build import catalog, common
 class ReleaseTest(unittest.TestCase):
     def test_compiler_recipes(self):
         self.assertEqual(set(catalog.COMPILERS), {"clang", "gcc"})
+        for component in catalog.COMPILERS:
+            spec = catalog.resolve(component, "x86_64-unknown-linux-gnu")
+            self.assertEqual(spec["sdk"], {"role": "compiler", "driver": component})
         for name in ("llvm/build.sh", "llvm/bolt.sh", "gcc/build-linux.sh", "gcc/build-macos.sh"):
             self.assertTrue((common.ROOT / name).is_file())
 
@@ -29,6 +32,20 @@ class ReleaseTest(unittest.TestCase):
                     catalog.resolve("clang", "x86_64-unknown-linux-gnu")["release"]["version"],
                 )
                 self.assertFalse(spec["driver"])
+                sysroot = catalog.resolve(root, triple)
+                self.assertEqual(sysroot["sdk"], {"role": "sysroot"})
+                self.assertEqual(spec["runtime_requirements"], sysroot["runtime_requirements"])
+                self.assertEqual(
+                    spec["sdk"],
+                    {
+                        "role": "runtime",
+                        "compiler": "clang",
+                        "compiler_version": spec["source"]["compiler"]["version"],
+                        "sysroot": root,
+                        "sysroot_version": sysroot["release"]["version"],
+                        "linkages": ["static", "shared"],
+                    },
+                )
         with self.assertRaises(SystemExit):
             catalog.resolve("el7", "aarch64-unknown-linux-gnu")
         with self.assertRaises(SystemExit):
@@ -38,6 +55,12 @@ class ReleaseTest(unittest.TestCase):
         src = catalog.resolve("libcxx", "source")
         binary = catalog.resolve("libcxx", "x86_64-unknown-linux-gnu")
         self.assertEqual(src["release"], binary["release"])
+        self.assertEqual(src["sdk"]["role"], "runtime_source")
+        self.assertEqual(src["sdk"]["compiler_version"], binary["sdk"]["compiler_version"])
+        self.assertEqual(catalog.resolve("clang", "arm64-apple-darwin")["sdk"]["role"], "compiler")
+        self.assertEqual(
+            catalog.resolve("libcxx", "arm64-apple-darwin")["sdk"]["linkages"], ["static"]
+        )
         self.assertEqual(src["source"]["llvm"], binary["source"]["llvm"])
         self.assertNotIn("sysroot", src["source"])
         self.assertEqual(src["runtime_requirements"]["triple"], "source")
