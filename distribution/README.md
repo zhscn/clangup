@@ -99,13 +99,16 @@ library, header and package searches to the sysroot. The [ELF checks](checks/ver
 validate shared library dependencies and symbol versions. Most static archive
 members leave the glibc version unresolved until the final link. The checks
 therefore inspect explicit versions in archives and the resolved requirements
-of executables built with each linkage. The probes run with the selected
-loader and libraries on the runner kernel. Static musl programs run directly.
+of executables built with each linkage. Before running a probe, the job checks
+that the ELF interpreter points to the selected sysroot's loader. Static musl
+programs must have no interpreter. All probes use the runner kernel.
 
-The glibc jobs rebuild the C++ runtime with MemorySanitizer. The [MSan probe](checks/verify-msan.sh)
-checks that both static and shared libc++ update shadow memory and that
-a deliberate uninitialized read produces a diagnostic. Keep libunwind's
-instrumentation exception local to its object targets.
+Each glibc job builds static and shared C++ libraries in one MemorySanitizer
+build for verification only. The [MSan probe](checks/verify-msan.sh) runs
+once per linkage. It checks the linked libc++, verifies that libc++ updates
+shadow memory and confirms that a deliberate uninitialized read produces a
+diagnostic and the expected exit status. It disables symbolization because
+the host symbolizer would inherit the sysroot's library search path.
 
 ### Check the published distribution
 

@@ -13,6 +13,10 @@ The compiler runs on the build host. Its target determines which headers, startu
 
 Use `clangup config clang` for host defaults. Linux Clang uses the system libstdc++ and linker. On macOS it uses the Apple SDK. Add `--runtime libcxx` for LLVM libc++ and its `std` and `std.compat` modules. The compiler and runtime must have the same upstream LLVM version. Each has its own package revision.
 
+The Linux Clang package includes the LLVM tools, headers and shared libraries.
+Projects that link LLVM components statically or use `find_package(LLVM)`, `find_package(Clang)`
+or `find_package(LLD)` need a separate LLVM development installation.
+
 Use `clangup config` to consume the resolved components directly. It ensures each package is installed and writes JSON to standard output. The following example runs separate compile and link actions.
 
 ```python

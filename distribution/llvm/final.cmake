@@ -5,7 +5,6 @@ if("$ENV{CLANGUP_TARGET_TRIPLE}" MATCHES "-apple-darwin$")
     return()
 endif()
 set(LLVM_ENABLE_LTO Thin CACHE STRING "" FORCE)
-set(LLVM_ENABLE_FATLTO ON CACHE BOOL "" FORCE)
 
 set(CMAKE_C_FLAGS
     "$ENV{CFLAGS} $ENV{CLANGUP_OPTIMIZATION_CFLAGS} -Wno-backend-plugin"

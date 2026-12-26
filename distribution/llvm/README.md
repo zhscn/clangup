@@ -1,8 +1,15 @@
 # Building Clang and LLVM runtimes
 
-The `clang` workflow produces a single compiler package for each host. The final Linux and macOS builds use `LLVM_TARGETS_TO_BUILD=all` and include LLD. LLVM defines the release backends in `LLVM_ALL_TARGETS`. The seed, instrumented compiler and training workload build only the native backend. Release verification compares `llvm-config --targets-built` with LLVM’s list and compiles freestanding objects for several architectures.
+The `clang` workflow produces a single compiler package for each host. The final Linux and macOS builds use `LLVM_TARGETS_TO_BUILD=all` and include LLD. LLVM defines the release backends in `LLVM_ALL_TARGETS`. The seed, instrumented compiler and training workload build only the native backend. The final build checks `llvm-config --targets-built` against LLVM’s list before packaging. The packaged compiler must also compile freestanding objects for several architectures.
 
 The installed driver uses the system C++ library and linker by default. On Linux the LLVM tools themselves link the seed's static libc++ so they can run on the oldest supported hosts.
+
+The final Linux build uses ThinLTO for the compiler and its shared libraries.
+The host development archives contain LLVM bitcode, which `llvm-strip` cannot
+process. After installation the builder removes those archives and the LLVM,
+Clang and LLD CMake exports that reference them. This keeps them out of the
+PGO and BOLT transfers. The package retains the command-line tools, headers,
+shared libraries and the static runtimes for BOLT and compiler-rt.
 
 The separate `libcxx` workflow builds target libraries with the published compiler. `clangup config` resolves the compiler arguments for the libraries, headers and [standard module manifest](../../docs/internals/linux-libcxx-module-manifest.md).
 
@@ -11,6 +18,9 @@ The separate `libcxx` workflow builds target libraries with the published compil
 The compiler supplies native compiler-rt under `lib/clang/<major>/lib/<host-triple>`. LLVM builds the host builtins and startup objects first, then builds the remaining compiler-rt libraries with the new Clang. Shared sanitizers use the system C++ ABI. LLVM embeds a private copy of libc++ in libFuzzer so a program using the default driver can link it with libstdc++.
 
 The [Linux SDK build](../sdk/build-linux.sh) uses the published compiler to build a separate runtime for each [supported Linux target](../../docs/toolchains.md#linux-cross-compilation). The compiler can generate objects for additional architectures when the caller supplies the target environment.
+
+The regular target SDK builds libc++ and libc++abi with FatLTO so applications
+can use the same static archives for native and ThinLTO links.
 
 | Runtime path | Contents |
 | --- | --- |

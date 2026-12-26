@@ -14,6 +14,7 @@ triple="$(uname -m)-unknown-linux-gnu"
 test "$("$prefix/bin/clang" -print-target-triple)" = "$triple"
 test "$runtime_dir" -ef "$("$prefix/bin/clang" --print-resource-dir)/lib/$triple"
 test -f "$runtime_dir/libclang_rt.builtins.a"
+test -f "$("$prefix/bin/llvm-config" --link-shared --libfiles core)"
 
 cat >"$work/default-smoke.cc" <<'EOF'
 #include <stdexcept>
@@ -44,6 +45,9 @@ fi
 "$work/default-smoke"
 ldd "$work/default-smoke" | tee "$work/default-smoke.ldd"
 grep -q 'libstdc[+][+][.]so' "$work/default-smoke.ldd"
+
+"$prefix/bin/clang++" -flto=thin -fuse-ld=lld "$work/default-smoke.cc" -o "$work/thinlto"
+"$work/thinlto"
 
 cat >"$work/fuzz.cc" <<'EOF'
 #include <stddef.h>

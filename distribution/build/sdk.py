@@ -134,6 +134,18 @@ def build_runtime(args, spec: dict, env: dict, root: str | None) -> Path:
     return prefix
 
 
+def verify_msan(work: Path, env: dict, target: str, root: str, installed: str) -> None:
+    script = work / "source/build-linux.sh"
+    runtime = work / "msan"
+    build = work / "msan-build"
+    # Enabling shared libraries also builds the static archives.
+    run(["bash", script, target, root, runtime, build, "--msan", installed, "shared"], env=env)
+    for name in ("libc++", "libc++abi", "libunwind"):
+        require_files(runtime / "lib" / target, (f"{name}.a", f"{name}.so"))
+    for linkage in ("static", "shared"):
+        run(["bash", CHECKS / "verify-msan.sh", target, root, runtime, linkage], env=env)
+
+
 def verify_linux(
     args, spec: dict, env: dict, root: str, installed: str, toolchain: list[str]
 ) -> str:
@@ -147,23 +159,7 @@ def verify_linux(
 
     view = output(env, *toolchain)
     run(["bash", CHECKS / "verify-asan-matrix.sh", view, "libc++"], env=env)
-    msan = args.work / "msan"
-    run(
-        [
-            "bash",
-            args.work / "source/build-linux.sh",
-            target,
-            root,
-            msan,
-            args.work / "msan-build",
-            "--msan",
-            installed,
-            "shared",
-        ],
-        env=env,
-    )
-    for linkage in ("static", "shared"):
-        run(["bash", CHECKS / "verify-msan.sh", target, root, msan, linkage], env=env)
+    verify_msan(args.work, env, target, root, installed)
     return view
 
 

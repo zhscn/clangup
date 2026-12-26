@@ -21,7 +21,9 @@ valid() {
 while read -r sha file; do
     case "$file" in
         *.rpm) url="$base/$file" ;;
-        linux-*) url="https://cdn.kernel.org/pub/linux/kernel/v6.x/$file" ;;
+        linux-*)
+            [[ $file =~ ^linux-([0-9]+)\. ]] || exit 1
+            url="https://cdn.kernel.org/pub/linux/kernel/v${BASH_REMATCH[1]}.x/$file" ;;
         musl-*) url="https://musl.libc.org/releases/$file" ;;
         *) exit 1 ;;
     esac

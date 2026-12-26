@@ -65,6 +65,7 @@ class CMakeConfigTest(unittest.TestCase):
                 self.assertEqual(cache["LLVM_ENABLE_LIBCXX"], "ON")
                 self.assertEqual(cache["LLVM_STATIC_LINK_CXX_STDLIB"], "ON")
                 self.assertEqual(cache["LLVM_ENABLE_LTO"], "Thin")
+                self.assertEqual(cache.get("LLVM_ENABLE_FATLTO", "OFF"), "OFF")
                 self.assertEqual(
                     "--emit-relocs" in cache.get("CMAKE_EXE_LINKER_FLAGS", ""),
                     bolt == "1",

@@ -24,13 +24,14 @@ for path in "$@"; do
         check_versions "$highest"
         continue
     fi
+    name=${path##*/}
     deps=$(readelf -d "$path")
     while read -r dep; do
         case "$dep" in
             libc++abi.so.1|libunwind.so.1|"$loader") continue ;;
-            libclang_rt.asan.so) if [[ $path == shared-asan ]]; then continue; fi ;;
+            libclang_rt.asan.so) if [[ $name == shared-asan ]]; then continue; fi ;;
             libc++.so.1|libomp.so)
-                if [[ $path != */libclang_rt.* ]]; then continue; fi ;;
+                if [[ $name != libclang_rt.* ]]; then continue; fi ;;
             libc.so) if [[ $max == 0 ]]; then continue; fi ;;
             libc.so.6|libdl.so.2|libm.so.6|libresolv.so.2|libpthread.so.0|librt.so.1)
                 if [[ $max != 0 ]]; then continue; fi ;;

@@ -37,6 +37,7 @@ def validate_compiler_rt(resource: Path, target: str) -> Path:
 
 
 def validate_linux_runtime_layout(prefix: Path, target: str) -> None:
+    require_files(prefix / "lib", ("libbolt_rt_instr.a", "libbolt_rt_hugify.a"))
     clang = prefix / "bin/clang"
     resource = Path(subprocess.check_output([clang, "--print-resource-dir"], text=True).strip())
     if not resource.resolve().is_relative_to(prefix.resolve()):
@@ -114,7 +115,7 @@ def validate_macos_runtime_layout(prefix: Path) -> Path:
     return runtime_dir
 
 
-def verify_codegen(prefix: Path, work: Path) -> None:
+def verify_llvm_targets(prefix: Path) -> None:
     config = prefix / "bin/llvm-config"
     cmakedir = Path(subprocess.check_output([config, "--cmakedir"], text=True).strip())
     definitions = (cmakedir / "LLVMConfig.cmake").read_text(encoding="utf-8")
@@ -127,6 +128,9 @@ def verify_codegen(prefix: Path, work: Path) -> None:
         fail(
             f"LLVM targets differ: missing {sorted(required - built)}, extra {sorted(built - required)}"
         )
+
+
+def verify_codegen(prefix: Path, work: Path) -> None:
     clang = prefix / "bin/clang"
     # Exercise backends independently of target SDK availability.
     source = work / "codegen.c"
@@ -183,11 +187,14 @@ def smoke(prefix: Path, target: dict[str, Any], work: Path) -> None:
         fail("default macOS driver does not select system libc++")
     if target["os"] == "linux":
         required_tools = [
+            "clang-apply-replacements",
+            "clang-format",
             "clangd",
             "clang-scan-deps",
             "clang-tidy",
             "ld.lld",
             "llvm-ar",
+            "llvm-config",
             "llvm-cov",
             "llvm-dwp",
             "llvm-nm",

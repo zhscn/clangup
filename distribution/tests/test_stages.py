@@ -95,6 +95,57 @@ class ClangStageTest(unittest.TestCase):
         self.assertTrue(driver.is_symlink())
         self.assertEqual(driver.read_text(), "driver")
 
+    @patch("build.clang.prepare")
+    def test_final_stage_checks_targets_then_trims_linux_archives(self, prepare):
+        prepare.return_value = self.root
+        args = self.args
+        args.stage = "final"
+        args.inputs = self.root
+        args.output = self.root / "final"
+        prefix = self.work / "prefix"
+        lib = prefix / "lib"
+        (prefix / "bin").mkdir(parents=True)
+        config = prefix / "bin/llvm-config"
+        config.write_text(
+            '#!/bin/sh\ncase "$1" in\n'
+            '  --cmakedir) echo "$(dirname "$0")/../lib/cmake/llvm" ;;\n'
+            '  --targets-built) echo "X86 AArch64" ;;\n'
+            "esac\n"
+        )
+        config.chmod(0o755)
+        for project in ("llvm", "clang", "lld"):
+            (lib / "cmake" / project).mkdir(parents=True)
+        definitions = lib / "cmake/llvm/LLVMConfig.cmake"
+        for name in ("libLLVMCore.a", "libclangAST.a", "liblldELF.a", "libfindAllSymbols.a"):
+            (lib / name).touch()
+        keep = (
+            "libLLVM.so",
+            "libclang-cpp.so",
+            "libbolt_rt_instr.a",
+            "libbolt_rt_hugify.a",
+            f"clang/23/lib/{args.target}/libclang_rt.builtins.a",
+        )
+        for name in keep:
+            (lib / name).parent.mkdir(parents=True, exist_ok=True)
+            (lib / name).touch()
+        (self.work / "pgo").mkdir()
+        (self.work / "pgo/clang.profdata").touch()
+        (self.work / "cmake-arguments.final.txt").touch()
+        spec = catalog.resolve("clang", args.target)
+        with patch("build.clang.run"):
+            definitions.write_text("set(LLVM_ALL_TARGETS AArch64;X86;RISCV)")
+            with self.assertRaisesRegex(SystemExit, "missing .*RISCV"):
+                clang.build(args, spec)
+            definitions.write_text("set(LLVM_ALL_TARGETS AArch64;X86)")
+            clang.build(args, spec)
+        restored = self.root / "restored"
+        restored.mkdir()
+        clang.import_stage("bolt-profile", clang.stage_inputs("bolt-profile", self.root), restored)
+        lib = restored / "prefix/lib"
+        files = {str(p.relative_to(lib)) for p in lib.rglob("*") if p.is_file()}
+        self.assertEqual(files, set(keep))
+        self.assertFalse(any((lib / "cmake").glob("*")))
+
     @patch("build.clang.archive")
     def test_intermediate_archives_use_fast_compression(self, pack):
         for stage in ("instrumented", "final", "bolt-profile"):

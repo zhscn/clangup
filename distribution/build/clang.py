@@ -245,6 +245,11 @@ def build(args: argparse.Namespace, spec: dict) -> None:
                     fail("BOLT profiles do not match the final binaries or training data")
         if not complete:
             run(["bash", str(LLVM / "build.sh"), step, *training], env=env)
+            if step == "final":
+                layout.verify_llvm_targets(args.work / "prefix")
+            if target["os"] == "linux" and step in ("instrumented", "final"):
+                name = "instrumented-prefix" if step == "instrumented" else "prefix"
+                finish.trim_linux_install(args.work / name)
             if step == "bolt-profile":
                 write_json(manifest, bolt_manifest(args.work, binaries))
             stamp.touch()

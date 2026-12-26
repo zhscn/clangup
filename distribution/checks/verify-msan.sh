@@ -6,11 +6,13 @@ root=${2:?sysroot}
 out=${3:?instrumented runtime}
 host=${CLANGUP_PREFIX:?}
 lib="$out/lib/$target"
-case ${4:-static} in
-    static) linkage=(-static-libstdc++ -static-libgcc) ;;
-    shared) linkage=("-Wl,-rpath-link,$lib" "-Wl,-rpath,$lib") ;;
+linkage=${4:-static}
+case $linkage in
+    static) flags=(-static-libstdc++ -static-libgcc) ;;
+    shared) flags=("-Wl,-rpath-link,$lib") ;;
     *) exit 1 ;;
 esac
+source "$(dirname "$0")/run-linux.sh"
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 cat > "$work/check.cc" <<'CPP'
@@ -24,16 +26,25 @@ int main(int argc, char**) {
     return r.ec != std::errc() || __msan_test_shadow(buf, r.ptr - buf) != -1;
 }
 CPP
-"$host/bin/clang++" --no-default-config --target="$target" --sysroot="$root" \
+"$host/bin/clang++" --no-default-config --target="$target" --sysroot="$root" --gcc-toolchain="$root/usr" \
     -std=c++23 -nostdinc++ -isystem "$out/include/$target/c++/v1" -isystem "$out/include/c++/v1" \
     -resource-dir="$out/resource" -isystem "$("$host/bin/clang" -print-resource-dir)/include" \
     -B"$lib" -L"$lib" -fuse-ld=lld --rtlib=compiler-rt --unwindlib=libunwind \
-    -stdlib=libc++ "${linkage[@]}" -fPIE -pie \
+    -stdlib=libc++ "${flags[@]}" "${interpreter[@]}" -fPIE -pie \
     -fsanitize=memory -fsanitize-memory-track-origins=2 "$work/check.cc" -o "$work/check"
-bash "$(dirname "$0")/verify-elf.sh" "$target" "$work/check"
-"$work/check"
+actual=static
+if readelf -d "$work/check" | grep -F 'NEEDED' | grep -F '[libc++.so.1]' >/dev/null; then
+    actual=shared
+fi
+if [[ $actual != "$linkage" ]]; then
+    echo "MSan probe linked $actual libc++, expected $linkage" >&2
+    exit 1
+fi
+# The host symbolizer would inherit the target's library search path.
+export MSAN_OPTIONS=exitcode=86:symbolize=0
+run_target "$work/check"
 status=0
-MSAN_OPTIONS=exitcode=86 "$work/check" bad > "$work/report" 2>&1 || status=$?
+run_target "$work/check" bad > "$work/report" 2>&1 || status=$?
 if [[ $status != 86 ]] || ! grep -q use-of-uninitialized-value "$work/report"; then
     cat "$work/report" >&2
     exit 1

@@ -10,10 +10,20 @@ case "$target" in
     *) exit 1 ;;
 esac
 test -x "$loader"
-interpreter=("-Wl,--dynamic-linker=$loader")
-if [[ $target == *-musl && ${linkage:-} == static ]]; then interpreter=(); fi
+if [[ $target == *-musl && ${linkage:-} == static ]]; then
+    loader=""
+    interpreter=()
+else
+    interpreter=("-Wl,--dynamic-linker=$loader")
+fi
 
 run_target() {
-    bash "$checks/verify-elf.sh" "$target" "$1"
+    local actual
+    actual=$(LC_ALL=C readelf -lW "$1" | sed -n 's/.*\[Requesting program interpreter: \(.*\)\]/\1/p') || return 1
+    if [[ $actual != "$loader" ]]; then
+        echo "$1 uses interpreter ${actual:-<none>}, expected ${loader:-<none>}" >&2
+        return 1
+    fi
+    bash "$checks/verify-elf.sh" "$target" "$1" || return 1
     LD_LIBRARY_PATH="${lib:+$lib:}$paths" "$@"
 }

@@ -3,11 +3,27 @@
 from __future__ import annotations
 
 import re
+import shutil
 import subprocess
 from pathlib import Path
 from typing import Any
 
 from .common import fail, run
+
+
+def trim_linux_install(prefix: Path) -> None:
+    """Remove host development archives before transferring or stripping the tools."""
+    lib = prefix / "lib"
+    # ThinLTO development archives contain bitcode that llvm-strip cannot process.
+    # The compiler-rt archives live under lib/clang. BOLT installs its own in lib.
+    for pattern in ("libLLVM*.a", "libclang*.a", "liblld*.a", "libfindAllSymbols.a"):
+        for path in lib.glob(pattern):
+            path.unlink()
+    # The exported target sets require the static archives at find_package time.
+    for project in ("llvm", "clang", "lld"):
+        exports = lib / "cmake" / project
+        if exports.is_dir():
+            shutil.rmtree(exports)
 
 
 def tool_from_prefix_or_build(prefix: Path, build: Path, name: str) -> Path:
