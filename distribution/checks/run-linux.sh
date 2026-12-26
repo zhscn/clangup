@@ -1,6 +1,6 @@
 # Source this file after setting target, root and lib. The kernel must start
 # the probe with its own interpreter so /proc/self/exe names the probe.
-sdk=$(realpath "$(dirname "${BASH_SOURCE[0]}")")
+checks=$(realpath "$(dirname "${BASH_SOURCE[0]}")")
 case "$target" in
     *-musl) loader="$root/usr/lib/libc.so"; paths="$root/usr/lib" ;;
     *-gnu)
@@ -14,6 +14,6 @@ interpreter=("-Wl,--dynamic-linker=$loader")
 if [[ $target == *-musl && ${linkage:-} == static ]]; then interpreter=(); fi
 
 run_target() {
-    bash "$sdk/verify-elf.sh" "$target" "$1"
+    bash "$checks/verify-elf.sh" "$target" "$1"
     LD_LIBRARY_PATH="${lib:+$lib:}$paths" "$@"
 }

@@ -5,7 +5,7 @@ target=${1:?target triple}
 root=$(realpath -m "${2:?sysroot}")
 work=$(realpath -m "${3:?build directory}")
 cache=$(realpath -m "${4:?download cache}")
-build_tools=$(realpath "$(dirname "$0")/../build")
+inputs=${5:?verified source list}
 if [[ $target == *-musl ]]; then export PATH="${CLANGUP_PREFIX:?}/bin:$PATH"; fi
 arch=${target%%-*}
 case "$arch" in
@@ -15,11 +15,6 @@ case "$arch" in
 esac
 mkdir -p "$cache" "$work"
 mkdir "$root"
-PYTHONPATH="$build_tools" python3 -c '
-import release, sys
-for name, sha in release.sysroot_inputs(sys.argv[1]).items():
-    print(sha, name)
-' "$target" > "$work/inputs"
 valid() {
     echo "$sha  $1" | sha256sum --status -c -
 }
@@ -61,7 +56,7 @@ while read -r sha file; do
             make DESTDIR="$root" install-headers
         )
     fi
-done < "$work/inputs"
+done < "$inputs"
 # Absolute links from the distribution must stay inside the relocated sysroot.
 while IFS= read -r -d '' item; do
     dest=$(readlink "$item")

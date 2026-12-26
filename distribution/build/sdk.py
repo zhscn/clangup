@@ -1,122 +1,236 @@
-"""Package a target runtime or sysroot independently of the host compiler."""
+"""Build and exercise a runtime, its source distribution or a Linux sysroot."""
+
+from __future__ import annotations
 
 import argparse
 import json
 import os
 import platform
+import subprocess
 from pathlib import Path
 
-from release import ARTIFACTS, COMPONENTS, resolve
-from run import (
-    package,
-    prepare_source,
-    require_files,
-    validate_libcxx_layout,
-    validate_payload,
-    write_target_output,
-)
+from .catalog import release_id, selector
+from .common import ROOT, download, fail, load_json, prepare_source, run
+from .layout import require_files, validate_libcxx_layout
+from .package import package_target
+
+SDK = ROOT / "sdk"
+CHECKS = ROOT / "checks"
 
 
-def main():
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("component", choices=sorted(set(ARTIFACTS) - set(COMPONENTS)))
-    parser.add_argument("--prepare", type=Path, metavar="ARCHIVE")
-    parser.add_argument("--matrix", action="store_true")
-    parser.add_argument("target", nargs="?")
-    parser.add_argument("prefix", type=Path, nargs="?")
-    parser.add_argument("output", type=Path, nargs="?")
-    args = parser.parse_args()
-    if args.matrix:
-        runners = {
-            "source": "ubuntu-24.04",
-            "x86_64": "ubuntu-24.04",
-            "aarch64": "ubuntu-24.04-arm",
-            "arm64": "macos-15",
-        }
-        print(
-            json.dumps(
-                {
-                    "include": [
-                        {"target": t, "runner": runners[t.split("-")[0]]}
-                        for t in sorted(ARTIFACTS[args.component])
-                    ]
-                }
-            )
+def output(env: dict, *args: str) -> str:
+    try:
+        return subprocess.check_output(args, env=env, text=True).strip()
+    except subprocess.CalledProcessError as error:
+        # clangup writes structured errors to stdout when JSON output is requested.
+        if error.stdout:
+            fail(f"{args[0]} {args[1]}: {error.stdout.strip()}")
+        raise
+
+
+def install(env: dict, release: dict, target: str) -> tuple[str, dict]:
+    entry = json.loads(
+        output(env, "clangup", "ensure", selector(release), "--target", target, "--format=json")
+    )
+    if entry["target"] != target or any(entry[k] != v for k, v in release.items()):
+        fail(f"installation does not match {selector(release)} for {target}")
+    pin = {k: entry[k] for k in (*release, "target", "manifest_sha256", "artifact_sha256")}
+    return entry["install"]["prefix"], pin
+
+
+def llvm_source(args, source: dict) -> Path:
+    archive = args.source or args.work / "llvm.tar.xz"
+    if not args.source:
+        download({"url": source["url"], "sha256": source["llvm"]}, archive)
+    return prepare_source(
+        {"sha256": source["llvm"], "patches": source["patches"]}, archive, args.work / "unpack"
+    )
+
+
+def source_tree(env: dict, tree: Path, version: str, prefix: Path) -> None:
+    run(["bash", SDK / "prepare-source.sh", tree, prefix, version], env=env)
+    if (prefix / "version").read_text().strip() != version:
+        fail("runtime source version mismatch")
+    require_files(
+        prefix,
+        (
+            "build-linux.sh",
+            "version",
+            "llvm/LICENSE.TXT",
+            "llvm/runtimes/CMakeLists.txt",
+            "llvm/libcxx/CMakeLists.txt",
+            "llvm/libcxxabi/CMakeLists.txt",
+            "llvm/libunwind/CMakeLists.txt",
+            "llvm/compiler-rt/CMakeLists.txt",
+            "llvm/openmp/CMakeLists.txt",
+        ),
+    )
+
+
+def build_sysroot(args, source: dict, env: dict) -> Path:
+    work = args.work
+    root = work / "sysroot"
+    inputs = work / "inputs"
+    inputs.write_text("".join(f"{sha}  {name}\n" for name, sha in source["inputs"].items()))
+    run(
+        [
+            "bash",
+            SDK / "prepare-linux.sh",
+            args.target,
+            root,
+            env["CLANGUP_BUILD"],
+            work / "cache",
+            inputs,
+        ],
+        env=env,
+    )
+    if args.component == "musl":
+        tree = llvm_source(args, source)
+        run(
+            [
+                "bash",
+                SDK / "build-linux.sh",
+                args.target,
+                root,
+                env["CLANGUP_RUNTIME"],
+                env["CLANGUP_BUILD"],
+                "--sysroot-only",
+            ],
+            env={**env, "CLANGUP_SOURCE": str(tree)},
         )
+    return root
+
+
+def build_runtime(args, spec: dict, env: dict, root: str | None) -> Path:
+    tree = llvm_source(args, spec["source"])
+    version = spec["release"]["version"]
+    prefix = args.work / "runtime"
+    if args.target.endswith("-darwin"):
+        run(
+            ["bash", SDK / "build-macos.sh"],
+            env={
+                **env,
+                "CLANGUP_SOURCE": str(tree),
+                "CLANGUP_MIN_MACOS_VERSION": spec["runtime_requirements"]["min_macos_version"],
+            },
+        )
+    else:
+        # Each Linux job exercises the same source subset and script that users receive.
+        source = args.work / "source"
+        source_tree(env, tree, version, source)
+        if args.target == "source":
+            return source
+        if not root:
+            fail(f"{args.target} requires a sysroot")
+        run(
+            ["bash", source / "build-linux.sh", args.target, root, prefix, env["CLANGUP_BUILD"]],
+            env=env,
+        )
+        run(["bash", CHECKS / "verify-runtime.sh", args.target, prefix], env=env)
+        if (prefix / "version").read_text().strip() != version:
+            fail("runtime version mismatch")
+    validate_libcxx_layout(prefix, args.target)
+    return prefix
+
+
+def verify_linux(
+    args, spec: dict, env: dict, root: str, installed: str, toolchain: list[str]
+) -> str:
+    target = args.target
+    configured = [*toolchain, "--target", target, "--sysroot", selector(spec["source"]["sysroot"])]
+    for linkage in ("static", "shared"):
+        view = output(env, *configured, "--linkage", linkage)
+        run(["bash", CHECKS / "verify-config.sh", view, target, linkage, root], env=env)
+    if target.endswith("-musl"):
+        return output(env, *configured)
+
+    view = output(env, *toolchain)
+    run(["bash", CHECKS / "verify-asan-matrix.sh", view, "libc++"], env=env)
+    msan = args.work / "msan"
+    run(
+        [
+            "bash",
+            args.work / "source/build-linux.sh",
+            target,
+            root,
+            msan,
+            args.work / "msan-build",
+            "--msan",
+            installed,
+            "shared",
+        ],
+        env=env,
+    )
+    for linkage in ("static", "shared"):
+        run(["bash", CHECKS / "verify-msan.sh", target, root, msan, linkage], env=env)
+    return view
+
+
+def verify(args, spec: dict, env: dict, prefix: Path, root: str | None) -> None:
+    target = args.target
+    run(
+        ["go", "test", "-count=1", "-run", "^TestStagedComponent$", "./internal/clangup"],
+        env={**env, "CLANGUP_TEST_STAGE": str(args.output)},
+    )
+    installed, _ = install(env, spec["release"], target)
+    if target == "source":
+        run(["diff", "-r", prefix, installed])
         return
-    if args.prepare and args.target and args.prefix:
-        source = resolve(args.component, args.target)["source"]
-        tree = prepare_source(
-            {"sha256": source["llvm"], "patches": source["patches"]},
-            args.prepare,
-            args.prefix.parent / "unpack",
-        )
-        tree.rename(args.prefix)
+    if args.component != "libcxx":
+        run(["bash", CHECKS / "verify-sysroot.sh", target, installed], env=env)
         return
-    if not all((args.target, args.prefix, args.output)):
-        parser.error("packaging requires a target, prefix and output directory")
-    spec = resolve(args.component, args.target)
-    if args.target == "source":
-        require_files(
-            args.prefix,
-            (
-                "build-linux.sh",
-                "version",
-                "llvm/LICENSE.TXT",
-                "llvm/runtimes/CMakeLists.txt",
-                "llvm/libcxx/CMakeLists.txt",
-                "llvm/libcxxabi/CMakeLists.txt",
-                "llvm/libunwind/CMakeLists.txt",
-                "llvm/compiler-rt/CMakeLists.txt",
-                "llvm/openmp/CMakeLists.txt",
-            ),
-        )
-        if (args.prefix / "version").read_text().strip() != spec["release"]["version"]:
-            parser.error("runtime source version mismatch")
-    elif args.component == "libcxx":
-        validate_libcxx_layout(args.prefix, args.target)
-        if (
-            args.target.endswith(("-gnu", "-musl"))
-            and (args.prefix / "version").read_text().strip()
-            != spec["release"]["version"]
-        ):
-            parser.error("runtime version mismatch")
-    validate_payload(args.prefix)
-    args.output.mkdir(parents=True, exist_ok=True)
-    artifact = package(args.prefix, args.output, "component.tar.zst", 0, 4, 10)
-    build = {
-        "commit": os.environ.get("CLANGUP_BUILD_COMMIT", "unknown"),
-        "environment": os.environ.get("ImageOS", platform.platform())
+
+    toolchain = [
+        "cmk",
+        "toolchain",
+        selector(spec["source"]["compiler"]),
+        "--runtime",
+        selector(spec["release"]),
+    ]
+    if root:
+        view = verify_linux(args, spec, env, root, installed, toolchain)
+        run(["bash", CHECKS / "verify-linux-libcxx.sh", view], env=env)
+    else:
+        view = output(env, *toolchain)
+        run(["bash", CHECKS / "verify-macos-libcxx.sh", view], env=env)
+    run(["bash", CHECKS / "verify-cmake-modules.sh", view, "-DREQUIRE_LIBCXX_MODULES=ON"], env=env)
+
+
+def build(args: argparse.Namespace, spec: dict) -> None:
+    work = args.work
+    work.mkdir(parents=True, exist_ok=True)
+    env = {
+        **os.environ,
+        "CLANGUP_HOME": str(work / "home"),
+        "CLANGUP_BUILD": str(work / "build"),
+        "CLANGUP_RUNTIME": str(work / "runtime"),
+        "CLANGUP_JOBS": str(args.jobs),
+    }
+    env.pop("CLANGUP_SOURCE", None)
+    source = spec["source"]
+    components = {}
+    if args.target != "source":
+        # EL sysroots only use Clang for the installation check.
+        compiler = source.get("compiler") or release_id("clang", load_json(ROOT / "releases.json"))
+        env["CLANGUP_PREFIX"], pin = install(env, compiler, args.target.replace("-musl", "-gnu"))
+        if "compiler" in source:
+            components["compiler"] = pin
+    root = None
+    if "sysroot" in source:
+        root, components["sysroot"] = install(env, source["sysroot"], args.target)
+    if args.component == "libcxx":
+        prefix = build_runtime(args, spec, env, root)
+    else:
+        prefix = build_sysroot(args, source, env)
+    package_target(
+        args,
+        spec,
+        prefix,
+        "clang" if "compiler" in source else "archive",
+        bootstrap_id=source.get("compiler", "upstream"),
+        components=components,
+        environment=os.environ.get("ImageOS", platform.platform())
         + " "
         + os.environ.get("ImageVersion", ""),
-        "bootstrap": {
-            "kind": "clang" if "compiler" in spec["source"] else "archive",
-            "identity": spec["source"].get("compiler", "upstream"),
-        },
-        "components": {},
-        "source_date_epoch": 0,
-    }
-    for name in ("compiler", "sysroot"):
-        value = os.environ.get("CLANGUP_INPUT_" + name.upper())
-        if value:
-            entry = json.loads(value)
-            if any(entry[k] != v for k, v in spec["source"][name].items()):
-                parser.error(f"{name} differs from the pinned release")
-            build["components"][name] = {
-                k: entry[k]
-                for k in (
-                    "component",
-                    "version",
-                    "release",
-                    "target",
-                    "manifest_sha256",
-                    "artifact_sha256",
-                )
-            }
-        elif os.environ.get("GITHUB_ACTIONS") and name in spec["source"]:
-            parser.error(f"missing {name} identity")
-    write_target_output(args.output, spec, artifact, build)
-
-
-if __name__ == "__main__":
-    main()
+    )
+    verify(args, spec, env, prefix, root)

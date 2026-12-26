@@ -1,15 +1,9 @@
-import importlib.util
-from pathlib import Path
 import subprocess
 import unittest
+from pathlib import Path
 from unittest import mock
 
-
-MODULE_PATH = Path(__file__).with_name("publish.py")
-SPEC = importlib.util.spec_from_file_location("component_publish", MODULE_PATH)
-PUBLISH = importlib.util.module_from_spec(SPEC)
-assert SPEC.loader is not None
-SPEC.loader.exec_module(PUBLISH)
+from build import publish
 
 
 class PublishTest(unittest.TestCase):
@@ -35,20 +29,17 @@ class PublishTest(unittest.TestCase):
         }
         present = {
             "schema": "clangup.upload-presign-response/v1",
-            "objects": [
-                {"key": descriptor["key"], "status": "already_present"}
-            ],
+            "objects": [{"key": descriptor["key"], "status": "already_present"}],
         }
         with (
-            mock.patch.object(PUBLISH, "request_json", side_effect=[upload, present])
-            as request,
+            mock.patch.object(publish, "request_json", side_effect=[upload, present]) as request,
             mock.patch.object(
-                PUBLISH.subprocess,
+                publish.subprocess,
                 "run",
                 return_value=subprocess.CompletedProcess([], 1),
             ) as run,
         ):
-            PUBLISH.upload_object(
+            publish.upload_object(
                 "https://uploader.example",
                 "token",
                 descriptor,

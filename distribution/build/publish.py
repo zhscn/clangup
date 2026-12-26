@@ -1,15 +1,12 @@
-#!/usr/bin/env python3
 """Upload and publish one assembled component release."""
 
 from __future__ import annotations
 
-import argparse
 import json
-import os
-from pathlib import Path
 import subprocess
 import urllib.error
 import urllib.request
+from pathlib import Path
 
 
 def request_json(url: str, token: str, value: dict) -> dict:
@@ -79,16 +76,11 @@ def upload_object(endpoint: str, token: str, descriptor: dict, path: Path) -> No
             raise SystemExit(f"upload failed after retries: {descriptor['key']}")
 
 
-def main() -> None:
-    parser = argparse.ArgumentParser()
-    parser.add_argument("--endpoint", required=True)
-    parser.add_argument("--token", default=os.environ.get("CLANGUP_UPLOAD_TOKEN"))
-    parser.add_argument("--release", required=True, type=Path)
-    args = parser.parse_args()
-    if not args.token:
-        raise SystemExit("upload token is required")
-    release = json.loads(args.release.read_text(encoding="utf-8"))
-    root = args.release.resolve().parent
+def publish(endpoint: str, token: str, release_file: Path) -> None:
+    if not token:
+        raise SystemExit("CLANGUP_UPLOAD_TOKEN is required")
+    release = json.loads(release_file.read_text(encoding="utf-8"))
+    root = release_file.resolve().parent
     paths = {}
     objects = []
     for target in release["artifacts"]:
@@ -113,14 +105,14 @@ def main() -> None:
             )
     for descriptor in objects:
         upload_object(
-            args.endpoint,
-            args.token,
+            endpoint,
+            token,
             descriptor,
             paths[descriptor["key"]],
         )
     published = request_json(
-        args.endpoint.rstrip("/") + "/v1/releases:publish",
-        args.token,
+        endpoint.rstrip("/") + "/v1/releases:publish",
+        token,
         {"schema": "clangup.release-publish/v1", "release": release},
     )
     if (
@@ -131,7 +123,3 @@ def main() -> None:
     ):
         raise SystemExit("invalid publish response")
     print(json.dumps(published, sort_keys=True))
-
-
-if __name__ == "__main__":
-    main()

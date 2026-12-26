@@ -159,13 +159,6 @@ func verifyLockedDeps(cfg *Config, lk *Lock) error {
 	return nil
 }
 
-// bootstrapIfUnconfigured configures the selected preset when its build tree
-// does not exist yet.
-func bootstrapIfUnconfigured(p *Project, buildDirFlag, presetName string, policy configurePolicy) error {
-	_, err := bootstrapTree(p, buildDirFlag, presetName, policy)
-	return err
-}
-
 func bootstrapTree(p *Project, buildDirFlag, presetName string, policy configurePolicy) (bool, error) {
 	if policy == configureSkip || buildDirFlag != "" || !p.Managed {
 		return false, nil

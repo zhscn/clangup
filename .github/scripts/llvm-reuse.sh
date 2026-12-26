@@ -20,16 +20,16 @@ git fetch --no-tags --depth=1 origin "$commit"
 # decide which stages run and where their inputs come from.
 git diff --exit-code "$commit" HEAD -- distribution/llvm ':(exclude)**/*.md' \
   ':(exclude)distribution/llvm/*macos*' \
-  distribution/build/{ci_matrix,run,release}.py distribution/build/llvm.cmake 'distribution/build/verify-*.sh' \
-  ':(exclude)distribution/build/verify-macos-libcxx.sh' \
+  distribution/__main__.py distribution/build/{__init__,catalog,clang,common,finish,layout,package}.py \
+  distribution/checks/verify-{asan-matrix,clang-el,cmake-modules,linux-clang}.sh \
   docker/clangup-seed/version.env docker/scripts/fix-el-repos.sh \
-  .github/scripts/{llvm-stage,verify-cmake-modules}.sh \
-  .github/actions/llvm-stage
+  .github/scripts/{compiler-stage,verify-compiler,verify-cmake-modules}.sh \
+  .github/actions/compiler-stage
 
 for target in aarch64-unknown-linux-gnu x86_64-unknown-linux-gnu; do
   gh run download "$REUSE_RUN_ID" --name "$COMPONENT-target-$target" --dir "out/linux/$target"
 done
-python3 distribution/build/verify_reuse.py "$COMPONENT" out/linux "$commit"
+python3 distribution verify-reuse out/linux "$commit"
 
 # The shared stage action pins Xcode. Also check Darwin-specific training
 # inputs, including patches that the Linux package manifests cannot cover.

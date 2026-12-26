@@ -9,7 +9,9 @@ import tempfile
 import unittest
 from pathlib import Path
 
-GCC = Path(__file__).resolve().parents[1] / "gcc"
+from build.common import ROOT
+
+GCC = ROOT / "gcc"
 
 
 @unittest.skipUnless(sys.platform == "linux", "Linux GCC distribution")
@@ -44,9 +46,7 @@ class GccMathTest(unittest.TestCase):
             self.assertEqual(result.returncode, 0, result.stderr)
             for lib in ("gmp", "mpfr", "mpc"):
                 self.assertEqual((tree / lib / "configure").read_text(), lib)
-            (cache / "mpfr-1.0.tar.gz").write_bytes(
-                (cache / "gmp-1.0.tar.gz").read_bytes()
-            )
+            (cache / "mpfr-1.0.tar.gz").write_bytes((cache / "gmp-1.0.tar.gz").read_bytes())
             self.assertNotEqual(unpack(root / "bad").returncode, 0)
             self.assertFalse((root / "bad/mpfr").exists())
 
@@ -61,7 +61,7 @@ class GccMathTest(unittest.TestCase):
                 base = prefix if tool.startswith("bin/") else frontend
                 (base / tool).symlink_to("/bin/true")
             result = subprocess.run(
-                ["bash", GCC / "verify-linux.sh", prefix, prefix / "app"],
+                ["bash", ROOT / "checks/verify-linux-gcc.sh", prefix, prefix / "app"],
                 check=False,
                 capture_output=True,
                 text=True,
@@ -104,7 +104,7 @@ class GccMathTest(unittest.TestCase):
                 check=True,
             )
             result = subprocess.run(
-                ["bash", GCC / "verify-linux.sh", prefix, prefix / "app"],
+                ["bash", ROOT / "checks/verify-linux-gcc.sh", prefix, prefix / "app"],
                 check=False,
                 capture_output=True,
                 text=True,

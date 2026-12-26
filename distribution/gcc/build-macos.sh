@@ -18,7 +18,7 @@ prefix=$(realpath "$prefix")
 cd "$build"
 
 export SDKROOT=$(xcrun --sdk macosx --show-sdk-path)
-export MACOSX_DEPLOYMENT_TARGET=14.0
+: "${MACOSX_DEPLOYMENT_TARGET:?}"
 export CC="$seed/bin/gcc-15" CXX="$seed/bin/g++-15"
 if [[ ! -f Makefile ]]; then
     # Use the static math archives so the compiler can move to a host without Homebrew.

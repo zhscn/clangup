@@ -3,95 +3,89 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-import release
+from build import catalog, common
 
 
 class ReleaseTest(unittest.TestCase):
-    def test_components_share_build_scripts_by_compiler_family(self):
-        self.assertEqual(set(release.COMPONENTS), {"clang", "gcc"})
-        for component in release.COMPONENTS:
-            for system in ("linux", "macos"):
-                self.assertTrue(
-                    (release.script_dir(component) / f"build-{system}.sh").is_file()
-                )
+    def test_compiler_recipes(self):
+        self.assertEqual(set(catalog.COMPILERS), {"clang", "gcc"})
+        for name in ("llvm/build.sh", "llvm/bolt.sh", "gcc/build-linux.sh", "gcc/build-macos.sh"):
+            self.assertTrue((common.ROOT / name).is_file())
 
     def test_sdk_targets_follow_the_libc_baseline(self):
         self.assertEqual(
-            release.ARTIFACTS["libcxx"],
-            set(release.SYSROOTS) | {"arm64-apple-darwin", "source"},
+            catalog.TARGETS["libcxx"],
+            set(catalog.SYSROOTS) | {"arm64-apple-darwin", "source"},
         )
-        for triple, root in release.SYSROOTS.items():
+        for triple, root in catalog.SYSROOTS.items():
             with self.subTest(target=triple):
-                spec = release.resolve("libcxx", triple)
+                spec = catalog.resolve("libcxx", triple)
                 self.assertEqual(spec["runtime_requirements"]["triple"], triple)
                 self.assertEqual(
-                    spec["source"]["sysroot"], release.resolve(root, triple)["release"]
+                    spec["source"]["sysroot"], catalog.resolve(root, triple)["release"]
                 )
                 self.assertEqual(
-                    spec["release"]["version"], release.release_pins("clang")["version"]
+                    spec["release"]["version"],
+                    catalog.resolve("clang", "x86_64-unknown-linux-gnu")["release"]["version"],
                 )
                 self.assertFalse(spec["driver"])
         with self.assertRaises(SystemExit):
-            release.resolve("el7", "aarch64-unknown-linux-gnu")
+            catalog.resolve("el7", "aarch64-unknown-linux-gnu")
         with self.assertRaises(SystemExit):
-            release.resolve("clang", "x86_64-unknown-linux-musl")
+            catalog.resolve("clang", "x86_64-unknown-linux-musl")
 
     def test_runtime_sources_share_the_binary_release(self):
-        src = release.resolve("libcxx", "source")
-        binary = release.resolve("libcxx", "x86_64-unknown-linux-gnu")
+        src = catalog.resolve("libcxx", "source")
+        binary = catalog.resolve("libcxx", "x86_64-unknown-linux-gnu")
         self.assertEqual(src["release"], binary["release"])
         self.assertEqual(src["source"]["llvm"], binary["source"]["llvm"])
         self.assertNotIn("sysroot", src["source"])
         self.assertEqual(src["runtime_requirements"]["triple"], "source")
         with self.assertRaises(SystemExit):
-            release.resolve("el7", "source")
+            catalog.resolve("el7", "source")
 
     def test_sdk_inputs_are_target_specific(self):
         x = "x86_64-unknown-linux-gnu"
-        linux = release.resolve("libcxx", x)
+        linux = catalog.resolve("libcxx", x)
         self.assertEqual(linux["runtime_requirements"]["libc"]["min_version"], "2.17")
         self.assertNotIn("inputs", linux["source"])
         for t in [x, "source"]:
-            source = release.resolve("libcxx", t)["source"]
+            source = catalog.resolve("libcxx", t)["source"]
             for f in ["sdk/build-linux.sh", "sdk/prepare-source.sh"]:
-                self.assertEqual(
-                    source["scripts"][f], release.sha256_file(release.ROOT / f)
-                )
-        darwin = release.resolve("libcxx", "arm64-apple-darwin")
+                self.assertEqual(source["scripts"][f], catalog.sha256_file(catalog.ROOT / f))
+        darwin = catalog.resolve("libcxx", "arm64-apple-darwin")
         self.assertEqual(darwin["runtime_requirements"]["min_macos_version"], "11.0")
-        self.assertIn("llvm/libcxx-macos.cmake", darwin["source"]["scripts"])
-        musl = [release.resolve("musl", t)["source"] for t in release.ARTIFACTS["musl"]]
+        self.assertIn("sdk/macos.cmake", darwin["source"]["scripts"])
+        musl = [catalog.resolve("musl", t)["source"] for t in catalog.TARGETS["musl"]]
         self.assertEqual(musl[0]["inputs"], musl[1]["inputs"])
         self.assertTrue(any(f.startswith("linux-") for f in musl[0]["inputs"]))
         self.assertFalse(any(f.endswith(".rpm") for f in musl[0]["inputs"]))
         self.assertEqual(musl[0]["llvm"], linux["source"]["llvm"])
         self.assertEqual(musl[0]["compiler"], linux["source"]["compiler"])
         self.assertNotEqual(
-            release.inputs_digest(linux, {"sysroot": "old"}),
-            release.inputs_digest(linux, {"sysroot": "new"}),
+            catalog.inputs_digest(linux, {"sysroot": "old"}),
+            catalog.inputs_digest(linux, {"sysroot": "new"}),
         )
 
     def test_runtime_patch_scope(self):
-        pins = release.load_json(release.ROOT / "releases.json")
+        pins = catalog.load_json(catalog.ROOT / "releases.json")
         name = "0001-clang-linux-libcxx-manifest.patch"
         pins["runtime_patches"] = {"linux": [name]}
-        with patch.object(release, "load_json", return_value=pins):
+        with patch.object(catalog, "load_json", return_value=pins):
             for target in ("source", "aarch64-unknown-linux-gnu"):
                 self.assertEqual(
-                    release.resolve("libcxx", target)["source"]["patches"][0]["name"],
+                    catalog.resolve("libcxx", target)["source"]["patches"][0]["name"],
                     name,
                 )
-            self.assertFalse(
-                release.resolve("libcxx", "arm64-apple-darwin")["source"]["patches"]
-            )
+            self.assertFalse(catalog.resolve("libcxx", "arm64-apple-darwin")["source"]["patches"])
 
     def test_linux_driver_and_host_requirements(self):
-        for component in release.COMPONENTS:
-            for triple, (os_name, arch) in release.TARGETS.items():
+        for component in catalog.COMPILERS:
+            for triple, (os_name, arch) in catalog.HOSTS.items():
                 if os_name != "linux":
                     continue
                 with self.subTest(component=component, triple=triple):
-                    spec = release.resolve(component, triple)
+                    spec = catalog.resolve(component, triple)
                     x86 = arch == "x86_64"
                     gcc = component == "gcc"
                     self.assertEqual(spec["release"]["component"], component)
@@ -103,9 +97,7 @@ class ReleaseTest(unittest.TestCase):
                         },
                     )
                     host = spec["runtime_requirements"]
-                    self.assertEqual(
-                        host["libc"]["min_version"], "2.17" if x86 else "2.28"
-                    )
+                    self.assertEqual(host["libc"]["min_version"], "2.17" if x86 else "2.28")
                     self.assertEqual(
                         host["cpu_isa"],
                         "armv8-a" if not x86 else "x86-64",
@@ -119,8 +111,8 @@ class ReleaseTest(unittest.TestCase):
                     self.assertEqual(driver["linker"], "system")
 
     def test_macos_sdk_and_patches(self):
-        for component in release.COMPONENTS:
-            spec = release.resolve(component, "arm64-apple-darwin")
+        for component in catalog.COMPILERS:
+            spec = catalog.resolve(component, "arm64-apple-darwin")
             gcc = component == "gcc"
             self.assertEqual(
                 spec["runtime_requirements"]["min_macos_version"],
@@ -140,7 +132,7 @@ class ReleaseTest(unittest.TestCase):
             patches = spec["source"]["patches"]
             self.assertTrue(patches)
             if not gcc:
-                linux = release.resolve(component, "x86_64-unknown-linux-gnu")
+                linux = catalog.resolve(component, "x86_64-unknown-linux-gnu")
                 linux_patches = linux["source"]["patches"]
                 self.assertEqual(linux_patches[:-1], patches)
                 self.assertEqual(
@@ -164,26 +156,26 @@ class ReleaseTest(unittest.TestCase):
             ),
             ("typo", 1),
         ]:
-            pins = release.load_json(release.ROOT / "releases.json")
+            pins = catalog.load_json(catalog.ROOT / "releases.json")
             pins["llvm"][key] = value
             with (
                 self.subTest(key=key, value=value),
-                patch.object(release, "load_json", return_value=pins),
+                patch.object(catalog, "load_json", return_value=pins),
                 self.assertRaises(SystemExit),
             ):
-                release.resolve("clang", "x86_64-unknown-linux-gnu")
+                catalog.resolve("clang", "x86_64-unknown-linux-gnu")
 
     def test_patch_digest_tracks_contents_and_rejects_invalid_paths(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
-            pins = release.load_json(release.ROOT / "releases.json")
+            pins = catalog.load_json(catalog.ROOT / "releases.json")
             (root / "patches").mkdir()
 
             def resolve(names):
                 pins["llvm"]["patches"] = {"linux": names}
-                release.write_json(root / "releases.json", pins)
-                with patch.object(release, "ROOT", root):
-                    return release.resolve("clang", "x86_64-unknown-linux-gnu")
+                common.write_json(root / "releases.json", pins)
+                with patch.object(catalog, "ROOT", root):
+                    return catalog.resolve("clang", "x86_64-unknown-linux-gnu")
 
             path = root / "patches/fix.patch"
             path.write_bytes(b"first")

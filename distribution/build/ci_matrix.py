@@ -2,12 +2,12 @@
 
 from __future__ import annotations
 
-import argparse
 import json
 import re
 import subprocess
 
-from release import COMPONENTS, TARGETS, fail, resolve
+from .catalog import COMPILERS, TARGETS, resolve
+from .common import fail
 
 # Check standalone GCC executables on the oldest supported Linux hosts.
 GCC_VERIFY_IMAGES = {
@@ -26,9 +26,7 @@ def seed_images(tag: str) -> dict[str, dict[str, str]]:
     if not repo or not version:
         fail("expected a versioned seed image")
     index = json.loads(
-        subprocess.check_output(
-            ["docker", "buildx", "imagetools", "inspect", tag, "--raw"]
-        )
+        subprocess.check_output(["docker", "buildx", "imagetools", "inspect", tag, "--raw"])
     )
     images = {}
     for arch, (platform, runner) in LINUX_RUNNERS.items():
@@ -48,38 +46,36 @@ def seed_images(tag: str) -> dict[str, dict[str, str]]:
     return images
 
 
-def build_matrix(component: str, seed: str | None) -> dict:
-    gcc = COMPONENTS[component] == "gcc"
-    if seed is None and gcc:
-        fail("Linux package reuse is only available for Clang components")
-    images = seed_images(seed) if seed is not None else {}
+def build_matrix(component: str, seed: str | None = None, *, reuse_linux: bool = False) -> dict:
+    compiler = component in COMPILERS
+    if reuse_linux and (component != "clang" or seed):
+        fail("Linux package reuse is only available for Clang without a seed")
+    if compiler and not reuse_linux and not seed:
+        fail("a full compiler build requires a seed image")
+    if not compiler and seed:
+        fail("SDK builds use the published compiler, not a seed image")
+    images = seed_images(seed) if seed else {}
     rows = []
-    for triple in TARGETS:
-        target = resolve(component, triple)["runtime_requirements"]
+    for triple in sorted(TARGETS[component]):
+        spec = resolve(component, triple)
+        target = spec["runtime_requirements"]
         if target["os"] == "macos":
-            row = {
-                "runner": "macos-15" if gcc else "xcode-27",
-                "seed_image": "",
-                "seed_identity": "",
-            }
-            if gcc:
-                row["verify_image"] = ""
-        elif seed is not None:
-            arch = target["arch"]
-            row = images[arch].copy()
-            if gcc:
-                row["verify_image"] = GCC_VERIFY_IMAGES[arch]
+            row = {"runner": "xcode-27" if component == "clang" else "macos-15"}
+            if compiler:
+                row.update(seed_image="", seed_identity="")
+        elif compiler:
+            if reuse_linux:
+                continue
+            row = images[target["arch"]].copy()
+        elif triple == "source":
+            row = {"runner": "ubuntu-24.04"}
         else:
-            continue
+            row = {"runner": LINUX_RUNNERS[target["arch"]][1]}
+        if component == "gcc":
+            row["verify_image"] = (
+                GCC_VERIFY_IMAGES.get(target["arch"], "") if target["os"] == "linux" else ""
+            )
+        if component == "clang":
+            row["bolt"] = spec["optimization"]["bolt"]
         rows.append({"target": triple, **row})
     return {"include": rows}
-
-
-if __name__ == "__main__":
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("component", choices=COMPONENTS)
-    mode = parser.add_mutually_exclusive_group(required=True)
-    mode.add_argument("--seed", help="versioned multi-platform seed image")
-    mode.add_argument("--reuse-linux", action="store_true")
-    args = parser.parse_args()
-    print(json.dumps(build_matrix(args.component, args.seed)))

@@ -1,6 +1,9 @@
-# PGO + ThinLTO final compiler configuration.
+# Both hosts consume PGO data. Linux also uses ThinLTO.
 
 set(LLVM_PROFDATA_FILE "$ENV{CLANGUP_PROFDATA}" CACHE FILEPATH "" FORCE)
+if("$ENV{CLANGUP_TARGET_TRIPLE}" MATCHES "-apple-darwin$")
+    return()
+endif()
 set(LLVM_ENABLE_LTO Thin CACHE STRING "" FORCE)
 set(LLVM_ENABLE_FATLTO ON CACHE BOOL "" FORCE)
 

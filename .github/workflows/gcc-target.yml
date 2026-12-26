@@ -24,6 +24,7 @@ permissions:
   packages: read
 
 env:
+  COMPONENT: gcc
   TARGET: ${{ inputs.target }}
   CLANGUP_CONTAINER_IMAGE: ${{ inputs.seed_image }}
   CLANGUP_BUILD_ENVIRONMENT_IDENTITY: ${{ inputs.seed_image }}
@@ -36,9 +37,10 @@ jobs:
     timeout-minutes: 360
     steps:
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
-      - uses: ./.github/actions/gcc-stage
+      - uses: ./.github/actions/compiler-stage
         with:
           stage: profile
+          artifact: profile
 
   train:
     needs: profile
@@ -46,10 +48,14 @@ jobs:
     timeout-minutes: 360
     steps:
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
-      - uses: ./.github/actions/gcc-stage
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: gcc-profile-${{ env.TARGET }}
+          path: out/checkpoint
+      - uses: ./.github/actions/compiler-stage
         with:
           stage: train
-          previous: profile
+          artifact: train
 
   feedback:
     needs: train
@@ -57,10 +63,14 @@ jobs:
     timeout-minutes: 360
     steps:
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
-      - uses: ./.github/actions/gcc-stage
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: gcc-train-${{ env.TARGET }}
+          path: out/checkpoint
+      - uses: ./.github/actions/compiler-stage
         with:
           stage: feedback
-          previous: train
+          artifact: target
       - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6
         if: runner.os == 'Linux'
         with:

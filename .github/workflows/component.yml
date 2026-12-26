@@ -38,17 +38,14 @@ jobs:
         env:
           REUSE_RUN_ID: ${{ inputs.reuse_run_id }}
         run: |
-          if [[ "$COMPONENT" != clang && "$COMPONENT" != gcc ]]; then
-            echo "matrix=$(python3 distribution/build/sdk.py "$COMPONENT" --matrix)" >> "$GITHUB_OUTPUT"
-            exit 0
-          fi
+          args=()
           if [[ -n "$REUSE_RUN_ID" ]]; then
             args=(--reuse-linux)
-          else
+          elif [[ "$COMPONENT" == clang || "$COMPONENT" == gcc ]]; then
             source docker/clangup-seed/version.env
             args=(--seed "ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/clangup-seed:$LLVM_VERSION-$SEED_RELEASE")
           fi
-          matrix=$(python3 distribution/build/ci_matrix.py "$COMPONENT" "${args[@]}")
+          matrix=$(python3 distribution matrix "$COMPONENT" "${args[@]}")
           echo "matrix=$matrix" >> "$GITHUB_OUTPUT"
       - name: Verify Linux packages and select macOS profiles
         id: reuse
@@ -78,7 +75,7 @@ jobs:
       matrix: ${{ fromJSON(needs.prepare.outputs.matrix) }}
     uses: ./.github/workflows/llvm-target.yml
     with:
-      component: ${{ inputs.component }}
+      bolt: ${{ matrix.bolt }}
       target: ${{ matrix.target }}
       runner: ${{ matrix.runner }}
       seed_image: ${{ matrix.seed_image }}
@@ -133,7 +130,7 @@ jobs:
       - name: Build and test target component
         env:
           TARGET: ${{ matrix.target }}
-        run: bash distribution/sdk/ci.sh "$COMPONENT" "$TARGET"
+        run: python3 distribution build "$COMPONENT" "$TARGET" --work "$RUNNER_TEMP/sdk" --output out/stage
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: ${{ inputs.component }}-target-${{ matrix.target }}
@@ -159,13 +156,14 @@ jobs:
           pattern: ${{ inputs.component }}-target-*
           path: out/targets
       - name: Verify and assemble release
-        run: python3 distribution/build/assemble.py --component "$COMPONENT" --targets out/targets --output out/release
+        run: python3 distribution assemble "$COMPONENT" --targets out/targets --output out/release
       - name: Publish release
         env:
           UPLOAD_ENDPOINT: ${{ vars.CLANGUP_UPLOAD_ENDPOINT }}
         run: |
           token="$(curl -fsSL -H "Authorization: bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=clangup-r2-uploader" | python3 -c 'import json,sys; print(json.load(sys.stdin)["value"])')"
-          python3 distribution/build/publish.py --endpoint "$UPLOAD_ENDPOINT" --token "$token" --release out/release/release.json
+          echo "::add-mask::$token"
+          CLANGUP_UPLOAD_TOKEN="$token" python3 distribution publish out/release/release.json --endpoint "$UPLOAD_ENDPOINT"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: ${{ inputs.component }}-release

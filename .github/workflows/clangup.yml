@@ -5,7 +5,7 @@ on:
   pull_request:
     paths:
       - .github/workflows/*.yml
-      - .github/actions/*-stage/**
+      - .github/actions/compiler-stage/**
       - .github/scripts/*.sh
       - docker/clangup-seed/version.env
       - install.sh
@@ -21,7 +21,7 @@ on:
       - main
     paths:
       - .github/workflows/*.yml
-      - .github/actions/*-stage/**
+      - .github/actions/compiler-stage/**
       - .github/scripts/*.sh
       - docker/clangup-seed/version.env
       - install.sh
@@ -97,10 +97,9 @@ jobs:
         run: |
           sh -n install.sh
           python3 -m unittest discover -s tools -p 'test_*.py'
-          python3 -m py_compile distribution/build/*.py
-          python3 -m unittest discover -s distribution/build -p 'test_*.py'
-          python3 -m unittest discover -s distribution/llvm -p 'test_*.py'
-          for script in .github/scripts/*.sh distribution/{build,llvm,gcc,sdk}/*.sh tools/cmake/*.sh; do
+          python3 distribution plan
+          (cd distribution && python3 -m unittest discover -s tests)
+          for script in .github/scripts/*.sh distribution/*/*.sh tools/cmake/*.sh; do
             bash -n "$script"
           done
 

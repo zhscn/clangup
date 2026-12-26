@@ -1,6 +1,57 @@
 # Building and publishing toolchains
 
-Publish compilers for build hosts and libraries for targets. The [release inputs](releases.json) pin source versions, archive digests and component revisions. Update the affected revisions when rebuilding a version. List compiler patches in `llvm.patches` and runtime patches in `runtime_patches`. Each list applies common patches first, followed by platform patches. The Linux source archive, Linux runtime builds and musl builtins use the same Linux runtime patch set.
+Use `python3 distribution` from the repository root to inspect, build and
+package a release. Start with the offline plan. Each row identifies a host
+compiler, a target sysroot, a runtime or the runtime sources.
+
+```sh
+python3 distribution plan
+python3 distribution plan libcxx x86_64-unknown-linux-gnu --json
+```
+
+The same [catalog](build/catalog.py) supplies the build inputs, the CI job
+matrix and the checks before publication. A target triple identifies the machine
+that runs a compiler or the ABI that consumes a library. Binary release jobs
+run on the matching OS and architecture.
+
+| Task | Start here |
+| --- | --- |
+| Change a version, source checksum or patch set | [Release pins](releases.json) and [sysroot archives](sdk/sources.sha256) |
+| Add a target or change its requirements | [Target catalog](build/catalog.py) and [runner selection](build/ci_matrix.py) |
+| Change compiler stages | [Clang](build/clang.py) and its [LLVM recipes](llvm/), or [GCC](build/gcc.py) and its [bootstrap recipes](gcc/) |
+| Change a sysroot or runtime | [SDK build](build/sdk.py) and [native recipes](sdk/) |
+| Check driver defaults, installed paths and linked programs | [Layout checks](build/layout.py) and [executable probes](checks/) |
+| Change the archive, manifest or release descriptor | [Packaging](build/package.py) and [upload protocol](build/publish.py) |
+
+Update the affected component revision when rebuilding a version. List compiler
+patches in `llvm.patches` or `gcc.patches` and runtime patches in `runtime_patches`.
+Each list applies common patches first, followed by platform patches. The Linux
+source archive, Linux runtime builds and musl builtins use the same Linux
+runtime patch set.
+
+## Build one target
+
+Follow the [Clang](llvm/README.md#local-build) and [GCC](gcc/README.md#local-build)
+instructions for compiler bootstraps. For an SDK build, put the repository's
+`clangup` and `cmk` binaries on `PATH`. Use the [SDK job](../.github/workflows/component.yml)
+as the reference for host tools. Choose a fresh work directory and a separate
+output directory for each target.
+
+```sh
+go build -o out/bin/ ./cmd/...
+export PATH="$PWD/out/bin:$PATH"
+python3 distribution build libcxx x86_64-unknown-linux-gnu \
+  --work out/work/libcxx-x86 --output out/targets/libcxx-x86
+```
+
+The job installs the selected compiler and sysroot under `<work>/home`, builds
+the runtime and packs its installation tree. It then installs the package from
+a temporary HTTPS server and runs the probes. Pass `--source <archive>` to use
+a local copy of the pinned LLVM archive for `libcxx` or `musl`.
+
+To exercise planning, checkpoint transfers, CMake settings and package checks
+locally, run `(cd distribution && python3 -m unittest discover -s tests)`.
+The tests use the host C and C++ tools, CMake, GNU tar and Zstandard.
 
 ## Building from an empty bucket
 
@@ -8,7 +59,7 @@ Deploy the uploader with the component workflows authorized for their own releas
 
 1. Publish the [seed image](../docker/clangup-seed/README.md) for the revision in `docker/clangup-seed/version.env`. Build [Clang](llvm/README.md) with `clang-component.yml` using that image. [GCC](gcc/README.md) can publish independently with `gcc-component.yml`. Either initializes the index, which prefers Clang.
 2. Run `el7-component.yml`, `el8-component.yml` and `musl-component.yml`. The [Linux preparation script](sdk/prepare-linux.sh) verifies [source digests](sdk/sources.sha256) before unpacking target headers and libraries. Both musl targets install UAPI headers from the same Linux release with `make headers_install`, then use the published Clang to bootstrap target builtins. Each job links a C probe against the installed sysroot and runs it with that sysroot's loader.
-3. Run `libcxx-component.yml`. The [SDK workflow script](sdk/ci.sh) installs the pinned compiler and sysroots. The [Linux build](sdk/build-linux.sh) produces static and shared C++ libraries, compiler-rt and CPU OpenMP for four targets. The [configuration checks](sdk/verify-config.sh) exercise both linkages on each architecture. The [Apple Silicon build](llvm/build-macos-libcxx.sh) uses the runner SDK and builds static libc++ and libomp. Both include standard module sources.
+3. Run `libcxx-component.yml`. The [SDK build](build/sdk.py) installs the pinned compiler and sysroots. The [Linux build](sdk/build-linux.sh) produces static and shared C++ libraries, compiler-rt and CPU OpenMP for four targets. The [configuration checks](checks/verify-config.sh) exercise both linkages on each architecture. The [Apple Silicon build](sdk/build-macos.sh) uses the runner SDK and builds static libc++ and libomp. Both include standard module sources.
 4. Build [Ninja and patched CMake](../tools/README.md) using the compiler directory generated by `cmk toolchain clang --runtime libcxx`.
 
 The libcxx matrix also publishes a single `source` target for the same release. [prepare-source.sh](sdk/prepare-source.sh) copies the LLVM subtrees needed by the Linux builds, the LLVM license and the build script. Each Linux binary job runs that script from the prepared tree, so changes to the source subset are exercised on each target. Pin the source and binary revisions together when [building an instrumented runtime](../docs/toolchains.md#build-a-linux-runtime-from-source).
@@ -16,14 +67,14 @@ The libcxx matrix also publishes a single `source` target for the same release. 
 ### Verify the target baseline
 
 The Linux build looks for host programs on the runner and restricts CMake
-library, header and package searches to the sysroot. The [ELF checks](sdk/verify-elf.sh)
+library, header and package searches to the sysroot. The [ELF checks](checks/verify-elf.sh)
 validate shared library dependencies and symbol versions. Most static archive
 members leave the glibc version unresolved until the final link. The checks
 therefore inspect explicit versions in archives and the resolved requirements
 of executables built with each linkage. The probes run with the selected
 loader and libraries on the runner kernel. Static musl programs run directly.
 
-The glibc jobs rebuild the C++ runtime with MemorySanitizer. The [MSan probe](sdk/verify-msan.sh)
+The glibc jobs rebuild the C++ runtime with MemorySanitizer. The [MSan probe](checks/verify-msan.sh)
 checks that both static and shared libc++ update shadow memory and that
 a deliberate uninitialized read produces a diagnostic. Keep libunwind's
 instrumentation exception local to its object targets.
@@ -43,13 +94,6 @@ The x86-64 runner also builds ARM64 modules with the EL8 and musl sysroots.
 Each Linux GCC release runs the linkage test against its staged archive
 before publication.
 
-Inspect the selected inputs and target matrix from the repository root.
-
-```sh
-python3 distribution/build/release.py clang --target x86_64-unknown-linux-gnu
-python3 distribution/build/sdk.py libcxx --matrix
-```
-
 ## Release workflow
 
 Each component has its own dispatch workflow and permission to publish under
@@ -66,7 +110,14 @@ finishes. Other targets can finish even if one fails.
 
 The publish job requires a successful build of the selected component.
 It downloads only `<component>-target-*` artifacts and verifies the complete
-target set before uploading anything.
+target set before uploading anything. To inspect the SDK jobs or assemble the
+downloaded artifacts locally, run the following commands with a separate,
+empty release directory.
+
+```sh
+python3 distribution matrix libcxx
+python3 distribution assemble libcxx --targets out/targets --output out/release
+```
 
 ## Removing a superseded release
 
@@ -113,7 +164,7 @@ The GCC and SDK jobs serve the staged archive and manifest through a
 use the regular component resolver to install the release in an isolated
 `CLANGUP_HOME` before running the compiler and recipe checks.
 
-[assemble.py](build/assemble.py) checks that each target appears once,
+The [assembly step](build/package.py) checks that each target appears once,
 verifies the archive and metadata against the current checkout, and writes
 `release.json` with the object keys, sizes and hashes. Only the release
 descriptor, archives and installation manifests go to the download bucket.

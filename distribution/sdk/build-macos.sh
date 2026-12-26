@@ -6,7 +6,7 @@ export CLANGUP_MACOS_SDK="$(xcrun --sdk macosx --show-sdk-path)"
 build=${CLANGUP_BUILD:?}-libcxx
 args=(
   cmake -G Ninja -S "${CLANGUP_SOURCE:?}/runtimes" -B "$build"
-  -C "$(dirname "$0")/libcxx-macos.cmake"
+  -C "$(dirname "$0")/macos.cmake"
 )
 printf '%s\n' "${args[@]}" >"$(dirname "$build")/cmake-arguments.libcxx.txt"
 "${args[@]}"

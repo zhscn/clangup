@@ -3,8 +3,8 @@ name: LLVM target
 on:
   workflow_call:
     inputs:
-      component:
-        type: string
+      bolt:
+        type: boolean
         required: true
       target:
         type: string
@@ -32,7 +32,7 @@ env:
   CLANGUP_CONTAINER_IMAGE: ${{ inputs.seed_image }}
   CLANGUP_BUILD_ENVIRONMENT_IDENTITY: ${{ inputs.seed_image }}
   CLANGUP_BOOTSTRAP_IDENTITY: ${{ inputs.seed_identity }}
-  COMPONENT: ${{ inputs.component }}
+  COMPONENT: clang
 
 jobs:
   instrumented:
@@ -41,7 +41,7 @@ jobs:
     timeout-minutes: ${{ inputs.runner == 'ubuntu-24.04-arm' && 480 || 360 }}
     steps:
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
-      - uses: ./.github/actions/llvm-stage
+      - uses: ./.github/actions/compiler-stage
         with:
           stage: instrumented
           artifact: instrumented
@@ -58,9 +58,9 @@ jobs:
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
-          name: ${{ inputs.component }}-instrumented-${{ inputs.target }}
+          name: clang-instrumented-${{ inputs.target }}
           path: out/instrumented
-      - uses: ./.github/actions/llvm-stage
+      - uses: ./.github/actions/compiler-stage
         with:
           stage: profile
           build_type: ${{ matrix.build_type }}
@@ -77,23 +77,23 @@ jobs:
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
-          name: ${{ inputs.component }}-profile-Debug-${{ inputs.target }}
+          name: clang-profile-Debug-${{ inputs.target }}
           path: out/profile-Debug
           github-token: ${{ inputs.profile_run_id != '' && github.token || '' }}
           run-id: ${{ inputs.profile_run_id || github.run_id }}
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
-          name: ${{ inputs.component }}-profile-Release-${{ inputs.target }}
+          name: clang-profile-Release-${{ inputs.target }}
           path: out/profile-Release
           github-token: ${{ inputs.profile_run_id != '' && github.token || '' }}
           run-id: ${{ inputs.profile_run_id || github.run_id }}
-      - uses: ./.github/actions/llvm-stage
+      - uses: ./.github/actions/compiler-stage
         with:
           stage: final
-          artifact: ${{ inputs.target == 'x86_64-unknown-linux-gnu' && 'final' || 'target' }}
+          artifact: ${{ inputs.bolt && 'final' || 'target' }}
 
   bolt-profile:
-    if: github.ref == 'refs/heads/main' && inputs.target == 'x86_64-unknown-linux-gnu'
+    if: github.ref == 'refs/heads/main' && inputs.bolt
     needs: final
     strategy:
       fail-fast: false
@@ -105,9 +105,9 @@ jobs:
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
-          name: ${{ inputs.component }}-final-${{ inputs.target }}
+          name: clang-final-${{ inputs.target }}
           path: out/final
-      - uses: ./.github/actions/llvm-stage
+      - uses: ./.github/actions/compiler-stage
         with:
           stage: bolt-profile
           build_type: ${{ matrix.build_type }}
@@ -128,17 +128,17 @@ jobs:
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
-          name: ${{ inputs.component }}-final-${{ inputs.target }}
+          name: clang-final-${{ inputs.target }}
           path: out/final
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
-          name: ${{ inputs.component }}-bolt-profile-Debug-${{ inputs.target }}
+          name: clang-bolt-profile-Debug-${{ inputs.target }}
           path: out/bolt-Debug
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
-          name: ${{ inputs.component }}-bolt-profile-Release-${{ inputs.target }}
+          name: clang-bolt-profile-Release-${{ inputs.target }}
           path: out/bolt-Release
-      - uses: ./.github/actions/llvm-stage
+      - uses: ./.github/actions/compiler-stage
         with:
           stage: bolt
           artifact: target

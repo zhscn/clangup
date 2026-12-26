@@ -56,11 +56,11 @@ Run the following Bash example on Linux. Set `CXX` to the compiler executable yo
 
 With unpatched LLVM 23, the first query returns the manifest under `static` and the second returns the one under `shared`. With the patch, both should select `static`. Reverse the two `-B` arguments and both should select `shared` by default. With that reversed order, adding `-static-libstdc++` to the dedicated manifest query should make it select `static` again.
 
-Run the [release check](../../distribution/build/verify-linux-libcxx.sh) with the configured prefix.
+Run the [release check](../../distribution/checks/verify-linux-libcxx.sh) with the configured prefix.
 
 ```bash
 prefix=$(cmk toolchain clang --runtime libcxx)
-bash distribution/build/verify-linux-libcxx.sh "$prefix"
+bash distribution/checks/verify-linux-libcxx.sh "$prefix"
 ```
 
 The script also loads the installed driver configuration, checks which files the selected target resolves, and uses `-fmodules-driver` to build and run a program that imports `std`. Checking the exit status alone would miss a successful query that returned the wrong manifest.
@@ -70,7 +70,7 @@ CMake finds the bundled scanner and libc++ manifest and builds an executable
 that imports a named module, `std` and `std.compat`. Use the prefix printed by `cmk toolchain clang --runtime libcxx`.
 
 ```bash
-bash distribution/build/verify-cmake-modules.sh "$prefix" -DREQUIRE_LIBCXX_MODULES=ON
+bash distribution/checks/verify-cmake-modules.sh "$prefix" -DREQUIRE_LIBCXX_MODULES=ON
 ```
 
 ## Maintain the patch across LLVM upgrades
@@ -88,7 +88,7 @@ root.
 ```bash
 patch="$PWD/distribution/patches/0001-clang-linux-libcxx-manifest.patch"
 git -C "$llvm_src" apply --check "$patch"
-python3 distribution/build/release.py clang --target x86_64-unknown-linux-gnu
+python3 distribution plan clang x86_64-unknown-linux-gnu --json
 ```
 
 Once an unpatched release passes the directory-order, static-linking, and installed-toolchain checks, remove the patch and its entry in the Linux patch list. Verify `-print-file-name` independently before changing `-B`, since CMake uses that separate lookup.

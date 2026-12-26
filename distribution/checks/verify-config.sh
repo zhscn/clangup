@@ -7,7 +7,7 @@ linkage=${3:?linkage}
 root=${4:?sysroot}
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
-sdk=$(realpath "$(dirname "$0")")
+checks=$(realpath "$(dirname "$0")")
 cd "$work"
 
 cc="$view/bin/$target-clang"
@@ -18,7 +18,7 @@ for driver in "$cc" "$cxx"; do
     test "$("$driver" --print-runtime-dir)" -ef "$view/runtime/resource/lib/$target"
 done
 
-source "$sdk/run-linux.sh"
+source "$checks/run-linux.sh"
 cat > example.cc <<'CPP'
 #include <stdexcept>
 #include <omp.h>
@@ -53,10 +53,10 @@ if [[ $linkage == shared ]]; then
     fi
     for flag in "${flags[@]}"; do
         "$cxx" -x c++ "$flag" profile.c "${interpreter[@]}" -o instrumented
-        bash "$sdk/verify-elf.sh" "$target" instrumented
+        bash "$checks/verify-elf.sh" "$target" instrumented
     done
     "$cc" -fsanitize=address -shared-libasan profile.c "${interpreter[@]}" -o shared-asan
-    bash "$sdk/verify-elf.sh" "$target" shared-asan
+    bash "$checks/verify-elf.sh" "$target" shared-asan
     # libFuzzer intercepts libc signal handlers through the dynamic loader.
     echo 'extern "C" int LLVMFuzzerTestOneInput(const unsigned char*, __SIZE_TYPE__) { return 0; }' > fuzz.cc
     "$cxx" -fsanitize=fuzzer fuzz.cc "${interpreter[@]}" -o fuzz

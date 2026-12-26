@@ -36,7 +36,7 @@ Prepare the inputs on a networked Linux host. Mount the directory containing
 `gcc.tar.xz` and its sibling `math/` as `/work` in the seed image.
 
 ```sh
-python3 distribution/build/release.py gcc --download /work/gcc.tar.xz
+python3 distribution fetch gcc /work/gcc.tar.xz
 bash distribution/gcc/math-libs.sh download /work/gcc.tar.xz /work/math
 ```
 
@@ -45,8 +45,8 @@ image with an empty build tree and a writable `/work` directory.
 
 ```sh
 build_gcc_stage() {
-  python3 distribution/build/run.py --component gcc --target x86_64-unknown-linux-gnu \
-    --work /work/gcc --output /work/artifacts --gcc-stage "$@"
+  python3 distribution build gcc x86_64-unknown-linux-gnu \
+    --work /work/gcc --output /work/artifacts --stage "$@"
 }
 build_gcc_stage profile --source /work/gcc.tar.xz
 build_gcc_stage train

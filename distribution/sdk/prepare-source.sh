@@ -5,7 +5,7 @@ src=$(realpath "${1:?LLVM source tree}")
 out=$(realpath -m "${2:?source prefix}")
 sdk=$(dirname "$(realpath "$0")")
 mkdir -p "$out/llvm"
-jq -er '.llvm.version' "$sdk/../releases.json" >"$out/version"
+printf '%s\n' "${3:?LLVM version}" >"$out/version"
 cp "$sdk/build-linux.sh" "$out/"
 cd "$src"
 tar -cf - LICENSE.TXT cmake runtimes libcxx libcxxabi libunwind compiler-rt openmp \

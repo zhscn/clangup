@@ -2,10 +2,9 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from assemble import assemble
-from release import TARGETS, load_json, resolve, verify_package, write_json
-from run import write_target_output
-from verify_reuse import verify
+from build.catalog import HOSTS, resolve
+from build.common import load_json, write_json
+from build.package import assemble, verify_package, verify_reuse, write_target_output
 
 
 class PackageTest(unittest.TestCase):
@@ -18,27 +17,25 @@ class PackageTest(unittest.TestCase):
         self.build_packages("clang")
 
     def build_packages(self, component):
-        for triple in TARGETS:
+        for triple in HOSTS:
             directory = self.targets / triple
             directory.mkdir(parents=True, exist_ok=True)
             artifact = directory / "component.tar.zst"
             artifact.write_bytes(triple.encode())
-            write_target_output(
-                directory, resolve(component, triple), artifact, {"commit": "abc"}
-            )
+            write_target_output(directory, resolve(component, triple), artifact, {"commit": "abc"})
 
     def test_reuse_is_scoped_to_the_requested_component(self):
         with self.assertRaisesRegex(SystemExit, "different build inputs"):
-            verify("gcc", self.targets, "abc")
+            verify_reuse("gcc", self.targets, "abc")
         self.build_packages("gcc")
-        verify("gcc", self.targets, "abc")
+        verify_reuse("gcc", self.targets, "abc")
 
     def test_only_client_metadata_is_published(self):
         assemble("clang", self.targets, self.output)
         release = load_json(self.output / "release.json")
-        self.assertEqual({a["target"] for a in release["artifacts"]}, set(TARGETS))
+        self.assertEqual({a["target"] for a in release["artifacts"]}, set(HOSTS))
         self.assertFalse(list(self.output.rglob("build-info.json")))
-        self.assertEqual(len(list(self.output.rglob("manifest.json"))), len(TARGETS))
+        self.assertEqual(len(list(self.output.rglob("manifest.json"))), len(HOSTS))
         manifest = load_json(self.linux / "manifest.json")
         self.assertEqual(
             set(manifest),
@@ -54,13 +51,13 @@ class PackageTest(unittest.TestCase):
 
     def test_reuse_requires_linux_but_publication_requires_all_targets(self):
         (self.targets / "arm64-apple-darwin/manifest.json").unlink()
-        verify("clang", self.targets, "abc")
+        verify_reuse("clang", self.targets, "abc")
         with self.assertRaisesRegex(SystemExit, "target set"):
             assemble("clang", self.targets, self.output)
 
     def test_rejects_wrong_commit(self):
         with self.assertRaisesRegex(SystemExit, "commit"):
-            verify("clang", self.targets, "def")
+            verify_reuse("clang", self.targets, "def")
 
     def test_runtime_requires_the_pinned_host_and_target_inputs(self):
         target = "x86_64-unknown-linux-musl"
@@ -95,7 +92,7 @@ class PackageTest(unittest.TestCase):
         del components["compiler"]
         write_target_output(self.linux, spec, archive, build)
         with self.assertRaisesRegex(SystemExit, "compiler pin"):
-            verify_package(self.linux, spec, "abc")
+            verify_package(self.linux, spec)
 
     def test_rejects_changed_source(self):
         path = self.linux / "build-info.json"
@@ -103,12 +100,12 @@ class PackageTest(unittest.TestCase):
         info["source"]["patches"].clear()
         write_json(path, info)
         with self.assertRaisesRegex(SystemExit, "different build inputs"):
-            verify("clang", self.targets, "abc")
+            verify_reuse("clang", self.targets, "abc")
 
     def test_rejects_changed_artifact(self):
         (self.linux / "component.tar.zst").write_bytes(b"other")
         with self.assertRaisesRegex(SystemExit, "manifest"):
-            verify("clang", self.targets, "abc")
+            verify_reuse("clang", self.targets, "abc")
 
     def test_rejects_mixed_components(self):
         with self.assertRaisesRegex(SystemExit, "different build inputs"):

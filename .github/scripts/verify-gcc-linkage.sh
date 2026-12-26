@@ -15,21 +15,23 @@ if [[ $# == 0 ]]; then
         printf '#!/bin/sh\nexec /usr/bin/%s "$@"\n' "$driver" > "$work/prefix/bin/$driver"
         chmod +x "$work/prefix/bin/$driver"
     done
-    PYTHONPATH=distribution/build python3 - "$work" <<'PY'
+    PYTHONPATH=distribution python3 - "$work" <<'PY'
 import platform
 import subprocess
 import sys
 from pathlib import Path
-from release import make_manifest, resolve, write_json
-from run import package
+from build.catalog import resolve
+from build.common import write_json
+from build.package import archive, make_manifest
 
 work = Path(sys.argv[1])
 spec = resolve("gcc", platform.machine() + "-unknown-linux-gnu")
 spec["release"]["version"] = subprocess.check_output(
     [work / "prefix/bin/gcc", "-dumpfullversion"], text=True
 ).strip()
-archive = package(work / "prefix", work, "component.tar.zst", 0, 1, 1)
-write_json(work / "manifest.json", make_manifest(spec, archive))
+artifact = work / "component.tar.zst"
+archive(work / "prefix", artifact, ["bin"], threads=1, level=1)
+write_json(work / "manifest.json", make_manifest(spec, artifact))
 PY
     set -- "$work/component.tar.zst"
 fi

@@ -101,7 +101,7 @@ func TestIntegrationReconfigureLifecycle(t *testing.T) {
 	p, root := itProject(t)
 
 	// Bootstrap: no build dir -> configure the multi-config tree.
-	if err := bootstrapIfUnconfigured(p, "", "", configureAuto); err != nil {
+	if _, err := bootstrapTree(p, "", "", configureAuto); err != nil {
 		t.Fatal(err)
 	}
 	dir := filepath.Join(root, "build")
@@ -238,10 +238,10 @@ func TestIntegrationLockedFailsInsteadOfHealing(t *testing.T) {
 	dir := filepath.Join(root, "build")
 
 	// Locked + nothing configured -> refuse to bootstrap.
-	if err := bootstrapIfUnconfigured(p, "", "", configureLocked); err == nil {
+	if _, err := bootstrapTree(p, "", "", configureLocked); err == nil {
 		t.Fatal("locked bootstrap must fail on an unconfigured project")
 	}
-	if err := bootstrapIfUnconfigured(p, "", "", configureAuto); err != nil {
+	if _, err := bootstrapTree(p, "", "", configureAuto); err != nil {
 		t.Fatal(err)
 	}
 
@@ -311,7 +311,7 @@ func TestIntegrationForeignProjectLeftAlone(t *testing.T) {
 	if !strings.Contains(string(cache), "FOREIGN_OPT:") {
 		t.Fatal("ensureConfigured wiped a foreign build dir's cache")
 	}
-	if err := bootstrapIfUnconfigured(p, "", "", configureAuto); err != nil {
+	if _, err := bootstrapTree(p, "", "", configureAuto); err != nil {
 		t.Fatal(err)
 	}
 }

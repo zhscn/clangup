@@ -34,7 +34,7 @@ fi
 
 source_dir=$(dirname "$(realpath "$0")")
 env -u LD_LIBRARY_PATH "$prefix/bin/g++" -std=c++20 -pthread -static-libstdc++ -static-libgcc \
-    "$source_dir/smoke.cc" -Wl,-Map,"$work/link.map" -o "$output"
+    "$source_dir/gcc-smoke.cc" -Wl,-Map,"$work/link.map" -o "$output"
 
 for library in libstdc++.a libgcc.a libgcc_eh.a; do
     found=false

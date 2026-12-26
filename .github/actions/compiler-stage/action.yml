@@ -1,5 +1,5 @@
-name: LLVM stage
-description: Build one stage using the target's input artifacts.
+name: Compiler stage
+description: Run a Clang or GCC stage and upload its output for this target.
 inputs:
   stage:
     description: Build stage to run
@@ -15,12 +15,15 @@ runs:
   using: composite
   steps:
     - name: Free disk space
-      if: runner.environment == 'github-hosted' && env.TARGET == 'aarch64-unknown-linux-gnu'
+      if: env.COMPONENT == 'clang' && runner.environment == 'github-hosted' && env.TARGET == 'aarch64-unknown-linux-gnu'
       shell: bash
       run: |
         sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL /usr/local/share/boost /usr/local/share/powershell /usr/lib/jvm /opt/microsoft || true
         docker image prune -af || true
-    - if: runner.os == 'macOS'
+    - if: runner.os == 'macOS' && env.COMPONENT == 'gcc'
+      shell: bash
+      run: brew install gcc@15 make gmp mpfr libmpc zstd gnu-tar
+    - if: runner.os == 'macOS' && env.COMPONENT == 'clang'
       shell: bash
       run: |
         export DEVELOPER_DIR=/Applications/Xcode_27.2.app/Contents/Developer
@@ -34,19 +37,16 @@ runs:
         registry: ghcr.io
         username: ${{ github.actor }}
         password: ${{ github.token }}
-    - name: Download LLVM source
-      shell: bash
-      run: python3 distribution/build/release.py "$COMPONENT" --download .cache/sources/llvm-project.tar.xz
     - name: Run ${{ inputs.stage }}
       shell: bash
       env:
         STAGE: ${{ inputs.stage }}
         BUILD_TYPE: ${{ inputs.build_type }}
-      run: bash .github/scripts/llvm-stage.sh
+      run: bash .github/scripts/compiler-stage.sh
     - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
       with:
         name: ${{ env.COMPONENT }}-${{ inputs.artifact }}-${{ env.TARGET }}
         path: out/stage/
         compression-level: 0
         if-no-files-found: error
-        retention-days: 14
+        retention-days: ${{ env.COMPONENT == 'gcc' && 7 || 14 }}
