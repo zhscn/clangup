@@ -25,7 +25,7 @@ class ReleaseTest(unittest.TestCase):
             catalog.TARGETS["libcxx"],
             set(catalog.SYSROOTS) | {"arm64-apple-darwin", "source"},
         )
-        for triple, root in catalog.SYSROOTS.items():
+        for triple, (root, *alternatives) in catalog.SYSROOTS.items():
             with self.subTest(target=triple):
                 spec = catalog.resolve("libcxx", triple)
                 self.assertEqual(spec["runtime_requirements"]["triple"], triple)
@@ -46,8 +46,15 @@ class ReleaseTest(unittest.TestCase):
                 )
                 self.assertNotEqual(abi["libc_version"], sysroot["release"]["version"])
                 self.assertEqual(spec["runtime_requirements"], sysroot["runtime_requirements"])
+                sdk = dict(spec["sdk"])
+                compatible = sdk.pop("compatible_sysroots", {})
+                self.assertEqual(set(compatible), set(alternatives))
+                for name, required in compatible.items():
+                    other = catalog.resolve(name, triple)
+                    self.assertEqual(required["version"], other["release"]["version"])
+                    self.assertEqual(required["abi"], other["sdk"]["abi"])
                 self.assertEqual(
-                    spec["sdk"],
+                    sdk,
                     {
                         "role": "runtime",
                         "abi": abi,
@@ -62,6 +69,21 @@ class ReleaseTest(unittest.TestCase):
             catalog.resolve("el7", "aarch64-unknown-linux-gnu")
         with self.assertRaises(SystemExit):
             catalog.resolve("clang", "x86_64-unknown-linux-musl")
+
+    def test_el8_supports_both_architectures_and_preserves_the_el7_runtime(self):
+        x86 = "x86_64-unknown-linux-gnu"
+        self.assertEqual(catalog.TARGETS["el8"], {x86, "aarch64-unknown-linux-gnu"})
+        self.assertEqual(catalog.TARGETS["el7"], {x86})
+        runtime = catalog.resolve("libcxx", x86)
+        self.assertEqual(runtime["sdk"]["sysroot"], "el7")
+        self.assertEqual(runtime["sdk"]["abi"]["libc_version"], "2.17")
+        for target in catalog.TARGETS["el8"]:
+            sdk = catalog.resolve("el8", target)
+            self.assertEqual(sdk["sdk"]["abi"]["libc_version"], "2.28")
+            self.assertEqual(sdk["sdk"]["abi"]["linux_uapi"], "4.18.0-348.el8")
+            packages = sdk["source"]["inputs"]
+            self.assertEqual(len(packages), 4)
+            self.assertTrue(all(n.endswith(f".el8.{target.split('-')[0]}.rpm") for n in packages))
 
     def test_sysroot_releases_are_independent_of_libc_and_kernel_headers(self):
         pins = common.load_json(common.ROOT / "releases.json")

@@ -58,7 +58,7 @@ The tests use the host C and C++ tools, CMake, GNU tar and Zstandard.
 Deploy the uploader with the component workflows authorized for their own release paths. Run the manual workflows on `main` in dependency order.
 
 1. Publish the [seed image](../docker/clangup-seed/README.md) for the revision in `docker/clangup-seed/version.env`. Build [Clang](llvm/README.md) with `clang-component.yml` using that image. [GCC](gcc/README.md) can publish independently with `gcc-component.yml`. Either initializes the index, which prefers Clang.
-2. Run `el7-component.yml`, `el8-component.yml` and `musl-component.yml`. The [Linux preparation script](sdk/prepare-linux.sh) verifies [source digests](sdk/sources.sha256) before unpacking target headers and libraries. Both musl targets install UAPI headers from the same Linux release with `make headers_install`, then use the published Clang to bootstrap target builtins. Each job links a C probe against the installed sysroot and runs it with that sysroot's loader.
+2. Run `el7-component.yml`, `el8-component.yml` and `musl-component.yml`. The [Linux preparation script](sdk/prepare-linux.sh) verifies [source digests](sdk/sources.sha256) before unpacking target headers and libraries. The EL8 release contains x86-64 and AArch64 archives. EL7 targets x86-64. Both musl targets install UAPI headers from the same Linux release with `make headers_install`, then use the published Clang to bootstrap target builtins. Each job links a C probe against the installed sysroot and runs it with that sysroot's loader.
 3. Run `libcxx-component.yml`. The [SDK build](build/sdk.py) installs the pinned compiler and sysroots. The [Linux build](sdk/build-linux.sh) produces static and shared C++ libraries, compiler-rt and CPU OpenMP for four targets. The [configuration checks](checks/verify-config.sh) exercise both linkages on each architecture. The [Apple Silicon build](sdk/build-macos.sh) uses the runner SDK and builds static libc++ and libomp. Both include standard module sources.
 4. Build [Ninja and patched CMake](../tools/README.md) with `cmk toolchain clang --runtime libcxx`. The Linux Ninja workflow selects the EL7 sysroot for x86-64 and EL8 for AArch64. It bootstraps on Ubuntu and runs the packaged binaries in CentOS containers.
 
@@ -195,7 +195,7 @@ the manifest digest. Compatibility can differ across targets of one release.
 | `sdk.role` | Fields used by a resolver |
 | --- | --- |
 | `compiler` | `driver` identifies the driver family on the execution host. |
-| `runtime` | `compiler` and `compiler_version` select a compatible compiler. `linkages` lists the supported C++ runtime linkages. On Linux, `sysroot` and `sysroot_version` identify the matching packaged sysroot. |
+| `runtime` | `compiler` and `compiler_version` select a compatible compiler. `linkages` lists the supported C++ runtime linkages. On Linux, `sysroot` and `sysroot_version` identify the build sysroot. `compatible_sysroots` lists additional tested snapshots by component name. |
 | `runtime_source` | `compiler` and `compiler_version` identify the compiler for the source recipe. The artifact target is `source`. |
 | `sysroot` | The component, snapshot version and target identify the headers, libraries and startup files. |
 
@@ -205,11 +205,19 @@ snapshot for a change to the target inputs. Reserve the final revision for
 repackaging the same snapshot. Pin the exact revision and both digests in
 the consuming workspace.
 
-A Linux runtime and its sysroot share the same `sdk.abi`. This object records
+A Linux runtime and its build sysroot share the same `sdk.abi`. This object records
 `libc`, `libc_version`, `linux_uapi`, `cpu_isa` and `interpreter`. Distribution
 packages also specify `distribution` and `distribution_version`. The catalog
 uses these values for the target's `runtime_requirements`. A compiler's
 requirements describe the execution host.
+
+For each Linux triple, the [catalog](build/catalog.py) lists the runtime
+build sysroot first. The x86-64 GNU runtime builds on EL7 and also supports
+EL8. The release job links and runs static and shared C++ probes with both
+sysroots. Each entry in `sdk.compatible_sysroots` records the additional
+sysroot's `version` and `abi`. The resolver checks both against the selected
+sysroot. Audit the executable against that sysroot, since its use of newer
+libc functions can raise its deployment requirement.
 
 To update Linux headers, pin the matching kernel-headers RPM or a Linux
 source archive in [sources.sha256](sdk/sources.sha256) and set `linux_uapi`

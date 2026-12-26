@@ -137,6 +137,8 @@ func TestRuntimeContract(t *testing.T) {
 		t.Skip("Linux x86 host")
 	}
 	b := abi.Baseline{Libc: "glibc", LibcVersion: "2.17", CPU: "x86-64", LinuxUAPI: "3.10.0-1160.el7", Interpreter: "/lib64/ld-linux-x86-64.so.2"}
+	el8 := b
+	el8.LibcVersion, el8.LinuxUAPI = "2.28", "4.18.0-348.el8"
 	sdk := toolchain.SDKContract{ABI: &b, Role: "runtime", Compiler: "clang", CompilerVersion: "23.1.8", Sysroot: "el7", SysrootVersion: "2026.12.1", Linkages: []string{"shared"}}
 	resolve := func(name, triple string) (*ResolveResult, error) {
 		r := &ResolveResult{Component: name, Target: triple, Version: "23.1.8", Release: 2, Install: &InstallResult{Prefix: "/sdk/" + name}}
@@ -144,6 +146,9 @@ func TestRuntimeContract(t *testing.T) {
 		case "libcxx":
 			r.SDK = &sdk
 			r.Version = "1.0.0"
+		case "el8":
+			r.SDK = &toolchain.SDKContract{Role: "sysroot", ABI: &el8}
+			r.Version = "2026.12.1"
 		case "el7":
 			r.SDK = &toolchain.SDKContract{Role: "sysroot", ABI: &b}
 			r.Version = "2026.12.1"
@@ -170,5 +175,30 @@ func TestRuntimeContract(t *testing.T) {
 			t.Fatalf("accepted incompatible contract %+v", sdk)
 		}
 		sdk = before
+	}
+
+	cfg.Sysroot = "el8"
+	if _, err := Configure(cfg, resolve); err == nil {
+		t.Fatal("accepted undeclared EL8 compatibility")
+	}
+	expected := el8
+	sdk.CompatibleSysroots = map[string]toolchain.SysrootRequirement{
+		"el8": {Version: "2026.12.1", ABI: &expected},
+	}
+	alt, err := Configure(cfg, resolve)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if v.ID == alt.ID || !slices.Contains(alt.CompileFlags, "--sysroot=/sdk/el8") || !slices.Contains(alt.LinkFlags, "--sysroot=/sdk/el8") {
+		t.Fatalf("EL8 used the wrong toolchain configuration: %+v", alt)
+	}
+	el8.LinuxUAPI = b.LinuxUAPI
+	if _, err := Configure(cfg, resolve); err == nil {
+		t.Fatal("accepted the wrong EL8 ABI")
+	}
+	el8 = expected
+	sdk.CompatibleSysroots["el8"] = toolchain.SysrootRequirement{Version: "2030.1.1", ABI: &expected}
+	if _, err := Configure(cfg, resolve); err == nil {
+		t.Fatal("accepted the wrong EL8 snapshot")
 	}
 }

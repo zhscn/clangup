@@ -94,9 +94,21 @@ A selector such as `el7@2026.12.1-1` pins a sysroot snapshot and its packaging r
 | Target | Sysroot | C library | Linux UAPI | CPU |
 | --- | --- | --- | --- | --- |
 | `x86_64-unknown-linux-gnu` | `el7` | glibc 2.17 | 3.10.0-1160.el7 | x86-64 |
+| `x86_64-unknown-linux-gnu` | `el8` | glibc 2.28 | 4.18.0-348.el8 | x86-64 |
 | `aarch64-unknown-linux-gnu` | `el8` | glibc 2.28 | 4.18.0-348.el8 | armv8-a |
 | `x86_64-unknown-linux-musl` | `musl` | musl 1.2.5 | 6.12.1 | x86-64 |
 | `aarch64-unknown-linux-musl` | `musl` | musl 1.2.5 | 6.12.1 | armv8-a |
+
+For x86-64 GNU targets, choose `el7` when the program must run on glibc
+2.17. Choose `el8` for the glibc 2.28 API and EL8 kernel headers. Both
+use the same libc++ package built on EL7. Omitting `--sysroot` on a native
+build leaves the system headers and C library to the host.
+
+```sh
+cmk toolchain clang --runtime libcxx --target x86_64-unknown-linux-gnu --sysroot el8
+```
+
+To cross-compile for AArch64, select its EL8 archive with the target triple.
 
 ```sh
 target=aarch64-unknown-linux-gnu

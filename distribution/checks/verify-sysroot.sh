@@ -5,8 +5,9 @@ root=${2:?installed sysroot}
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 lib=""
+sysroot_name=${3:?sysroot component}
 source "$(dirname "$0")/run-linux.sh"
-read -r libc version loader_path kernel cpu < <(bash "$checks/baseline.sh" "$target")
+read -r libc version loader_path kernel cpu < <(bash "$checks/baseline.sh" "$target" "$sysroot_name")
 test -x "$root$loader_path"
 flags=("${interpreter[@]}" "-march=$cpu" "-DEXPECT_UAPI=KERNEL_VERSION(${kernel//./,})" "-DEXPECT_GLIBC=\"$version\"")
 if [[ $libc == musl ]]; then

@@ -16,17 +16,18 @@ HOSTS = {
 }
 
 
+# Build libc++ against the first sysroot and verify it against every entry.
 SYSROOTS = {
-    "x86_64-unknown-linux-gnu": "el7",
-    "aarch64-unknown-linux-gnu": "el8",
-    "x86_64-unknown-linux-musl": "musl",
-    "aarch64-unknown-linux-musl": "musl",
+    "x86_64-unknown-linux-gnu": ("el7", "el8"),
+    "aarch64-unknown-linux-gnu": ("el8",),
+    "x86_64-unknown-linux-musl": ("musl",),
+    "aarch64-unknown-linux-musl": ("musl",),
 }
 TARGETS = {
     **{name: set(HOSTS) for name in COMPILERS},
     **{
-        name: {t for t, root in SYSROOTS.items() if name == root}
-        for name in dict.fromkeys(SYSROOTS.values())
+        name: {t for t, roots in SYSROOTS.items() if name in roots}
+        for name in sorted({name for roots in SYSROOTS.values() for name in roots})
     },
     "libcxx": set(HOSTS) | set(SYSROOTS) | {"source"},
 }
@@ -117,8 +118,11 @@ def resolve_patches(patches_by_os: dict, os_name: str) -> list[dict]:
     return patches
 
 
-def linux_abi(triple: str, pins: dict) -> dict:
-    root = pins["sysroots"][SYSROOTS[triple]]
+def linux_abi(triple: str, pins: dict, component: str = "") -> dict:
+    roots = SYSROOTS[triple]
+    if component and component not in roots:
+        fail(f"unsupported {component} target {triple}")
+    root = pins["sysroots"][component or roots[0]]
     arch = triple.split("-")[0]
     musl = triple.endswith("-musl")
     if root["libc"] != ("musl" if musl else "glibc"):
@@ -149,11 +153,12 @@ def sysroot_inputs(triple: str, abi: dict) -> dict:
     else:
         if abi["distribution"] != "centos":
             fail("expected CentOS RPMs")
+        major = abi["distribution_version"].split(".")[0]
         for package in ("glibc", "glibc-devel", "glibc-headers"):
             matches = [
                 n
                 for n in sources
-                if n.startswith(f"{package}-{version}-") and n.endswith(f".{arch}.rpm")
+                if n.startswith(f"{package}-{version}-") and n.endswith(f".el{major}.{arch}.rpm")
             ]
             if len(matches) != 1:
                 fail(f"expected one {package} {version} RPM for {arch}")
@@ -203,13 +208,22 @@ def sdk_spec(component: str, triple: str, pins: dict) -> dict:
     ]
     if linux:
         requirements.update(os="linux", arch=triple.split("-")[0])
-        root = SYSROOTS[triple]
-        abi = sdk["abi"] = linux_abi(triple, pins)
+        roots = SYSROOTS[triple]
+        root = roots[0] if binary else component
+        abi = sdk["abi"] = linux_abi(triple, pins, root)
         requirements["libc"] = {"name": abi["libc"], "min_version": abi["libc_version"]}
         requirements["cpu_isa"] = abi["cpu_isa"]
         if binary:
             source["sysroot"] = release_id(root, pins)
             sdk.update(sysroot=root, sysroot_version=source["sysroot"]["version"])
+            if roots[1:]:
+                sdk["compatible_sysroots"] = {
+                    name: {
+                        "version": release_id(name, pins)["version"],
+                        "abi": linux_abi(triple, pins, name),
+                    }
+                    for name in roots[1:]
+                }
         else:
             source["inputs"] = sysroot_inputs(triple, abi)
             if "distribution_version" in abi:

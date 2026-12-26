@@ -9,10 +9,11 @@ inputs=${5:?verified source list}
 if [[ $target == *-musl ]]; then export PATH="${CLANGUP_PREFIX:?}/bin:$PATH"; fi
 arch=${target%%-*}
 version=${6:-}
-case "$arch" in
-    x86_64) base=https://vault.centos.org/${version}/os/x86_64/Packages ;;
-    aarch64) base=https://vault.centos.org/${version}/BaseOS/aarch64/os/Packages ;;
-    *) exit 1 ;;
+case "$version" in
+    7.*) base="https://vault.centos.org/$version/os/$arch/Packages" ;;
+    8.*) base="https://vault.centos.org/$version/BaseOS/$arch/os/Packages" ;;
+    "") ;; # musl uses upstream source archives.
+    *) echo "Unsupported CentOS release: $version" >&2; exit 1 ;;
 esac
 mkdir -p "$cache" "$work"
 mkdir "$root"

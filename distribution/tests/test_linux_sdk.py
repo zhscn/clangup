@@ -125,6 +125,59 @@ class LinuxSDKTest(unittest.TestCase):
         self.assertNotEqual(result.returncode, 0)
         self.assertIn(f"uses interpreter /wrong/loader, expected {loader}", result.stderr)
 
+    def test_elf_baseline_follows_the_selected_x86_sysroot(self):
+        subprocess.run(
+            ["cc", "-x", "c", "-c", "-", "-o", "example.o"],
+            input=(
+                'asm(".symver memfd_create,memfd_create@GLIBC_2.27");\n'
+                "extern int memfd_create(const char *, unsigned int);\n"
+                'int example(void) { return memfd_create("file", 0); }\n'
+            ),
+            text=True,
+            cwd=self.work,
+            check=True,
+        )
+        archive = self.work / "libexample.a"
+        subprocess.run(["ar", "rcs", archive, "example.o"], cwd=self.work, check=True)
+        verify = ["bash", CHECKS / "verify-elf.sh"]
+        subprocess.run([*verify, "--sysroot", "el8", TARGET, archive], check=True)
+        for args in ([], ["--sysroot", "el7"]):
+            result = subprocess.run(
+                [*verify, *args, TARGET, archive], check=False, capture_output=True, text=True
+            )
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn("requires glibc 2.27, target limit is 2.17", result.stderr)
+
+    def test_el8_baseos_path_on_x86(self):
+        curl = self.work / "curl"
+        curl.write_text('#!/bin/bash\necho "${!#}" >&2\nexit 18\n')
+        curl.chmod(0o755)
+        inputs = self.work / "sources.sha256"
+        inputs.write_text(f"{'0' * 64}  example.rpm\n")
+        for release, path in (
+            ("7.9.2009", "os/x86_64"),
+            ("8.5.2111", "BaseOS/x86_64/os"),
+        ):
+            result = subprocess.run(
+                [
+                    "bash",
+                    ROOT / "sdk/prepare-linux.sh",
+                    TARGET,
+                    "root-" + release,
+                    "build",
+                    "cache",
+                    inputs,
+                    release,
+                ],
+                cwd=self.work,
+                env={**os.environ, "PATH": f"{self.work}:{os.environ['PATH']}"},
+                check=False,
+                capture_output=True,
+                text=True,
+            )
+            self.assertEqual(result.returncode, 18, result.stderr)
+            self.assertIn(f"/{release}/{path}/Packages/example.rpm", result.stderr)
+
     def test_kernel_download_uses_the_pinned_major_version(self):
         curl = self.work / "bin/curl"
         curl.parent.mkdir()

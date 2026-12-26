@@ -34,7 +34,24 @@ func ValidateManifest(release *Release, artifact *Artifact, manifest *Manifest) 
 	return nil
 }
 
+func (sdk SDKContract) SysrootFor(component string) (SysrootRequirement, bool) {
+	if component == sdk.Sysroot {
+		return SysrootRequirement{Version: sdk.SysrootVersion, ABI: sdk.ABI}, true
+	}
+	root, ok := sdk.CompatibleSysroots[component]
+	return root, ok
+}
+
 func (sdk SDKContract) validate(component, target string) error {
+	for name, root := range sdk.CompatibleSysroots {
+		if sdk.Role != "runtime" || sdk.Sysroot == name || KindOf(name) != Sysroot || !Supports(name, target) ||
+			strings.Contains(name, "@") || root.Version == "" || root.ABI == nil {
+			return fmt.Errorf("invalid SDK compatibility entry %q for %s", name, target)
+		}
+		if err := root.ABI.Validate(target); err != nil {
+			return err
+		}
+	}
 	kind := KindOf(component)
 	role := string(kind)
 	switch kind {

@@ -7,9 +7,14 @@ if [[ ${1:-} == --glibc-only ]]; then
     glibc_only=true
     shift
 fi
+sysroot=""
+if [[ ${1:-} == --sysroot ]]; then
+    sysroot=${2:?sysroot component}
+    shift 2
+fi
 target=${1:?target triple}
 shift
-read -r libc max loader _ < <(bash "$(dirname "$0")/baseline.sh" "$target")
+read -r libc max loader _ < <(bash "$(dirname "$0")/baseline.sh" "$target" "$sysroot")
 if [[ $libc == musl ]]; then max=0; fi
 if $glibc_only && [[ $max == 0 ]]; then
     echo "--glibc-only requires a glibc target" >&2

@@ -18,6 +18,8 @@ for driver in "$cc" "$cxx"; do
     test "$("$driver" --print-runtime-dir)" -ef "$view/runtime/resource/lib/$target"
 done
 
+sysroot_name=${5:-}
+sysroot_name=${sysroot_name%%@*}
 source "$checks/run-linux.sh"
 cat > example.cc <<'CPP'
 #include <stdexcept>
@@ -77,10 +79,10 @@ if [[ $linkage == shared ]]; then
     fi
     for flag in "${flags[@]}"; do
         "$cxx" -x c++ "$flag" profile.c "${interpreter[@]}" -o instrumented
-        bash "$checks/verify-elf.sh" "$target" instrumented
+        "${verify_elf[@]}" instrumented
     done
     "$cc" -fsanitize=address -shared-libasan profile.c "${interpreter[@]}" -o shared-asan
-    bash "$checks/verify-elf.sh" "$target" shared-asan
+    "${verify_elf[@]}" shared-asan
     # libFuzzer intercepts libc signal handlers through the dynamic loader.
     echo 'extern "C" int LLVMFuzzerTestOneInput(const unsigned char*, __SIZE_TYPE__) { return 0; }' > fuzz.cc
     "$cxx" -fsanitize=fuzzer fuzz.cc "${interpreter[@]}" -o fuzz

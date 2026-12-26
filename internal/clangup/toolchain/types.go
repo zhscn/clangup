@@ -44,16 +44,22 @@ type Artifact struct {
 	Manifest Object `json:"manifest"`
 }
 
+type SysrootRequirement struct {
+	Version string        `json:"version"`
+	ABI     *abi.Baseline `json:"abi"`
+}
+
 // SDKContract describes compatible inputs independently of the build host and package revision.
 type SDKContract struct {
-	ABI             *abi.Baseline `json:"abi,omitempty"`
-	Driver          string        `json:"driver,omitempty"`
-	Role            string        `json:"role"`
-	Compiler        string        `json:"compiler,omitempty"`
-	CompilerVersion string        `json:"compiler_version,omitempty"`
-	Sysroot         string        `json:"sysroot,omitempty"`
-	SysrootVersion  string        `json:"sysroot_version,omitempty"`
-	Linkages        []string      `json:"linkages,omitempty"`
+	ABI                *abi.Baseline                 `json:"abi,omitempty"`
+	Driver             string                        `json:"driver,omitempty"`
+	Role               string                        `json:"role"`
+	Compiler           string                        `json:"compiler,omitempty"`
+	CompilerVersion    string                        `json:"compiler_version,omitempty"`
+	Sysroot            string                        `json:"sysroot,omitempty"`
+	SysrootVersion     string                        `json:"sysroot_version,omitempty"`
+	CompatibleSysroots map[string]SysrootRequirement `json:"compatible_sysroots,omitempty"`
+	Linkages           []string                      `json:"linkages,omitempty"`
 }
 
 type Manifest struct {

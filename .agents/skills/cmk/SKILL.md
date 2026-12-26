@@ -190,8 +190,9 @@ use `clangup list --remote [component]`.
 
 Use `cmk new app --toolchain clang --runtime libcxx` to generate a managed
 LLVM configuration. For Linux cross builds, set `target`, `runtime: libcxx`
-and the matching `sysroot` in the host's compiler mapping. Use `el7` for
-x86-64 glibc, `el8` for ARM64 glibc and `musl` for either musl target.
+and the matching `sysroot` in the host's compiler mapping. For x86-64, use
+`el7` for glibc 2.17 or `el8` for glibc 2.28. ARM64 uses `el8` for glibc.
+Use `musl` on either architecture for musl.
 Read `sdk.abi` from the sysroot manifest for libc, UAPI, CPU and loader
 requirements. The sysroot version identifies the snapshot. Check the linked
 Linux ELF with `clangup audit --target "$target" --sysroot "$selector" ./app`.

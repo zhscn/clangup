@@ -17,6 +17,10 @@ else
     interpreter=("-Wl,--dynamic-linker=$loader")
 fi
 
+verify_elf=(bash "$checks/verify-elf.sh")
+if [[ -n ${sysroot_name:-} ]]; then verify_elf+=(--sysroot "$sysroot_name"); fi
+verify_elf+=("$target")
+
 run_target() {
     local actual
     actual=$(LC_ALL=C readelf -lW "$1" | sed -n 's/.*\[Requesting program interpreter: \(.*\)\]/\1/p') || return 1
@@ -24,6 +28,6 @@ run_target() {
         echo "$1 uses interpreter ${actual:-<none>}, expected ${loader:-<none>}" >&2
         return 1
     fi
-    bash "$checks/verify-elf.sh" "$target" "$1" || return 1
+    "${verify_elf[@]}" "$1" || return 1
     LD_LIBRARY_PATH="${lib:+$lib:}$paths" "$@"
 }

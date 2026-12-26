@@ -148,14 +148,18 @@ func Configure(c Config, resolve func(string, string) (*ResolveResult, error)) (
 				return nil, fmt.Errorf("%s does not support %s linkage", v.Runtime.ExactSelector(), v.Linkage)
 			}
 			if root := v.Sysroot; root != nil {
-				if root.Component != sdk.Sysroot || root.Version != sdk.SysrootVersion {
-					return nil, fmt.Errorf("%s requires sysroot %s@%s, got %s", v.Runtime.ExactSelector(), sdk.Sysroot, sdk.SysrootVersion, root.ExactSelector())
+				expected, ok := sdk.SysrootFor(root.Component)
+				if !ok {
+					return nil, fmt.Errorf("%s does not support sysroot %s", v.Runtime.ExactSelector(), root.ExactSelector())
+				}
+				if root.Version != expected.Version {
+					return nil, fmt.Errorf("%s requires sysroot %s@%s, got %s", v.Runtime.ExactSelector(), root.Component, expected.Version, root.ExactSelector())
 				}
 				var baseline *abi.Baseline
 				if root.SDK != nil {
 					baseline = root.SDK.ABI
 				}
-				if !sdk.ABI.Equal(baseline) {
+				if !expected.ABI.Equal(baseline) {
 					return nil, fmt.Errorf("%s and %s have inconsistent Linux ABI metadata", v.Runtime.ExactSelector(), root.ExactSelector())
 				}
 			}

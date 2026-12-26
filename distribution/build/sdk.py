@@ -151,12 +151,20 @@ def verify_linux(
     args, spec: dict, env: dict, root: str, installed: str, toolchain: list[str]
 ) -> str:
     target = args.target
-    sysroot = selector(spec["source"]["sysroot"])
-    configured = [*toolchain, "--target", target, "--sysroot", sysroot]
-    for linkage in ("static", "shared"):
-        view = output(env, *configured, "--linkage", linkage)
-        probe = ["bash", CHECKS / "verify-config.sh", view, target, linkage, root, sysroot]
-        run(probe, env=env)
+
+    def verify_linkage(sysroot: str, directory: str) -> list[str]:
+        configured = [*toolchain, "--target", target, "--sysroot", sysroot]
+        for linkage in ("static", "shared"):
+            view = output(env, *configured, "--linkage", linkage)
+            probe = ["bash", CHECKS / "verify-config.sh", view, target, linkage, directory, sysroot]
+            run(probe, env=env)
+        return configured
+
+    configured = verify_linkage(selector(spec["source"]["sysroot"]), root)
+    for name in spec["sdk"].get("compatible_sysroots", {}):
+        release = release_id(name, load_json(ROOT / "releases.json"))
+        directory, _ = install(env, release, target)
+        verify_linkage(selector(release), directory)
     if target.endswith("-musl"):
         return output(env, *configured)
 
@@ -177,7 +185,7 @@ def verify(args, spec: dict, env: dict, prefix: Path, root: str | None) -> None:
         run(["diff", "-r", prefix, installed])
         return
     if args.component != "libcxx":
-        run(["bash", CHECKS / "verify-sysroot.sh", target, installed], env=env)
+        run(["bash", CHECKS / "verify-sysroot.sh", target, installed, args.component], env=env)
         return
 
     toolchain = [

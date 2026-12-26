@@ -53,7 +53,7 @@ func Supports(component, target string) bool {
 	case "el7":
 		return target == x
 	case "el8":
-		return target == a
+		return gnu
 	case "musl":
 		return musl
 	}
