@@ -515,6 +515,8 @@ def validate_libcxx_layout(prefix: Path, target: str) -> None:
             ),
         )
         validate_compiler_rt(prefix / "resource", target)
+        if target.endswith("-gnu"):
+            require_files(prefix / "resource/lib" / target, ("libclang_rt.msan.a",))
     require_files(lib, ("libc++.a", "libc++.modules.json", "libomp.a"))
     require_files(include, ("c++/v1/__config_site",))
     require_files(
@@ -961,7 +963,7 @@ def write_target_output(output: Path, spec: dict, artifact: Path, build: dict) -
         output / "build-info.json",
         {
             **build,
-            "inputs_sha256": inputs_digest(spec),
+            "inputs_sha256": inputs_digest(spec, build.get("components")),
             "artifact_sha256": manifest["artifact"]["sha256"],
             "source": spec["source"],
             "optimization": spec["optimization"],

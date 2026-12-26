@@ -124,7 +124,7 @@ jobs:
             echo "SDKROOT=$(xcrun --sdk macosx --show-sdk-path)" >> "$GITHUB_ENV"
           else
             sudo apt-get update
-            sudo apt-get install -y rpm2cpio cpio ninja-build zstd
+            sudo apt-get install -y rpm2cpio cpio ninja-build zstd rsync flex bison
           fi
           python3 -m venv "$RUNNER_TEMP/tools"
           "$RUNNER_TEMP/tools/bin/pip" install cmake==4.5.2

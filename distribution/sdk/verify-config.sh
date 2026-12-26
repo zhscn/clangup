@@ -7,6 +7,7 @@ linkage=${3:?linkage}
 root=${4:?sysroot}
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
+sdk=$(realpath "$(dirname "$0")")
 cd "$work"
 
 cc="$view/bin/$target-clang"
@@ -17,16 +18,7 @@ for driver in "$cc" "$cxx"; do
     test "$("$driver" --print-runtime-dir)" -ef "$view/runtime/resource/lib/$target"
 done
 
-run_target() {
-    if [[ $linkage == static ]]; then
-        "$@"
-    elif [[ $target == *-musl ]]; then
-        "$root/usr/lib/libc.so" --library-path "$lib" "$@"
-    else
-        LD_LIBRARY_PATH="$lib" "$@"
-    fi
-}
-
+source "$sdk/run-linux.sh"
 cat > example.cc <<'CPP'
 #include <stdexcept>
 #include <omp.h>
@@ -42,14 +34,14 @@ omp=(-fopenmp)
 if [[ $linkage == static ]]; then
     omp+=(-static-openmp)
 fi
-"$cxx" -std=c++20 "${omp[@]}" example.cc -o example
+"$cxx" -std=c++20 "${omp[@]}" example.cc "${interpreter[@]}" -o example
 OMP_DYNAMIC=FALSE run_target ./example
 
 echo 'int main(void) { return 0; }' > profile.c
-"$cc" -fprofile-instr-generate -fcoverage-mapping profile.c -o profile
+"$cc" -fprofile-instr-generate -fcoverage-mapping profile.c "${interpreter[@]}" -o profile
 LLVM_PROFILE_FILE="$work/probe.profraw" run_target ./profile
 test -s probe.profraw
-"$cxx" -x c++ -fsanitize=undefined profile.c -o ubsan
+"$cxx" -x c++ -fsanitize=undefined profile.c "${interpreter[@]}" -o ubsan
 run_target ./ubsan
 
 if [[ $linkage == shared ]]; then
@@ -60,11 +52,13 @@ if [[ $linkage == shared ]]; then
         flags+=(-fmemory-profile)
     fi
     for flag in "${flags[@]}"; do
-        "$cxx" -x c++ "$flag" profile.c -o instrumented
+        "$cxx" -x c++ "$flag" profile.c "${interpreter[@]}" -o instrumented
+        bash "$sdk/verify-elf.sh" "$target" instrumented
     done
-    "$cc" -fsanitize=address -shared-libasan profile.c -o shared-asan
+    "$cc" -fsanitize=address -shared-libasan profile.c "${interpreter[@]}" -o shared-asan
+    bash "$sdk/verify-elf.sh" "$target" shared-asan
     # libFuzzer intercepts libc signal handlers through the dynamic loader.
     echo 'extern "C" int LLVMFuzzerTestOneInput(const unsigned char*, __SIZE_TYPE__) { return 0; }' > fuzz.cc
-    "$cxx" -fsanitize=fuzzer fuzz.cc -o fuzz
+    "$cxx" -fsanitize=fuzzer fuzz.cc "${interpreter[@]}" -o fuzz
     run_target ./fuzz -runs=1
 fi

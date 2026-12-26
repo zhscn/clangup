@@ -3,7 +3,7 @@ import unittest
 from pathlib import Path
 
 from assemble import assemble
-from release import TARGETS, load_json, resolve, write_json
+from release import TARGETS, load_json, resolve, verify_package, write_json
 from run import write_target_output
 from verify_reuse import verify
 
@@ -61,6 +61,41 @@ class PackageTest(unittest.TestCase):
     def test_rejects_wrong_commit(self):
         with self.assertRaisesRegex(SystemExit, "commit"):
             verify("clang", self.targets, "def")
+
+    def test_runtime_requires_the_pinned_host_and_target_inputs(self):
+        target = "x86_64-unknown-linux-musl"
+        spec = resolve("libcxx", target)
+        components = {
+            key: {
+                **spec["source"][key],
+                "target": triple,
+                "manifest_sha256": "a" * 64,
+                "artifact_sha256": "b" * 64,
+            }
+            for key, triple in [("compiler", self.linux.name), ("sysroot", target)]
+        }
+        build = {
+            "commit": "abc",
+            "environment": "linux",
+            "bootstrap": {"kind": "clang"},
+            "components": components,
+        }
+        archive = self.linux / "component.tar.zst"
+        write_target_output(self.linux, spec, archive, build)
+        verify_package(self.linux, spec, "abc")
+        info = load_json(self.linux / "build-info.json")
+        info["components"]["sysroot"]["artifact_sha256"] = "c" * 64
+        write_json(self.linux / "build-info.json", info)
+        with self.assertRaisesRegex(SystemExit, "different build inputs"):
+            verify_package(self.linux, spec, "abc")
+        components["compiler"]["target"] = target
+        write_target_output(self.linux, spec, archive, build)
+        with self.assertRaisesRegex(SystemExit, "compiler pin"):
+            verify_package(self.linux, spec, "abc")
+        del components["compiler"]
+        write_target_output(self.linux, spec, archive, build)
+        with self.assertRaisesRegex(SystemExit, "compiler pin"):
+            verify_package(self.linux, spec, "abc")
 
     def test_rejects_changed_source(self):
         path = self.linux / "build-info.json"

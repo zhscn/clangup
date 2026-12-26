@@ -152,30 +152,70 @@ def resolve_patches(patches_by_os: dict, os_name: str) -> list[dict]:
     return patches
 
 
+def sysroot_inputs(triple: str) -> dict:
+    arch = triple.split("-")[0]
+    inputs = {}
+    for line in (ROOT / "sdk/sources.sha256").read_text().splitlines():
+        sha, name = line.split()
+        if triple.endswith("-musl"):
+            selected = name.startswith(("linux-", "musl-"))
+        else:
+            selected = name.endswith(f".{arch}.rpm")
+        if selected:
+            inputs[name] = sha
+    return inputs
+
+
 def sdk_spec(component: str, triple: str) -> dict:
     if triple not in ARTIFACTS.get(component, set()):
         fail(f"unsupported {component} target {triple}")
     pins = load_json(ROOT / "releases.json")
+    linux = triple in SYSROOTS
+    binary = component == "libcxx" and triple != "source"
+    requirements = {"os": "any", "arch": "any", "triple": triple}
     source = {}
-    if triple == "source":
-        host = {"os": "any", "arch": "any"}
-        source["builder"] = sha256_file(ROOT / "sdk/build-linux.sh")
-    elif triple in SYSROOTS:
+    files = ["sdk/ci.sh", "build/sdk.py", "build/run.py", "build/release.py"]
+    if linux:
+        requirements.update(os="linux", arch=triple.split("-")[0])
         root = SYSROOTS[triple]
-        source["sysroot"] = {"component": root, **pins["sysroots"][root]}
-        source["inputs"] = sha256_file(ROOT / "sdk/sources.sha256")
-        host = {"os": "linux", "arch": triple.split("-")[0]}
-    else:
-        host = {"os": "macos", "arch": "aarch64"}
-    if component == "libcxx":
+        if binary:
+            source["sysroot"] = {"component": root, **pins["sysroots"][root]}
+            requirements["libc"] = {
+                "name": "musl" if root == "musl" else "glibc",
+                "min_version": pins["sysroots"][root]["version"].removesuffix(".0"),
+            }
+        else:
+            source["inputs"] = sysroot_inputs(triple)
+            files.append("sdk/prepare-linux.sh")
+    elif binary:
+        requirements = resolve("clang", triple)["runtime_requirements"]
+    if component in ("libcxx", "musl"):
         llvm = release_pins("clang")
+        os_name = "macos" if triple.endswith("-darwin") else "linux"
+        source.update(
+            llvm=llvm["sha256"],
+            patches=resolve_patches(pins["runtime_patches"], os_name),
+        )
+        if triple != "source":
+            source["compiler"] = {
+                "component": "clang",
+                "version": llvm["version"],
+                "release": llvm["releases"]["clang"],
+            }
+        if os_name == "macos":
+            files.extend(["llvm/build-macos-libcxx.sh", "llvm/libcxx-macos.cmake"])
+        else:
+            files.append("sdk/build-linux.sh")
+            if component == "libcxx":
+                files.append("sdk/prepare-source.sh")
+    source["scripts"] = {path: sha256_file(ROOT / path) for path in files}
+    if component == "libcxx":
         release = {"version": llvm["version"], "release": llvm["releases"]["libcxx"]}
-        source.update(llvm=llvm["sha256"], compiler=llvm["releases"]["clang"])
     else:
         release = pins["sysroots"][component]
     return {
         "release": {"component": component, **release},
-        "runtime_requirements": {**host, "triple": triple},
+        "runtime_requirements": requirements,
         "source": source,
         "driver_requirements": {"external_components": []},
         "driver": {},
@@ -227,8 +267,9 @@ def resolve(component: str, triple: str) -> dict:
     }
 
 
-def inputs_digest(spec: dict) -> str:
-    return hashlib.sha256(canonical_json(spec)).hexdigest()
+def inputs_digest(spec: dict, components: dict | None = None) -> str:
+    inputs = {**spec, "components": components} if components else spec
+    return hashlib.sha256(canonical_json(inputs)).hexdigest()
 
 
 def make_manifest(spec: dict, artifact: Path) -> dict:
@@ -257,8 +298,26 @@ def verify_package(directory: Path, spec: dict, commit: str | None = None) -> di
     info = load_json(directory / "build-info.json")
     if commit is not None and info.get("commit") != commit:
         fail(f"{triple}: unexpected build commit")
+    components = info.get("components", {})
+    if commit and spec["release"]["component"] not in COMPONENTS:
+        if not info.get("environment") or not info.get("bootstrap"):
+            fail(f"{triple}: missing SDK build environment")
+        for key in ("compiler", "sysroot"):
+            expected = spec["source"].get(key)
+            if expected:
+                pin = components.get(key, {})
+                target = triple if key == "sysroot" else triple.replace("-musl", "-gnu")
+                if (
+                    any(pin.get(k) != v for k, v in expected.items())
+                    or pin.get("target") != target
+                    or any(
+                        not re.fullmatch("[a-f0-9]{64}", pin.get(d, ""))
+                        for d in ("artifact_sha256", "manifest_sha256")
+                    )
+                ):
+                    fail(f"{triple}: incorrect {key} pin")
     if (
-        info.get("inputs_sha256") != inputs_digest(spec)
+        info.get("inputs_sha256") != inputs_digest(spec, components)
         or info.get("source") != spec["source"]
         or info.get("optimization") != spec["optimization"]
     ):

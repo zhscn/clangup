@@ -103,6 +103,8 @@ toolchain:
     linkage: static
 ```
 
+The EL7 and EL8 sysroots use the matching distribution headers. Both musl architectures use Linux 6.12.1 UAPI headers. A declaration in those headers can describe a system call missing from an older deployment kernel.
+
 Linux uses LLD for these configurations. The default `static` linkage embeds the C++ runtime. A glibc build still loads glibc dynamically. A static musl build links the complete program statically. With `--linkage shared`, deploy the matching shared libraries from `runtime/lib/<target>` and arrange the loader search path. A shared musl executable requires the target musl loader. Use one C++ ABI runtime across shared libraries that exchange C++ objects or exceptions.
 
 ### Build a Linux runtime from source
@@ -120,7 +122,7 @@ base=$(clangup ensure libcxx@23.1.8-1 --target "$target")
 bash "$src/build-linux.sh" "$target" "$root" "$PWD/msan" "$PWD/build-msan" --msan "$base"
 ```
 
-The script checks the upstream Clang version. Use a fresh output and build directory for each configuration. Set `CLANGUP_JOBS` to change the default of four Ninja jobs. To build the complete base runtime for a supported glibc or musl target, omit `--msan "$base"`. The MSan step requires glibc. It reuses the base compiler-rt and OpenMP, instruments libc++ and libc++abi with origin tracking, and builds libunwind with instrumentation disabled so the sanitizer can print stack traces.
+The script checks that the compiler, source tree and MSan seed use the same upstream LLVM version. Use a fresh output and build directory for each configuration. Set `CLANGUP_JOBS` to change the default of four Ninja jobs. To build the complete base runtime for a supported glibc or musl target, omit `--msan "$base"`. The MSan step requires glibc. By default it builds static C++ libraries and omits FatLTO. Use `--msan "$base" shared` to build shared libraries as well. It reuses the base compiler-rt and OpenMP, instruments libc++ and libc++abi with origin tracking, and builds libunwind with instrumentation disabled so the sanitizer can print stack traces.
 
 Point the compiler at the resulting prefix for all translation units, including standard library modules. Use the target and generic C++ headers in that order, `-B$prefix/lib/$target` during compilation and linking, and `-L$prefix/lib/$target` and `-resource-dir=$prefix/resource` for linking. See [manifest selection](internals/linux-libcxx-module-manifest.md) for the driver query. Enable `-fsanitize=memory` for compilation and linking, and instrument other libraries that exchange memory with the application.
 

@@ -4,11 +4,13 @@
 from __future__ import annotations
 
 import argparse
+import os
 import shutil
 from pathlib import Path
 
 from release import (
     ARTIFACTS,
+    COMPONENTS,
     load_json,
     resolve,
     sha256_file,
@@ -27,8 +29,9 @@ def assemble(component: str, targets: Path, output: Path) -> None:
     if packages.keys() != ARTIFACTS[component]:
         raise SystemExit(f"unexpected target set for {component}: {sorted(packages)}")
 
+    commit = os.environ.get("GITHUB_SHA") if component not in COMPONENTS else None
     manifests = {
-        triple: verify_package(directory, resolve(component, triple))
+        triple: verify_package(directory, resolve(component, triple), commit)
         for triple, directory in sorted(packages.items())
     }
     release = next(iter(manifests.values()))["release"]

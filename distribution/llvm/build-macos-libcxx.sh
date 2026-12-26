@@ -2,7 +2,7 @@
 set -euo pipefail
 
 export CLANGUP_MACOS_SDK="$(xcrun --sdk macosx --show-sdk-path)"
-export CLANGUP_MIN_MACOS_VERSION=11.0
+: "${CLANGUP_MIN_MACOS_VERSION:?}"
 build=${CLANGUP_BUILD:?}-libcxx
 args=(
   cmake -G Ninja -S "${CLANGUP_SOURCE:?}/runtimes" -B "$build"

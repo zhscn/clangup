@@ -101,6 +101,10 @@ func checkPayload(root, component, target string) error {
 			filepath.Join(lib, "libc++.a"), filepath.Join(lib, "libc++.modules.json"), filepath.Join(lib, "libomp.a"),
 		}
 		if target != "arm64-apple-darwin" {
+			files = append(files, "version")
+			if strings.HasSuffix(target, "-gnu") {
+				files = append(files, filepath.Join("resource/lib", target, "libclang_rt.msan.a"))
+			}
 			for _, file := range []string{"libc++abi.a", "libunwind.a", "libc++.so", "libc++abi.so", "libunwind.so", "libomp.so"} {
 				files = append(files, filepath.Join(lib, file))
 			}

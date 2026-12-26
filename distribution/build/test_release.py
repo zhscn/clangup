@@ -46,6 +46,45 @@ class ReleaseTest(unittest.TestCase):
         with self.assertRaises(SystemExit):
             release.resolve("el7", "source")
 
+    def test_sdk_inputs_are_target_specific(self):
+        x = "x86_64-unknown-linux-gnu"
+        linux = release.resolve("libcxx", x)
+        self.assertEqual(linux["runtime_requirements"]["libc"]["min_version"], "2.17")
+        self.assertNotIn("inputs", linux["source"])
+        for t in [x, "source"]:
+            source = release.resolve("libcxx", t)["source"]
+            for f in ["sdk/build-linux.sh", "sdk/prepare-source.sh"]:
+                self.assertEqual(
+                    source["scripts"][f], release.sha256_file(release.ROOT / f)
+                )
+        darwin = release.resolve("libcxx", "arm64-apple-darwin")
+        self.assertEqual(darwin["runtime_requirements"]["min_macos_version"], "11.0")
+        self.assertIn("llvm/libcxx-macos.cmake", darwin["source"]["scripts"])
+        musl = [release.resolve("musl", t)["source"] for t in release.ARTIFACTS["musl"]]
+        self.assertEqual(musl[0]["inputs"], musl[1]["inputs"])
+        self.assertTrue(any(f.startswith("linux-") for f in musl[0]["inputs"]))
+        self.assertFalse(any(f.endswith(".rpm") for f in musl[0]["inputs"]))
+        self.assertEqual(musl[0]["llvm"], linux["source"]["llvm"])
+        self.assertEqual(musl[0]["compiler"], linux["source"]["compiler"])
+        self.assertNotEqual(
+            release.inputs_digest(linux, {"sysroot": "old"}),
+            release.inputs_digest(linux, {"sysroot": "new"}),
+        )
+
+    def test_runtime_patch_scope(self):
+        pins = release.load_json(release.ROOT / "releases.json")
+        name = "0001-clang-linux-libcxx-manifest.patch"
+        pins["runtime_patches"] = {"linux": [name]}
+        with patch.object(release, "load_json", return_value=pins):
+            for target in ("source", "aarch64-unknown-linux-gnu"):
+                self.assertEqual(
+                    release.resolve("libcxx", target)["source"]["patches"][0]["name"],
+                    name,
+                )
+            self.assertFalse(
+                release.resolve("libcxx", "arm64-apple-darwin")["source"]["patches"]
+            )
+
     def test_linux_driver_and_host_requirements(self):
         for component in release.COMPONENTS:
             for triple, (os_name, arch) in release.TARGETS.items():
