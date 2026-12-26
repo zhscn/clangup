@@ -7,11 +7,22 @@ This directory builds and publishes standalone host tool archives distributed vi
 | Tool | Workflow | Purpose |
 | --- | --- | --- |
 | Patched CMake (`4.5.2-clangup.1`) | [`.github/workflows/cmake-release.yml`](../.github/workflows/cmake-release.yml) | CMake 4.5.2 built with [`cmake/unused-partition-bmis.patch`](cmake/unused-partition-bmis.patch) so Unix Clang + Ninja skips generating BMIs for unimported private C++20 module implementation partitions. |
-| Ninja (`1.13.2`) | [`.github/workflows/ninja-release.yml`](../.github/workflows/ninja-release.yml) | Linux builds use the `libcxx` component to link libc++ statically and load glibc dynamically. CI checks the required glibc symbol versions (≤ 2.17 on x86-64, ≤ 2.28 on aarch64). |
+| Ninja (`1.13.2`) | [`.github/workflows/ninja-release.yml`](../.github/workflows/ninja-release.yml) | Linux builds link libc++ statically and use the target sysroot for dynamic glibc (EL7 on x86-64, EL8 on AArch64). |
 
 Both tools publish for all three supported host triples: `x86_64-unknown-linux-gnu`, `aarch64-unknown-linux-gnu`, and `arm64-apple-darwin`.
 
 > Upstream Kitware CMake releases (numeric versions such as `4.5.2`) and `cmk` releases are downloaded directly from GitHub Releases rather than published here. See [Installing host build tools](../docs/toolchains.md#installing-host-build-tools).
+
+## Linux Ninja
+
+Ninja's bootstrap runs the first executable to rebuild itself. Each Ubuntu runner uses its own CPU architecture and selects the target distribution with `cmk toolchain`. For example, from an unpacked Ninja source tree on x86-64, run
+
+```sh
+prefix=$(cmk toolchain clang --runtime libcxx --target x86_64-unknown-linux-gnu --sysroot el7 --linkage static)
+CXX="$prefix/bin/clang++" AR="$prefix/bin/llvm-ar" CXXFLAGS="-O2" python3 configure.py --bootstrap
+```
+
+For AArch64, use `--target aarch64-unknown-linux-gnu --sysroot el8`. CI checks the packaged executable's loader, shared libraries and glibc symbol versions against the target baseline (2.17 or 2.28). It then runs Ninja in a matching CentOS container to check its version and build a small target.
 
 ## Patched CMake (`tools/cmake/`)
 

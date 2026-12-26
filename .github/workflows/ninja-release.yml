@@ -33,9 +33,6 @@ concurrency:
   group: ninja-release
   cancel-in-progress: false
 
-env:
-  BUILDER_IMAGE: ghcr.io/zhscn/clangup-builder:1
-
 jobs:
   linux:
     name: build ${{ matrix.triple }}
@@ -43,7 +40,6 @@ jobs:
     timeout-minutes: 45
     permissions:
       contents: read
-      packages: read
     strategy:
       fail-fast: false
       matrix:
@@ -51,11 +47,11 @@ jobs:
           - triple: x86_64-unknown-linux-gnu
             runner: ubuntu-24.04
             verify_image: quay.io/centos/centos:7
-            max_glibc_minor: "17"
+            sysroot: el7
           - triple: aarch64-unknown-linux-gnu
             runner: ubuntu-24.04-arm
             verify_image: quay.io/centos/centos:8
-            max_glibc_minor: "28"
+            sysroot: el8
     steps:
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
       - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6
@@ -66,71 +62,48 @@ jobs:
         run: |
           mkdir -p out/bin
           CGO_ENABLED=0 go build -o out/bin/cmk ./cmd/cmk
-      - uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3
-        with:
-          registry: ghcr.io
-          username: ${{ github.actor }}
-          password: ${{ secrets.GITHUB_TOKEN }}
-      - name: Build static-libc++ ninja in builder container
+      - name: Bootstrap Ninja against the target sysroot
         env:
           NINJA_VERSION: ${{ inputs.ninja_version }}
           NINJA_SHA256: ${{ inputs.ninja_sha256 }}
           TOOLCHAIN_SELECTOR: ${{ inputs.linux_toolchain }}
           TRIPLE: ${{ matrix.triple }}
+          SYSROOT: ${{ matrix.sysroot }}
         run: |
-          mkdir -p "out/targets/${TRIPLE}"
-          docker run --rm \
-            -v "$PWD:/work" \
-            -w /work \
-            -e NINJA_VERSION \
-            -e NINJA_SHA256 \
-            -e TOOLCHAIN_SELECTOR \
-            -e TRIPLE \
-            -e CLANGUP_HOME=/tmp/clangup-home \
-            -e CLANGUP_CACHE_HOME=/tmp/clangup-cache \
-            -e CLANGUP_CONFIG_HOME=/tmp/clangup-config \
-            "$BUILDER_IMAGE" \
-            bash -euxo pipefail -c '
-              prefix="$(/work/out/bin/cmk toolchain "$TOOLCHAIN_SELECTOR" --runtime libcxx)"
-              mkdir -p /tmp/ninja-build /tmp/ninja-stage/bin
-              cd /tmp/ninja-build
-              curl -fsSL -o "v${NINJA_VERSION}.tar.gz" "https://github.com/ninja-build/ninja/archive/refs/tags/v${NINJA_VERSION}.tar.gz"
-              echo "${NINJA_SHA256}  v${NINJA_VERSION}.tar.gz" | sha256sum -c -
-              tar -xf "v${NINJA_VERSION}.tar.gz"
-              cd "ninja-${NINJA_VERSION}"
-              CXX="${prefix}/bin/clang++" CXXFLAGS="-O2" python3 configure.py --bootstrap
-              "${prefix}/bin/llvm-strip" ninja
-              install -m 0755 ninja /tmp/ninja-stage/bin/ninja
-              tar --sort=name --owner=0 --group=0 --numeric-owner -C /tmp/ninja-stage -cf - bin/ninja \
-                | zstd -19 -T0 -o "/work/out/targets/${TRIPLE}/ninja.tar.zst"
-            '
-      - name: Verify binary on baseline image
+          set -euo pipefail
+          prefix="$(./out/bin/cmk toolchain "$TOOLCHAIN_SELECTOR" --runtime libcxx \
+            --target "$TRIPLE" --sysroot "$SYSROOT" --linkage static)"
+          work="$(mktemp -d)"
+          output="$PWD/out/targets/$TRIPLE"
+          mkdir -p "$output" "$work/stage/bin"
+          cd "$work"
+          curl -fsSL -o ninja.tar.gz "https://github.com/ninja-build/ninja/archive/refs/tags/v${NINJA_VERSION}.tar.gz"
+          echo "$NINJA_SHA256  ninja.tar.gz" | sha256sum -c -
+          tar -xf ninja.tar.gz
+          cd "ninja-$NINJA_VERSION"
+          CXX="$prefix/bin/clang++" AR="$prefix/bin/llvm-ar" CXXFLAGS="-O2" python3 configure.py --bootstrap
+          "$prefix/bin/llvm-strip" ninja
+          install -m 0755 ninja "$work/stage/bin/ninja"
+          tar --sort=name --owner=0 --group=0 --numeric-owner -C "$work/stage" -cf - bin/ninja \
+            | zstd -19 -T0 -o "$output/ninja.tar.zst"
+      - name: Verify glibc baseline and run Ninja on the target distribution
         env:
           NINJA_VERSION: ${{ inputs.ninja_version }}
           TRIPLE: ${{ matrix.triple }}
-          MAX_GLIBC_MINOR: ${{ matrix.max_glibc_minor }}
+          VERIFY_IMAGE: ${{ matrix.verify_image }}
         run: |
+          set -euo pipefail
           mkdir -p out/verify
-          zstd -dc "out/targets/${TRIPLE}/ninja.tar.zst" | tar -C out/verify -xf -
-          docker run --rm -v "$PWD/out/verify:/verify:ro" "${{ matrix.verify_image }}" bash -euxo pipefail -c "
-            ver=\"\$(/verify/bin/ninja --version)\"
-            test \"\$ver\" = \"${NINJA_VERSION}\"
-            ldd /verify/bin/ninja | tee /tmp/ninja.ldd
-            if grep -E 'libstdc[+][+]|libc[+][+]' /tmp/ninja.ldd; then
-              echo 'forbidden dynamic C++ runtime dependency' >&2
-              exit 1
-            fi
-          "
-          python3 - <<'PY'
-          import os, re, subprocess, sys
-          max_minor = int(os.environ["MAX_GLIBC_MINOR"])
-          out = subprocess.check_output(["readelf", "-V", "out/verify/bin/ninja"], text=True)
-          versions = sorted(set(re.findall(r"GLIBC_([0-9]+)\.([0-9]+)", out)))
-          for maj, mn in versions:
-              if (int(maj), int(mn)) > (2, max_minor):
-                  sys.exit(f"GLIBC_{maj}.{mn} exceeds baseline 2.{max_minor}")
-          print("verified GLIBC symbols:", [f"{a}.{b}" for a, b in versions])
-          PY
+          zstd -dc "out/targets/$TRIPLE/ninja.tar.zst" | tar -C out/verify -xf -
+          bash distribution/checks/verify-elf.sh --glibc-only "$TRIPLE" out/verify/bin/ninja
+          docker run --rm --network none -v "$PWD/out/verify:/verify:ro" \
+            -e NINJA_VERSION "$VERIFY_IMAGE" bash -euo pipefail -c '
+              test "$(/verify/bin/ninja --version)" = "$NINJA_VERSION"
+              cd /tmp
+              printf "%s\n" "rule test" "  command = echo ok > result" "build result: test" > build.ninja
+              /verify/bin/ninja
+              test "$(cat result)" = ok
+            '
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: ninja-${{ matrix.triple }}

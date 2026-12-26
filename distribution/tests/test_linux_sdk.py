@@ -20,6 +20,56 @@ class LinuxSDKTest(unittest.TestCase):
         self.addCleanup(temp.cleanup)
         self.work = Path(temp.name)
 
+    def test_glibc_only_tools_require_the_target_loader_and_no_cpp_runtime(self):
+        tool = self.work / "ninja"
+        unwind = self.work / "libunwind.so.1"
+        subprocess.run(
+            [
+                "cc",
+                "-nostdlib",
+                "-shared",
+                "-Wl,-soname,libunwind.so.1",
+                "-x",
+                "c",
+                "/dev/null",
+                "-o",
+                unwind,
+            ],
+            check=True,
+        )
+        verify = ["bash", CHECKS / "verify-elf.sh", "--glibc-only", TARGET, tool]
+        loader = "/lib64/ld-linux-x86-64.so.2"
+        for interp, deps, error in (
+            (loader, ["-lc"], None),
+            ("/wrong/loader", ["-lc"], "Expected dynamic glibc"),
+            (loader, ["-lc", unwind], "Unexpected dependency libunwind.so.1"),
+        ):
+            with self.subTest(interpreter=interp, deps=deps):
+                subprocess.run(
+                    [
+                        "cc",
+                        "-nostdlib",
+                        "-pie",
+                        f"-Wl,--dynamic-linker={interp}",
+                        "-Wl,--no-as-needed",
+                        *deps,
+                        "-x",
+                        "c",
+                        "-",
+                        "-o",
+                        tool,
+                    ],
+                    input="void _start(void) {}",
+                    text=True,
+                    check=True,
+                )
+                result = subprocess.run(verify, check=False, capture_output=True, text=True)
+                if error is None:
+                    self.assertEqual(result.returncode, 0, result.stderr)
+                else:
+                    self.assertNotEqual(result.returncode, 0)
+                    self.assertIn(error, result.stderr)
+
     def test_dependency_exceptions_use_the_basename(self):
         cc = ["cc", "-shared", "-nostdlib", "-x", "c", "/dev/null", "-x", "none"]
         for dep, allowed, rejected in (
