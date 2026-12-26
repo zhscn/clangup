@@ -518,11 +518,11 @@ func newShellCommand() *cobra.Command {
 
 func newCleanCommand() *cobra.Command {
 	var all, prune bool
-	command := &cobra.Command{Use: "clean", Short: "Inspect or clean the dependency store", Args: cobra.NoArgs, RunE: func(_ *cobra.Command, _ []string) error {
+	command := &cobra.Command{Use: "clean", Short: "Inspect dependencies or clean shared caches", Args: cobra.NoArgs, RunE: func(_ *cobra.Command, _ []string) error {
 		return cmdClean(all, prune)
 	}}
-	command.Flags().BoolVar(&all, "all", false, "Remove the entire dependency store")
-	command.Flags().BoolVar(&prune, "prune", false, "Remove unreferenced store entries")
+	command.Flags().BoolVar(&all, "all", false, "Remove the dependency store, downloaded archives and all generated toolchain prefixes")
+	command.Flags().BoolVar(&prune, "prune", false, "Remove unreferenced store entries and broken toolchain prefixes")
 	command.MarkFlagsMutuallyExclusive("all", "prune")
 	return command
 }

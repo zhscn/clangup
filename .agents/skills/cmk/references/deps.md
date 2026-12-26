@@ -58,10 +58,13 @@ completion records cause a rebuild. The YAML `cmk.lock` uses `version: 1` and
 stores dependency identities in `dependencies.<name>.stamps` by platform;
 overlay-affected identities stay in `cmk.dev.yaml`.
 
-`cmk clean` lists entries. `--prune` removes entries unreferenced by the current
-project's lock, skipping locked entries and local development overlays;
-other projects may need to rebuild those entries. `--all` removes the store
-and download cache.
+`cmk clean` lists store entries. `--prune` removes entries unreferenced by the
+current project's lock, skipping locked entries and local development overlays.
+Other projects may need to rebuild those entries. It also checks generated
+toolchain prefixes offline and removes those with missing files or broken
+links. Working prefixes remain available across projects. `--all` removes the
+store, archive downloads and all generated prefixes. Both options preserve
+installed clangup components.
 
 When the project and a recipe need the same library version, declare it once
 and connect recipes through `needs`. Enable each dependency's external-library

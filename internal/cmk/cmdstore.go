@@ -4,16 +4,12 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 )
 
-// cmdClean reports the shared dep store: every entry, its size, and
-// whether this project's cmk.lock references it. The store is shared
-// across checkouts and worktrees, so nothing is removed by default.
-// --prune removes the entries this project's lock does not reference (a
-// concurrent build's entry is skipped via its lock); --all wipes the
-// whole store and the download cache. Either way every project
-// self-heals by rebuilding on its next sync.
+// The project lock selects dependency entries. Compiler adapters are shared
+// with standalone recipes, so their own filesystem references determine reuse.
 func cmdClean(all, prune bool) error {
 	sd := storeDir()
 	if all {
@@ -23,7 +19,7 @@ func cmdClean(all, prune bool) error {
 			}
 			fmt.Fprintf(os.Stderr, "cmk: removed %s\n", dir)
 		}
-		return nil
+		return cleanAdapters(true)
 	}
 
 	p, err := openProject()
@@ -40,13 +36,15 @@ func cmdClean(all, prune bool) error {
 	}
 
 	entries, err := os.ReadDir(sd)
-	if err != nil {
-		fmt.Fprintln(os.Stderr, "cmk: store is empty")
-		return nil
+	if err != nil && !os.IsNotExist(err) {
+		return err
 	}
 
 	if prune {
-		return pruneStore(sd, entries, referenced)
+		if err := pruneStore(sd, entries, referenced); err != nil {
+			return err
+		}
+		return cleanAdapters(false)
 	}
 
 	listed := 0
@@ -75,7 +73,7 @@ func cmdClean(all, prune bool) error {
 	} else {
 		fmt.Fprintf(os.Stderr, "cmk: * = referenced by this project's cmk.lock; other projects may use the rest\n"+
 			"cmk: d = mutable dev-override entry (removed by `cmk dev --drop`, never pruned)\n"+
-			"cmk: prune the rest with `cmk clean --prune`, or wipe everything with `cmk clean --all` (rebuilt on next sync)\n")
+			"cmk: use `cmk clean --prune` for unreferenced entries and broken toolchain prefixes, or `cmk clean --all` to remove the store, downloads and all prefixes\n")
 	}
 	return nil
 }
@@ -116,11 +114,75 @@ func pruneStore(sd string, entries []os.DirEntry, referenced map[string]bool) er
 		fmt.Printf("removed %s\n", path)
 	}
 	if removed == 0 && skipped == 0 {
-		fmt.Fprintln(os.Stderr, "cmk: nothing to prune")
+		fmt.Fprintln(os.Stderr, "cmk: nothing to prune in the dependency store")
 		return nil
 	}
 	fmt.Fprintf(os.Stderr, "cmk: pruned %d entr%s, freed %s\n", removed, plural(removed, "y", "ies"), humanSize(freed))
 	return nil
+}
+
+var adapterName = regexp.MustCompile(`^[0-9a-f]{32}$`)
+
+func cleanAdapters(all bool) error {
+	root := adapterDir()
+	info, err := os.Lstat(root)
+	if os.IsNotExist(err) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if !info.IsDir() {
+		return fmt.Errorf("expected a toolchain cache directory at %s", root)
+	}
+	lock, err := lockAdapters()
+	if err != nil {
+		return err
+	}
+	defer unlockFile(lock)
+	entries, err := os.ReadDir(root)
+	if os.IsNotExist(err) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	for _, entry := range entries {
+		if !entry.IsDir() || !adapterName.MatchString(entry.Name()) {
+			continue
+		}
+		dir := filepath.Join(root, entry.Name())
+		if !all {
+			err := checkAdapter(dir)
+			if err == nil {
+				continue
+			}
+			if !os.IsNotExist(err) {
+				return err
+			}
+		}
+		if err := os.RemoveAll(dir); err != nil {
+			return err
+		}
+		fmt.Printf("removed %s\n", dir)
+	}
+	return nil
+}
+
+func checkAdapter(dir string) error {
+	for _, name := range []string{"toolchain.cmake", "bin"} {
+		if _, err := os.Stat(filepath.Join(dir, name)); err != nil {
+			return err
+		}
+	}
+	// WalkDir visits links inside the adapter but never descends into the
+	// compiler, runtime or sysroot installations they point to.
+	return filepath.WalkDir(dir, func(path string, entry os.DirEntry, err error) error {
+		if err == nil && entry.Type()&os.ModeSymlink != 0 {
+			_, err = os.Stat(path)
+		}
+		return err
+	})
 }
 
 // splitEntryName parses "<name>-<stamp16>" back into its parts. The

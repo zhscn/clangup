@@ -379,7 +379,7 @@ Exports are collected in dependency name order before project, preset, and CLI a
 - **`cmk sync [dep...] [-f|--force]`** (`s`) — Build external dependencies into the shared store and update `cmk.lock` / `cmk.dev.yaml`.
 - **`cmk update [dep|toolchain|cmake|ninja...]`** — Without arguments, refresh floating toolchain components, managed `cmake`/`ninja` pins, and Git refs in `cmk.lock` while preserving exact pins in `cmk.yaml`. Naming `toolchain` updates the compiler, runtime and sysroot selected for the current host together. It rewrites exact selectors in the active `cmk.yaml` entry and leaves floating selectors floating.
 - **`cmk dev [dep [path]] [--drop [dep...]]`** — List, set, or drop local dependency overlays in `cmk.dev.yaml`.
-- **`cmk clean [--prune | --all]`** — List store entries, prune unreferenced non-dev entries, or wipe the store and downloads cache.
+- **`cmk clean [--prune | --all]`** — List dependency store entries. `--prune` removes unreferenced, unlocked non-dev entries and broken toolchain prefixes. `--all` removes the store, downloaded archives and all generated toolchain prefixes. Both options preserve installed clangup components.
 
 #### Modules, formatting and linting
 

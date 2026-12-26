@@ -13,6 +13,10 @@ import (
 	"github.com/zhscn/clangup/internal/clangup"
 )
 
+func adapterDir() string {
+	return filepath.Join(cacheDir(), "toolchains")
+}
+
 // Clang searches for configuration relative to its executable. A symlink to
 // the host driver resolves back into the unconfigured toolchain.
 func linkDriver(src, dst string) error {
@@ -62,7 +66,7 @@ func (tc *Toolchain) adapt(v *clangup.Configuration, create bool) error {
 			fmt.Fprintf(h, "\x00%s", r.Install.Prefix)
 		}
 	}
-	dir := filepath.Join(cacheDir(), "toolchains", fmt.Sprintf("%x", h.Sum(nil)[:16]))
+	dir := filepath.Join(adapterDir(), fmt.Sprintf("%x", h.Sum(nil)[:16]))
 	tc.File = filepath.Join(dir, "toolchain.cmake")
 	adapted := len(v.CompileFlags)+len(v.LinkFlags)+len(v.CCompileFlags)+len(v.CLinkFlags) > 0
 	if adapted {
@@ -79,6 +83,14 @@ func (tc *Toolchain) adapt(v *clangup.Configuration, create bool) error {
 		tc.CXX = filepath.Join(dir, "bin", cxx)
 	}
 	if !create || fileExists(tc.File) {
+		return nil
+	}
+	lock, err := lockAdapters()
+	if err != nil {
+		return err
+	}
+	defer unlockFile(lock)
+	if fileExists(tc.File) {
 		return nil
 	}
 	if err := os.MkdirAll(filepath.Dir(dir), 0755); err != nil {
@@ -99,16 +111,18 @@ func (tc *Toolchain) adapt(v *clangup.Configuration, create bool) error {
 	if err := tc.writeCMakeToolchain(stage, v); err != nil {
 		return err
 	}
-	if err := os.Rename(stage, dir); err != nil && !fileExists(tc.File) {
-		return err
-	}
-	return nil
+	return os.Rename(stage, dir)
 }
 
 func (tc *Toolchain) writeDrivers(dir string, v *clangup.Configuration) error {
 	host := v.Compiler.Install.Prefix
 	bin := filepath.Join(dir, "bin")
 	if err := os.Mkdir(bin, 0755); err != nil {
+		return err
+	}
+	// Hard-linked Clang drivers and GCC wrapper scripts survive an uninstall.
+	// Keep a direct reference that clean --prune can check offline.
+	if err := os.Symlink(v.CC, filepath.Join(dir, ".compiler")); err != nil {
 		return err
 	}
 	c := driverArgs(v.CCompileFlags, v.CLinkFlags)

@@ -156,6 +156,8 @@ Configure the B2 toolset to use `$CXX`. For a fully static musl executable, also
 
 The configuration ID covers the component identities and digests, target and linkage. `cmk` also keys its local adapter directory by installation path under `$CMK_CACHE_DIR/toolchains/`. Changing linkage gives CMake and recipes separate compiler paths and invalidates the corresponding build and dependency state.
 
+Projects and standalone recipes share the prefix printed by `cmk toolchain` for as long as the configuration and installation paths match. After removing a compiler, runtime or sysroot, run `cmk clean --prune` to reclaim prefixes with broken links. It also removes prefixes missing `bin/` or `toolchain.cmake`. This check runs offline and keeps working prefixes even when the current project uses a different configuration. `cmk clean --all` clears all generated prefixes along with the dependency store and downloaded archives. The next `cmk toolchain` or project configuration recreates the prefix from the installed components.
+
 For Clang with libc++, `cmk` writes driver configuration files next to hard links to the compiler. Clang and `clang-scan-deps` both read these files. When hard links are unavailable, `cmk` copies the executable. For GCC static linkage, small shell scripts invoke the real drivers with their link options and forward all arguments. Configurations that use the compiler defaults can invoke the original drivers directly.
 
 ## Clang package revisions and module caches

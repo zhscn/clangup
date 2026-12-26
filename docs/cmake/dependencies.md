@@ -85,9 +85,13 @@ How `cmk dev` works:
 
 ```sh
 cmk clean                   # list store entries (* = referenced by cmk.lock, d = dev overlay)
-cmk clean --prune           # delete unreferenced non-dev store entries (skips locked entries)
-cmk clean --all             # wipe the entire store and archive download cache
+cmk clean --prune           # remove unreferenced dependencies and broken toolchain prefixes
+cmk clean --all             # remove the store, archive downloads and all generated prefixes
 ```
+
+`--prune` uses the current project's lockfile to select dependency entries. It skips locked entries and dev overlays. Other projects may need to rebuild dependencies. For [toolchain prefixes](../toolchains.md#configuration-identity), it checks the local files and links so other projects can keep reusing working configurations.
+
+Run `--all` when no builds are using the shared directories. It also removes dev build trees. The original checkouts and installed clangup components stay in place.
 
 ---
 

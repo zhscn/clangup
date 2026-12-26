@@ -20,6 +20,13 @@ func lockBuildDir(dir string) (*os.File, error) {
 	return lock, err
 }
 
+// Serialize prefix creation and cleanup so a stale check cannot remove
+// a replacement published at the same path.
+func lockAdapters() (*os.File, error) {
+	lock, _, err := filelock.Acquire(adapterDir()+".lock", true)
+	return lock, err
+}
+
 // storeEntryLock is the lock path for one store entry. It lives outside
 // the entry so wiping a half-built entry can't drop the lock.
 func storeEntryLock(name, stamp string) string {
