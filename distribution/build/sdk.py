@@ -82,6 +82,7 @@ def build_sysroot(args, source: dict, env: dict) -> Path:
             env["CLANGUP_BUILD"],
             work / "cache",
             inputs,
+            source.get("distribution_version", ""),
         ],
         env=env,
     )
@@ -150,10 +151,12 @@ def verify_linux(
     args, spec: dict, env: dict, root: str, installed: str, toolchain: list[str]
 ) -> str:
     target = args.target
-    configured = [*toolchain, "--target", target, "--sysroot", selector(spec["source"]["sysroot"])]
+    sysroot = selector(spec["source"]["sysroot"])
+    configured = [*toolchain, "--target", target, "--sysroot", sysroot]
     for linkage in ("static", "shared"):
         view = output(env, *configured, "--linkage", linkage)
-        run(["bash", CHECKS / "verify-config.sh", view, target, linkage, root], env=env)
+        probe = ["bash", CHECKS / "verify-config.sh", view, target, linkage, root, sysroot]
+        run(probe, env=env)
     if target.endswith("-musl"):
         return output(env, *configured)
 

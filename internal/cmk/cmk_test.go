@@ -1060,7 +1060,7 @@ func TestLocalEnvironment(t *testing.T) {
 		t.Fatal(err)
 	}
 	p := &Project{Root: root, Cfg: cfg}
-	env := p.projectEnv(p.vars(), "")
+	env := p.projectEnv(p.tc, p.vars(), "")
 	if env["CACHE_DIR"] != filepath.Join(root, "cache") || env["KEEP"] != "original" || env["LOCAL"] != "enabled" {
 		t.Fatal(env)
 	}

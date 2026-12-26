@@ -117,18 +117,55 @@ def resolve_patches(patches_by_os: dict, os_name: str) -> list[dict]:
     return patches
 
 
-def sysroot_inputs(triple: str) -> dict:
+def linux_abi(triple: str, pins: dict) -> dict:
+    root = pins["sysroots"][SYSROOTS[triple]]
     arch = triple.split("-")[0]
-    inputs = {}
+    musl = triple.endswith("-musl")
+    if root["libc"] != ("musl" if musl else "glibc"):
+        fail(f"incompatible libc for {triple}")
+    loader = "/lib64/ld-linux-x86-64.so.2" if arch == "x86_64" else "/lib/ld-linux-aarch64.so.1"
+    if musl:
+        loader = f"/lib/ld-musl-{arch}.so.1"
+    return {
+        **{k: root[k] for k in ("distribution", "distribution_version") if k in root},
+        "libc": root["libc"],
+        "libc_version": root["libc_version"],
+        "linux_uapi": root["linux_uapi"],
+        "cpu_isa": "x86-64" if arch == "x86_64" else "armv8-a",
+        "interpreter": loader,
+    }
+
+
+def sysroot_inputs(triple: str, abi: dict) -> dict:
+    arch = triple.split("-")[0]
+    sources = {}
     for line in (ROOT / "sdk/sources.sha256").read_text().splitlines():
         sha, name = line.split()
-        if triple.endswith("-musl"):
-            selected = name.startswith(("linux-", "musl-"))
-        else:
-            selected = name.endswith(f".{arch}.rpm")
-        if selected:
-            inputs[name] = sha
-    return inputs
+        sources[name] = sha
+    version, kernel = abi["libc_version"], abi["linux_uapi"]
+    names = [f"linux-{kernel}.tar.xz"]
+    if abi["libc"] == "musl":
+        names.append(f"musl-{version}.tar.gz")
+    else:
+        if abi["distribution"] != "centos":
+            fail("expected CentOS RPMs")
+        for package in ("glibc", "glibc-devel", "glibc-headers"):
+            matches = [
+                n
+                for n in sources
+                if n.startswith(f"{package}-{version}-") and n.endswith(f".{arch}.rpm")
+            ]
+            if len(matches) != 1:
+                fail(f"expected one {package} {version} RPM for {arch}")
+            names.append(matches[0])
+        # A source UAPI replaces kernel-headers entirely. Never mix two trees.
+        rpm = f"kernel-headers-{kernel}.{arch}.rpm"
+        if rpm in sources:
+            names[0] = rpm
+    for name in names:
+        if name not in sources:
+            fail(f"missing source digest for {name}")
+    return {name: sources[name] for name in names}
 
 
 CLANG_MACOS_MIN = "11.0"
@@ -167,15 +204,16 @@ def sdk_spec(component: str, triple: str, pins: dict) -> dict:
     if linux:
         requirements.update(os="linux", arch=triple.split("-")[0])
         root = SYSROOTS[triple]
-        requirements["libc"] = {
-            "name": "musl" if root == "musl" else "glibc",
-            "min_version": pins["sysroots"][root]["version"].removesuffix(".0"),
-        }
+        abi = sdk["abi"] = linux_abi(triple, pins)
+        requirements["libc"] = {"name": abi["libc"], "min_version": abi["libc_version"]}
+        requirements["cpu_isa"] = abi["cpu_isa"]
         if binary:
             source["sysroot"] = release_id(root, pins)
             sdk.update(sysroot=root, sysroot_version=source["sysroot"]["version"])
         else:
-            source["inputs"] = sysroot_inputs(triple)
+            source["inputs"] = sysroot_inputs(triple, abi)
+            if "distribution_version" in abi:
+                source["distribution_version"] = abi["distribution_version"]
             files.append("sdk/prepare-linux.sh")
     elif binary:
         requirements.update(os="macos", arch="aarch64", min_macos_version=CLANG_MACOS_MIN)

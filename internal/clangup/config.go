@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/spf13/cobra"
+	"github.com/zhscn/clangup/internal/abi"
 	"github.com/zhscn/clangup/internal/clangup/toolchain"
 	"github.com/zhscn/clangup/internal/platform"
 )
@@ -106,7 +107,7 @@ func Configure(c Config, resolve func(string, string) (*ResolveResult, error)) (
 	}
 	v := &Configuration{Target: c.Target, Linkage: c.Linkage}
 	h := sha256.New()
-	fmt.Fprintf(h, "config/v4 %s %s\n", c.Target, c.Linkage)
+	fmt.Fprintf(h, "config/v5 %s %s\n", c.Target, c.Linkage)
 	for _, part := range []struct {
 		selector, target string
 		out              **ResolveResult
@@ -146,8 +147,17 @@ func Configure(c Config, resolve func(string, string) (*ResolveResult, error)) (
 			if !slices.Contains(sdk.Linkages, v.Linkage) {
 				return nil, fmt.Errorf("%s does not support %s linkage", v.Runtime.ExactSelector(), v.Linkage)
 			}
-			if root := v.Sysroot; root != nil && (root.Component != sdk.Sysroot || root.Version != sdk.SysrootVersion) {
-				return nil, fmt.Errorf("%s requires sysroot %s@%s, got %s", v.Runtime.ExactSelector(), sdk.Sysroot, sdk.SysrootVersion, root.ExactSelector())
+			if root := v.Sysroot; root != nil {
+				if root.Component != sdk.Sysroot || root.Version != sdk.SysrootVersion {
+					return nil, fmt.Errorf("%s requires sysroot %s@%s, got %s", v.Runtime.ExactSelector(), sdk.Sysroot, sdk.SysrootVersion, root.ExactSelector())
+				}
+				var baseline *abi.Baseline
+				if root.SDK != nil {
+					baseline = root.SDK.ABI
+				}
+				if !sdk.ABI.Equal(baseline) {
+					return nil, fmt.Errorf("%s and %s have inconsistent Linux ABI metadata", v.Runtime.ExactSelector(), root.ExactSelector())
+				}
 			}
 		} else if v.Compiler.Version != v.Runtime.Version {
 			return nil, fmt.Errorf("Clang %s and libc++ %s must have the same LLVM version", v.Compiler.Version, v.Runtime.Version)
@@ -166,6 +176,9 @@ func (v *Configuration) libcxxFlags() {
 	v.StdlibModulesJSON = filepath.Join(lib, "libc++.modules.json")
 	common := []string{"--target=" + v.Target, "-B" + lib}
 	if v.Sysroot != nil {
+		if sdk := v.Sysroot.SDK; sdk != nil && sdk.ABI != nil {
+			common = append(common, "-march="+sdk.ABI.CPU)
+		}
 		root := v.Sysroot.Install.Prefix
 		common = append(common, "--sysroot="+root, "--gcc-toolchain="+filepath.Join(root, "usr"))
 	}
@@ -212,7 +225,7 @@ func (v *Configuration) libcxxFlags() {
 func (cfg *Config) BindFlags(cmd *cobra.Command) {
 	cmd.Flags().StringVar(&cfg.Target, "target", "", "target triple (defaults to host)")
 	cmd.Flags().StringVar(&cfg.Runtime, "runtime", "", "target runtime, e.g. libcxx@23.1.8-1")
-	cmd.Flags().StringVar(&cfg.Sysroot, "sysroot", "", "target sysroot, e.g. el8@2.28.0-1")
+	cmd.Flags().StringVar(&cfg.Sysroot, "sysroot", "", "target sysroot, e.g. el8@2026.12.1-1")
 	cmd.Flags().StringVar(&cfg.Linkage, "linkage", "", "runtime linkage (static or shared)")
 }
 

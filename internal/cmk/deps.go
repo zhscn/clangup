@@ -625,7 +625,12 @@ func recipeEnv(p *Project, name string, d *DepCfg, tc *Toolchain, prefix, work, 
 		}
 		env = append(env, "CMK_DEP_"+envName(n)+"_PREFIX="+pfx)
 	}
-	return append(env, needsSearchEnv(p, name)...), nil
+	search := needsSearchEnv(p, name)
+	tc.configurePkg(search)
+	for _, key := range slices.Sorted(maps.Keys(search)) {
+		env = append(env, key+"="+search[key])
+	}
+	return env, nil
 }
 
 // runRecipe executes a dep's recipe script in work with env.
@@ -733,10 +738,10 @@ func needsClosure(deps map[string]*DepCfg, name string) []string {
 // find_package() resolves the shared, cmk-built versions (the diamond
 // case: project and dep pinning one common fmt), and PKG_CONFIG_PATH for
 // autoconf-style builds. Direct needs take search precedence.
-func needsSearchEnv(p *Project, name string) []string {
+func needsSearchEnv(p *Project, name string) map[string]string {
 	closure := needsClosure(p.Cfg.Deps, name)
 	if len(closure) == 0 {
-		return nil
+		return map[string]string{}
 	}
 	var prefixes, pkgDirs []string
 	for i := len(closure) - 1; i >= 0; i-- { // dependents-first
@@ -748,9 +753,9 @@ func needsSearchEnv(p *Project, name string) []string {
 		pkgDirs = append(pkgDirs, pkgconfigDirs(pfx)...)
 	}
 	// no merge with the caller's values: recipes run hermetically
-	env := []string{"CMAKE_PREFIX_PATH=" + strings.Join(prefixes, ":")}
+	env := map[string]string{"CMAKE_PREFIX_PATH": strings.Join(prefixes, ":")}
 	if len(pkgDirs) > 0 {
-		env = append(env, "PKG_CONFIG_PATH="+strings.Join(pkgDirs, ":"))
+		env["PKG_CONFIG_PATH"] = strings.Join(pkgDirs, ":")
 	}
 	return env
 }

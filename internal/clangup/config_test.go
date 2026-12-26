@@ -6,6 +6,7 @@ import (
 	"slices"
 	"testing"
 
+	"github.com/zhscn/clangup/internal/abi"
 	"github.com/zhscn/clangup/internal/clangup/toolchain"
 	"github.com/zhscn/clangup/internal/platform"
 )
@@ -135,7 +136,8 @@ func TestRuntimeContract(t *testing.T) {
 	if platform.HostTarget() != "x86_64-unknown-linux-gnu" {
 		t.Skip("Linux x86 host")
 	}
-	sdk := toolchain.SDKContract{Role: "runtime", Compiler: "clang", CompilerVersion: "23.1.8", Sysroot: "el7", SysrootVersion: "2.17.0", Linkages: []string{"shared"}}
+	b := abi.Baseline{Libc: "glibc", LibcVersion: "2.17", CPU: "x86-64", LinuxUAPI: "3.10.0-1160.el7", Interpreter: "/lib64/ld-linux-x86-64.so.2"}
+	sdk := toolchain.SDKContract{ABI: &b, Role: "runtime", Compiler: "clang", CompilerVersion: "23.1.8", Sysroot: "el7", SysrootVersion: "2026.12.1", Linkages: []string{"shared"}}
 	resolve := func(name, triple string) (*ResolveResult, error) {
 		r := &ResolveResult{Component: name, Target: triple, Version: "23.1.8", Release: 2, Install: &InstallResult{Prefix: "/sdk/" + name}}
 		switch name {
@@ -143,15 +145,21 @@ func TestRuntimeContract(t *testing.T) {
 			r.SDK = &sdk
 			r.Version = "1.0.0"
 		case "el7":
-			r.Version = "2.17.0"
+			r.SDK = &toolchain.SDKContract{Role: "sysroot", ABI: &b}
+			r.Version = "2026.12.1"
 		}
 		return r, nil
 	}
 	cfg := Config{Compiler: "clang", Runtime: "libcxx", Sysroot: "el7", Linkage: "shared"}
-	if _, err := Configure(cfg, resolve); err != nil {
+	v, err := Configure(cfg, resolve)
+	if err != nil {
 		t.Fatal(err)
 	}
+	if !slices.Contains(v.CompileFlags, "-march=x86-64") {
+		t.Fatal(v.CompileFlags)
+	}
 	for _, change := range []func(){
+		func() { other := b; other.LinuxUAPI = "6.12.1"; sdk.ABI = &other },
 		func() { sdk.CompilerVersion = "22.1.8" },
 		func() { sdk.SysrootVersion = "2.18.0" },
 		func() { sdk.Linkages = []string{"static"} },

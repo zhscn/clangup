@@ -197,13 +197,35 @@ the manifest digest. Compatibility can differ across targets of one release.
 | `compiler` | `driver` identifies the driver family on the execution host. |
 | `runtime` | `compiler` and `compiler_version` select a compatible compiler. `linkages` lists the supported C++ runtime linkages. On Linux, `sysroot` and `sysroot_version` identify the matching packaged sysroot. |
 | `runtime_source` | `compiler` and `compiler_version` identify the compiler for the source recipe. The artifact target is `source`. |
-| `sysroot` | The release component, upstream version and target identify the headers, libraries and startup files. |
+| `sysroot` | The component, snapshot version and target identify the headers, libraries and startup files. |
 
-Match component names and upstream versions independently of packaging
-revision. Pin the exact revision and both digests in the consuming workspace.
-For a Linux runtime and its sysroot, `runtime_requirements` describes the
-same target triple, libc and baseline. For a compiler it describes the
-execution host. Native builds may use host system headers and libraries.
+The compiler contract uses its upstream version. The sysroot uses
+`year.month.sequence-revision`, for example `el7@2026.12.1-1`. Advance the
+snapshot for a change to the target inputs. Reserve the final revision for
+repackaging the same snapshot. Pin the exact revision and both digests in
+the consuming workspace.
+
+A Linux runtime and its sysroot share the same `sdk.abi`. This object records
+`libc`, `libc_version`, `linux_uapi`, `cpu_isa` and `interpreter`. Distribution
+packages also specify `distribution` and `distribution_version`. The catalog
+uses these values for the target's `runtime_requirements`. A compiler's
+requirements describe the execution host.
+
+To update Linux headers, pin the matching kernel-headers RPM or a Linux
+source archive in [sources.sha256](sdk/sources.sha256) and set `linux_uapi`
+in [releases.json](releases.json). A source pin runs `make headers_install`
+in a separate staging directory. The glibc RPM selection follows
+`libc_version` and the distribution snapshot. Rebuild the runtime against
+the new sysroot and advance the runtime release so existing pins remain
+immutable.
+
+Release checks compare the installed UAPI version and glibc headers with
+the catalog, run the target libc and audit a linked C++ probe with its
+deployment interpreter. A second link selects the staged loader for
+execution on the build worker. The probe checks global initialization,
+thread-local destruction, cross-translation-unit exception unwinding and
+OpenMP. Use [the ELF audit](../docs/toolchains.md#audit-linux-artifacts)
+to compare a packaged application with its previous release.
 
 For SDK builds, `inputs_sha256` covers the target specification, hashes of
 the scripts used to build the component, and the selected compiler and

@@ -9,12 +9,8 @@ if [[ ${1:-} == --glibc-only ]]; then
 fi
 target=${1:?target triple}
 shift
-case "$target" in
-    x86_64-unknown-linux-gnu) max=2.17; loader=/lib64/ld-linux-x86-64.so.2 ;;
-    aarch64-unknown-linux-gnu) max=2.28; loader=/lib/ld-linux-aarch64.so.1 ;;
-    *-unknown-linux-musl) max=0; loader=/lib/ld-musl-${target%%-*}.so.1 ;;
-    *) exit 1 ;;
-esac
+read -r libc max loader _ < <(bash "$(dirname "$0")/baseline.sh" "$target")
+if [[ $libc == musl ]]; then max=0; fi
 if $glibc_only && [[ $max == 0 ]]; then
     echo "--glibc-only requires a glibc target" >&2
     exit 1

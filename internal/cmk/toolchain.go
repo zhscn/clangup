@@ -263,6 +263,33 @@ func (tc *Toolchain) symbolizer() string {
 	return tc.bundledTool("llvm-symbolizer")
 }
 
+func (tc *Toolchain) hasSysroot() bool {
+	return tc != nil && tc.Config != nil && tc.Config.Sysroot != nil
+}
+
+// Override pkg-config's built-in host search path even when the target
+// contains no .pc files. Project and recipe dependencies use PKG_CONFIG_PATH.
+func sysrootPkgDirs(root string) string {
+	return strings.Join([]string{root + "/usr/lib64/pkgconfig", root + "/usr/lib/pkgconfig", root + "/usr/share/pkgconfig"}, ":")
+}
+
+func (tc *Toolchain) configurePkg(env map[string]string) {
+	if !tc.hasSysroot() {
+		return
+	}
+	root := tc.Config.Sysroot.Install.Prefix
+	if pkgPath := env["PKG_CONFIG_PATH"]; pkgPath != "" {
+		// cmk installs dependencies under absolute host paths. Re-rooting
+		// these prefixes would produce nonexistent include and library paths.
+		env["PKG_CONFIG_LIBDIR"] = pkgPath
+		env["PKG_CONFIG_SYSROOT_DIR"] = ""
+	} else {
+		env["PKG_CONFIG_PATH"] = ""
+		env["PKG_CONFIG_LIBDIR"] = sysrootPkgDirs(root)
+		env["PKG_CONFIG_SYSROOT_DIR"] = root
+	}
+}
+
 // environment supplies the same tools to the build, recipes, presets and
 // developer shells. The caller chooses when to expand the inherited PATH.
 func (tc *Toolchain) environment(bt *BuildTools, inheritedPath string, extraBins ...string) map[string]string {

@@ -89,12 +89,14 @@ Linux hosts need glibc 2.17 or later on x86-64 and 2.28 or later on AArch64. Nat
 
 Clang ships all backends in LLVM’s `LLVM_ALL_TARGETS` on Linux and macOS. Use `clang --print-targets` to list code generators. Linking a hosted application also requires startup objects, libraries and a sysroot for the target. On either Linux host, `clangup config` supports the following combinations. Select the full target triple when changing architecture or libc.
 
-| Target | Sysroot | Deployment baseline |
-| --- | --- | --- |
-| `x86_64-unknown-linux-gnu` | `el7` | glibc 2.17 |
-| `aarch64-unknown-linux-gnu` | `el8` | glibc 2.28 |
-| `x86_64-unknown-linux-musl` | `musl` | musl |
-| `aarch64-unknown-linux-musl` | `musl` | musl |
+A selector such as `el7@2026.12.1-1` pins a sysroot snapshot and its packaging revision. To choose a deployment baseline, read `sdk.abi` from the target manifest or run `clangup resolve el7@2026.12.1-1 --format json` on x86-64 Linux. Each SDK release records the distribution, C library, Linux userspace headers (UAPI), CPU baseline and dynamic loader separately.
+
+| Target | Sysroot | C library | Linux UAPI | CPU |
+| --- | --- | --- | --- | --- |
+| `x86_64-unknown-linux-gnu` | `el7` | glibc 2.17 | 3.10.0-1160.el7 | x86-64 |
+| `aarch64-unknown-linux-gnu` | `el8` | glibc 2.28 | 4.18.0-348.el8 | armv8-a |
+| `x86_64-unknown-linux-musl` | `musl` | musl 1.2.5 | 6.12.1 | x86-64 |
+| `aarch64-unknown-linux-musl` | `musl` | musl 1.2.5 | 6.12.1 | armv8-a |
 
 ```sh
 target=aarch64-unknown-linux-gnu
@@ -116,9 +118,30 @@ toolchain:
     linkage: static
 ```
 
-The EL7 and EL8 sysroots use the matching distribution headers. Both musl architectures use Linux 6.12.1 UAPI headers. A declaration in those headers can describe a system call missing from an older deployment kernel.
+The compiler can see a system call declaration even when an older deployment kernel lacks that call. Check at run time for optional kernel facilities. A UAPI version alone cannot establish the minimum supported kernel.
 
 Linux uses LLD for these configurations. The default `static` linkage embeds the C++ runtime. A glibc build still loads glibc dynamically. A static musl build links the complete program statically. With `--linkage shared`, deploy the matching shared libraries from `runtime/lib/<target>` and arrange the loader search path. A shared musl executable requires the target musl loader. Use one C++ ABI runtime across shared libraries that exchange C++ objects or exceptions.
+
+### Audit Linux artifacts
+
+A successful link tells you which symbols the build machine could resolve. To check the requirements that reach users, inspect the linked ELF executable and shared libraries before shipping them. The audit reads ELF data directly, so an x86-64 machine can also check an ARM64 package.
+
+```sh
+target=aarch64-unknown-linux-gnu
+clangup audit --target "$target" --sysroot el8@2026.12.1-1 ./app
+clangup audit --format json ./app > requirements.json
+clangup audit --diff ./previous/app --deny-absolute-rpath ./app
+clangup audit --target "$target" --sysroot el8@2026.12.1-1 \
+  --rootfs ./image --library-dir /opt/app/lib ./image/opt/app/bin/app
+```
+
+The default report shows the machine, interpreter, direct dependencies, RPATH and RUNPATH, declared x86 ISA and the highest required versions of GLIBC, GLIBCXX, CXXABI and GCC. JSON (`clangup.audit/v1`) also lists the provider and imported symbols for each version. A policy violation returns status 1 and preserves the report. Invalid input returns a separate diagnostic.
+
+- `--sysroot` resolves metadata only. It checks the target architecture, interpreter, libc family, glibc version ceiling and declared ISA. An explicit `--target` selects the cross target. To use a locked manifest offline, pass its `sdk.abi` object as `--abi-file file.json` or `--abi-file -` along with the triple.
+- `--rootfs` follows the interpreter and recursive dependencies inside a staged deployment tree, including absolute symlinks. It checks that each required version is defined by its provider. Use repeated `--library-dir` paths relative to the target filesystem root. The search uses those paths, each object's RUNPATH or RPATH, then common Linux library directories. Stage the main executable inside the tree for `$ORIGIN` expansion. Supply directories normally selected through `ld.so.cache` explicitly.
+- `--diff` compares one current ELF with its predecessor. Raising a version requirement or declared x86 ISA, changing architecture or changing the interpreter fails the check. Added and removed direct dependencies appear as changes. Use `--deny-absolute-rpath` to reject absolute entries in either runtime search path.
+
+Static archives acquire most of their version requirements at final link. Audit a linked consumer, including code paths that pull in the relevant archive members. A host-built static libstdc++ can itself reference newer glibc functions. Pair the C++ runtime with the target SDK. The ELF check covers version requirements and declared dependencies. Test on the target for CPU instructions missing from ELF notes, system calls, plugins loaded with `dlopen` and behavior across shared-library boundaries.
 
 ### Build a Linux runtime from source
 
@@ -129,9 +152,9 @@ Each libcxx release includes a target-independent source package. Use `source` a
 ```sh
 target=x86_64-unknown-linux-gnu
 export CLANGUP_PREFIX=$(clangup ensure clang@23.1.8-1)
-src=$(clangup ensure libcxx@23.1.8-1 --target source)
-root=$(clangup ensure el7 --target "$target")
-base=$(clangup ensure libcxx@23.1.8-1 --target "$target")
+src=$(clangup ensure libcxx@23.1.8-2 --target source)
+root=$(clangup ensure el7@2026.12.1-1 --target "$target")
+base=$(clangup ensure libcxx@23.1.8-2 --target "$target")
 bash "$src/build-linux.sh" "$target" "$root" "$PWD/msan" "$PWD/build-msan" --msan "$base"
 ```
 
@@ -225,9 +248,9 @@ Set `CLANGUP_HOME` to choose the installation root. Each component, release and 
 
 ```text
 toolchains/clang/23.1.8-1/x86_64-unknown-linux-gnu/
-runtimes/libcxx/23.1.8-1/aarch64-unknown-linux-musl/
-runtimes/libcxx/23.1.8-1/source/
-sysroots/musl/1.2.5-1/aarch64-unknown-linux-musl/
+runtimes/libcxx/23.1.8-2/aarch64-unknown-linux-musl/
+runtimes/libcxx/23.1.8-2/source/
+sysroots/musl/2026.12.1-1/aarch64-unknown-linux-musl/
 ```
 
 For offline builds, install every required component in advance. An exact selector such as `clang@23.1.8-1` reuses the installed release after checking its record and required files. A floating selector such as `clang` refreshes the index. Use `clangup install --force` to replace an installation from a published release.

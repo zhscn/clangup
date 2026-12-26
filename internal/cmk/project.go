@@ -364,12 +364,15 @@ func (p *Project) vars() map[string]string {
 
 // projectEnv supplies the same search path to CMake, its configure stamp and
 // generated presets. Presets inherit the path from the process that runs them.
-func (p *Project) projectEnv(vars map[string]string, inheritedPkgPath string) map[string]string {
+func (p *Project) projectEnv(tc *Toolchain, vars map[string]string, inheritedPkgPath string) map[string]string {
 	env := make(map[string]string, len(p.Cfg.Env)+1)
 	for k, val := range p.Cfg.Env {
 		env[k] = expandVars(val, vars)
 	}
 	if _, explicit := env["PKG_CONFIG_PATH"]; !explicit {
+		if tc.hasSysroot() {
+			inheritedPkgPath = ""
+		}
 		var dirs []string
 		for _, name := range sortedDepNames(p.Cfg.Deps) {
 			if prefix, err := p.depPrefix(name); err == nil {
@@ -380,6 +383,7 @@ func (p *Project) projectEnv(vars map[string]string, inheritedPkgPath string) ma
 			env["PKG_CONFIG_PATH"] = prependPath(inheritedPkgPath, dirs...)
 		}
 	}
+	tc.configurePkg(env)
 	return env
 }
 
@@ -403,7 +407,7 @@ func (p *Project) commandEnvOverrides(layers ...map[string]string) map[string]st
 	for k, val := range p.symbolizerEnv() {
 		merged[k] = val
 	}
-	maps.Copy(merged, p.projectEnv(vars, os.Getenv("PKG_CONFIG_PATH")))
+	maps.Copy(merged, p.projectEnv(p.tc, vars, os.Getenv("PKG_CONFIG_PATH")))
 	for _, layer := range layers {
 		for k, val := range layer {
 			merged[k] = expandVars(val, vars)

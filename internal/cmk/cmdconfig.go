@@ -301,7 +301,7 @@ func (p *Project) injectionParts(tc *Toolchain, preset *PresetCfg, extraArgs []s
 		argvOnly:  []string{"-DCMAKE_SUPPRESS_REGENERATION=ON"},
 		exports:   exports,
 		userArgs:  variableArgs(p.Cfg.Configure.Variables, vars),
-		envStamp:  envStampEntries(p.projectEnv(vars, os.Getenv("PKG_CONFIG_PATH"))),
+		envStamp:  envStampEntries(p.projectEnv(tc, vars, os.Getenv("PKG_CONFIG_PATH"))),
 		toolStamp: p.tools.stampEntries(),
 		rustStamp: rustStampEntries(p),
 	}

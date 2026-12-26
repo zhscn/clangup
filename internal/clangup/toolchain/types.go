@@ -1,5 +1,7 @@
 package toolchain
 
+import "github.com/zhscn/clangup/internal/abi"
+
 type Object struct {
 	Key    string `json:"key"`
 	Size   int64  `json:"size"`
@@ -44,13 +46,14 @@ type Artifact struct {
 
 // SDKContract describes compatible inputs independently of the build host and package revision.
 type SDKContract struct {
-	Driver          string   `json:"driver,omitempty"`
-	Role            string   `json:"role"`
-	Compiler        string   `json:"compiler,omitempty"`
-	CompilerVersion string   `json:"compiler_version,omitempty"`
-	Sysroot         string   `json:"sysroot,omitempty"`
-	SysrootVersion  string   `json:"sysroot_version,omitempty"`
-	Linkages        []string `json:"linkages,omitempty"`
+	ABI             *abi.Baseline `json:"abi,omitempty"`
+	Driver          string        `json:"driver,omitempty"`
+	Role            string        `json:"role"`
+	Compiler        string        `json:"compiler,omitempty"`
+	CompilerVersion string        `json:"compiler_version,omitempty"`
+	Sysroot         string        `json:"sysroot,omitempty"`
+	SysrootVersion  string        `json:"sysroot_version,omitempty"`
+	Linkages        []string      `json:"linkages,omitempty"`
 }
 
 type Manifest struct {

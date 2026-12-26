@@ -12,7 +12,12 @@ class ReleaseTest(unittest.TestCase):
         for component in catalog.COMPILERS:
             spec = catalog.resolve(component, "x86_64-unknown-linux-gnu")
             self.assertEqual(spec["sdk"], {"role": "compiler", "driver": component})
-        for name in ("llvm/build.sh", "llvm/bolt.sh", "gcc/build-linux.sh", "gcc/build-macos.sh"):
+        for name in (
+            "llvm/build.sh",
+            "llvm/bolt.sh",
+            "gcc/build-linux.sh",
+            "gcc/build-macos.sh",
+        ):
             self.assertTrue((common.ROOT / name).is_file())
 
     def test_sdk_targets_follow_the_libc_baseline(self):
@@ -33,12 +38,19 @@ class ReleaseTest(unittest.TestCase):
                 )
                 self.assertFalse(spec["driver"])
                 sysroot = catalog.resolve(root, triple)
-                self.assertEqual(sysroot["sdk"], {"role": "sysroot"})
+                abi = sysroot["sdk"]["abi"]
+                self.assertEqual(sysroot["sdk"]["role"], "sysroot")
+                self.assertEqual(
+                    abi["libc_version"],
+                    spec["runtime_requirements"]["libc"]["min_version"],
+                )
+                self.assertNotEqual(abi["libc_version"], sysroot["release"]["version"])
                 self.assertEqual(spec["runtime_requirements"], sysroot["runtime_requirements"])
                 self.assertEqual(
                     spec["sdk"],
                     {
                         "role": "runtime",
+                        "abi": abi,
                         "compiler": "clang",
                         "compiler_version": spec["source"]["compiler"]["version"],
                         "sysroot": root,
@@ -51,6 +63,24 @@ class ReleaseTest(unittest.TestCase):
         with self.assertRaises(SystemExit):
             catalog.resolve("clang", "x86_64-unknown-linux-musl")
 
+    def test_sysroot_releases_are_independent_of_libc_and_kernel_headers(self):
+        pins = common.load_json(common.ROOT / "releases.json")
+        triple = "x86_64-unknown-linux-gnu"
+        old = catalog.sdk_spec("el7", triple, pins)
+        pins["sysroots"]["el7"]["version"] = "2030.1.1"
+        new = catalog.sdk_spec("el7", triple, pins)
+        self.assertEqual(new["sdk"], old["sdk"])
+        self.assertEqual(old["source"], new["source"])
+        self.assertEqual(new["sdk"]["abi"]["linux_uapi"], "3.10.0-1160.el7")
+        pins["sysroots"]["el7"]["linux_uapi"] = "6.12.1"
+        new = catalog.sdk_spec("el7", triple, pins)
+        self.assertIn("linux-6.12.1.tar.xz", new["source"]["inputs"])
+        self.assertFalse(any("kernel-headers" in n for n in new["source"]["inputs"]))
+        self.assertEqual(new["runtime_requirements"]["libc"]["min_version"], "2.17")
+        pins["sysroots"]["el7"]["libc_version"] = "2.28"
+        with self.assertRaises(SystemExit):
+            catalog.sdk_spec("el7", triple, pins)
+
     def test_runtime_sources_share_the_binary_release(self):
         src = catalog.resolve("libcxx", "source")
         binary = catalog.resolve("libcxx", "x86_64-unknown-linux-gnu")
@@ -59,7 +89,8 @@ class ReleaseTest(unittest.TestCase):
         self.assertEqual(src["sdk"]["compiler_version"], binary["sdk"]["compiler_version"])
         self.assertEqual(catalog.resolve("clang", "arm64-apple-darwin")["sdk"]["role"], "compiler")
         self.assertEqual(
-            catalog.resolve("libcxx", "arm64-apple-darwin")["sdk"]["linkages"], ["static"]
+            catalog.resolve("libcxx", "arm64-apple-darwin")["sdk"]["linkages"],
+            ["static"],
         )
         self.assertEqual(src["source"]["llvm"], binary["source"]["llvm"])
         self.assertNotIn("sysroot", src["source"])

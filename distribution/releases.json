@@ -1,14 +1,25 @@
 {
   "sysroots": {
-    "el7": {"version": "2.17.0", "release": 1},
-    "el8": {"version": "2.28.0", "release": 1},
-    "musl": {"version": "1.2.5", "release": 1}
+    "el7": {
+      "version": "2026.12.1", "release": 1,
+      "distribution": "centos", "distribution_version": "7.9.2009",
+      "libc": "glibc", "libc_version": "2.17", "linux_uapi": "3.10.0-1160.el7"
+    },
+    "el8": {
+      "version": "2026.12.1", "release": 1,
+      "distribution": "centos", "distribution_version": "8.5.2111",
+      "libc": "glibc", "libc_version": "2.28", "linux_uapi": "4.18.0-348.el8"
+    },
+    "musl": {
+      "version": "2026.12.1", "release": 1,
+      "libc": "musl", "libc_version": "1.2.5", "linux_uapi": "6.12.1"
+    }
   },
   "runtime_patches": {},
   "llvm": {
     "version": "23.1.8",
     "sha256": "3c29e3e3f31b01df916fabbbf3590bb1901e6e88f96daa1891f9722a33916433",
-    "releases": {"clang": 1, "libcxx": 1},
+    "releases": {"clang": 1, "libcxx": 2},
     "patches": {
       "common": [
         "0002-clang-module-static-init.patch",

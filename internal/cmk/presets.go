@@ -74,7 +74,7 @@ func writeUserPresets(p *Project, tc *Toolchain) error {
 	vars := p.vars()
 
 	// Expand the inherited PATH on the machine invoking the preset.
-	presetEnv := p.projectEnv(vars, "$penv{PKG_CONFIG_PATH}")
+	presetEnv := p.projectEnv(tc, vars, "$penv{PKG_CONFIG_PATH}")
 	for key, value := range p.toolchainEnv(tc, "$penv{PATH}") {
 		presetEnv[key] = value
 	}

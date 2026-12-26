@@ -77,6 +77,8 @@ Browse the full [Documentation Index](docs/README.md), or jump directly to a top
 
 ### Toolchains & build tools
 
+- [Audit Linux artifacts](docs/toolchains.md#audit-linux-artifacts) with `clangup audit` to check a sysroot baseline, compare releases and inspect staged shared libraries.
+
 - **[Managing toolchains (`clangup`)](docs/toolchains.md)** — Components (`clang`, `libcxx`, `gcc`), host requirements, package revisions, installing host build tools (`cmake`, `ninja`, `cmk`), offline reuse of installed releases, and handling removed upstream releases.
 
 ### CMake projects (`cmk`)

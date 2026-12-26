@@ -192,6 +192,12 @@ Use `cmk new app --toolchain clang --runtime libcxx` to generate a managed
 LLVM configuration. For Linux cross builds, set `target`, `runtime: libcxx`
 and the matching `sysroot` in the host's compiler mapping. Use `el7` for
 x86-64 glibc, `el8` for ARM64 glibc and `musl` for either musl target.
+Read `sdk.abi` from the sysroot manifest for libc, UAPI, CPU and loader
+requirements. The sysroot version identifies the snapshot. Check the linked
+Linux ELF with `clangup audit --target "$target" --sysroot "$selector" ./app`.
+Use `--rootfs` to include deployed shared libraries and `--diff` to compare
+with a previous binary.
+
 Linux Clang with libc++ defaults to `linkage: static`. Native GCC uses its
 bundled libstdc++ and libgcc and defaults to `shared`. Select static GCC
 libraries with `cmk new app --toolchain gcc --linkage static` or set

@@ -8,9 +8,10 @@ cache=$(realpath -m "${4:?download cache}")
 inputs=${5:?verified source list}
 if [[ $target == *-musl ]]; then export PATH="${CLANGUP_PREFIX:?}/bin:$PATH"; fi
 arch=${target%%-*}
+version=${6:-}
 case "$arch" in
-    x86_64) base=https://vault.centos.org/7.9.2009/os/x86_64/Packages ;;
-    aarch64) base=https://vault.centos.org/8.5.2111/BaseOS/aarch64/os/Packages ;;
+    x86_64) base=https://vault.centos.org/${version}/os/x86_64/Packages ;;
+    aarch64) base=https://vault.centos.org/${version}/BaseOS/aarch64/os/Packages ;;
     *) exit 1 ;;
 esac
 mkdir -p "$cache" "$work"
@@ -20,7 +21,7 @@ valid() {
 }
 while read -r sha file; do
     case "$file" in
-        *.rpm) url="$base/$file" ;;
+        *.rpm) : "${version:?distribution version}"; url="$base/$file" ;;
         linux-*)
             [[ $file =~ ^linux-([0-9]+)\. ]] || exit 1
             url="https://cdn.kernel.org/pub/linux/kernel/v${BASH_REMATCH[1]}.x/$file" ;;

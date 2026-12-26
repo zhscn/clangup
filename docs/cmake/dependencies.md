@@ -139,7 +139,7 @@ block()
 endblock()
 ```
 
-Verify which copy `pkg-config` resolves with `cmk shell -- pkg-config --variable=prefix bitcount`.
+For cross builds, review the [sysroot package search rules](../reference.md) before adding custom paths. Verify which copy `pkg-config` resolves with `cmk shell -- pkg-config --variable=prefix bitcount`.
 
 ### No-install build-tree exports
 

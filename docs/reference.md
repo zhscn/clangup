@@ -255,7 +255,9 @@ Configuration, builds, Cargo, recipes, presets, and developer shells share `CC`,
 
 Managed CMake and Ninja `bin/` directories precede the toolchain's `bin/` directory on `PATH`. Developer shells (`cmk env`/`shell`) also add dependency `bin/` directories after the toolchain. Setting `env.PATH` in `cmk.yaml` replaces the inherited tail of `PATH` while keeping managed tools first.
 
-For project commands and presets, `cmk` prepends existing `lib/pkgconfig`, `lib64/pkgconfig`, and `share/pkgconfig` directories from each dependency prefix (in name order) ahead of the caller's `PKG_CONFIG_PATH`. Setting `env.PKG_CONFIG_PATH` (including `""`) replaces the automatic value. Effective `PKG_CONFIG_PATH` participates in the configure stamp.
+For projects using the host SDK, `cmk` prepends existing `lib/pkgconfig`, `lib64/pkgconfig`, and `share/pkgconfig` directories from each dependency prefix (in name order) ahead of the caller's `PKG_CONFIG_PATH`. Setting `env.PKG_CONFIG_PATH` (including `""`) replaces the automatic value. Effective `PKG_CONFIG_PATH` participates in the configure stamp.
+
+With a managed Linux sysroot, project commands, presets, developer shells and recipes discard the caller's `PKG_CONFIG_PATH`. By default `PKG_CONFIG_LIBDIR` points to the sysroot's `usr/lib64/pkgconfig`, `usr/lib/pkgconfig` and `usr/share/pkgconfig`. `PKG_CONFIG_SYSROOT_DIR` relocates system include and library paths. When a project supplies a nonempty search path or a recipe has dependencies with package metadata, cmk searches only those prefixes and clears the relocation setting. The installed dependencies already use absolute paths. CMake's FindPkgConfig also skips implicit additions from `CMAKE_PREFIX_PATH`.
 
 ### Runtime sanitizer & `ccache` environment
 

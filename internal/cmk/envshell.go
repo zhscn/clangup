@@ -42,7 +42,7 @@ func composeEnv(p *Project, tc *Toolchain) []envEntry {
 		}
 	}
 
-	env := p.projectEnv(p.vars(), "")
+	env := p.projectEnv(tc, p.vars(), "")
 	maps.Copy(env, p.toolchainEnv(tc, "", pathDirs...))
 	if sym := tc.symbolizer(); sym != "" {
 		if _, overridden := p.Cfg.Env["LLVM_SYMBOLIZER_PATH"]; !overridden {
@@ -62,7 +62,7 @@ func composeEnv(p *Project, tc *Toolchain) []envEntry {
 	}
 	for _, k := range slices.Sorted(maps.Keys(env)) {
 		_, explicit := p.Cfg.Env[k]
-		entries = append(entries, envEntry{k, env[k], (k == "PKG_CONFIG_PATH" || k == "PATH") && !explicit})
+		entries = append(entries, envEntry{k, env[k], (k == "PKG_CONFIG_PATH" && !tc.hasSysroot() || k == "PATH") && !explicit})
 	}
 	return entries
 }

@@ -21,20 +21,44 @@ done
 source "$checks/run-linux.sh"
 cat > example.cc <<'CPP'
 #include <stdexcept>
+#include <thread>
+int initialized, destroyed;
+struct Global { Global() { initialized = 1; } } global;
+struct Local { ~Local() { destroyed = 1; } };
+void raise_error(int&);
 #include <omp.h>
 int main() {
     int n = 0;
     #pragma omp parallel num_threads(2) reduction(+:n)
     n += omp_get_num_threads();
-    try { throw std::runtime_error("ok"); }
-    catch (const std::exception&) { return n != 4; }
+    std::thread([] { thread_local Local local; (void)local; }).join();
+    int unwound = 0;
+    try { raise_error(unwound); }
+    catch (const std::runtime_error&) {
+        return n != 4 || !initialized || !destroyed || !unwound;
+    }
+    return 1;
+}
+CPP
+cat > throw.cc <<'CPP'
+#include <stdexcept>
+void raise_error(int& value) {
+    struct Guard { int& value; ~Guard() { ++value; } } guard{value};
+    throw std::runtime_error("ok");
 }
 CPP
 omp=(-fopenmp)
 if [[ $linkage == static ]]; then
     omp+=(-static-openmp)
 fi
-"$cxx" -std=c++20 "${omp[@]}" example.cc "${interpreter[@]}" -o example
+"$cxx" -std=c++20 -fopenmp -pthread -c example.cc throw.cc
+link=("$cxx" "${omp[@]}" -pthread example.o throw.o)
+# Audit the deployment interpreter before relinking for execution on the worker.
+if [[ -n ${5:-} ]]; then
+    "${link[@]}" -o deployed
+    clangup audit --target "$target" --sysroot "$5" --deny-absolute-rpath deployed
+fi
+"${link[@]}" "${interpreter[@]}" -o example
 OMP_DYNAMIC=FALSE run_target ./example
 
 echo 'int main(void) { return 0; }' > profile.c

@@ -20,6 +20,15 @@ func ValidateManifest(release *Release, artifact *Artifact, manifest *Manifest) 
 		return fmt.Errorf("unsupported artifact payload contract for %s", artifact.Target)
 	}
 	if manifest.SDK != nil {
+		if b := manifest.SDK.ABI; b != nil {
+			rr := manifest.RuntimeRequirements
+			if err := b.Validate(rr.Triple); err != nil {
+				return err
+			}
+			if (manifest.SDK.Role != "sysroot" && manifest.SDK.Role != "runtime") || rr.CPUISA != b.CPU || rr.Libc == nil || rr.Libc.Name != b.Libc || rr.Libc.MinVersion != b.LibcVersion {
+				return fmt.Errorf("inconsistent Linux ABI requirements for %s", artifact.Target)
+			}
+		}
 		return manifest.SDK.validate(manifest.Release.Component, artifact.Target)
 	}
 	return nil

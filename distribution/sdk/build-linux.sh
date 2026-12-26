@@ -20,6 +20,9 @@ if [[ ! $target =~ ^(x86_64|aarch64)-unknown-linux-(gnu|musl)$ ]]; then
     exit 1
 fi
 export PATH="$host/bin:$PATH"
+unset PKG_CONFIG_PATH
+export PKG_CONFIG_SYSROOT_DIR="$root"
+export PKG_CONFIG_LIBDIR="$root/usr/lib64/pkgconfig:$root/usr/lib/pkgconfig:$root/usr/share/pkgconfig"
 export CLANGUP_PREFIX="$host" CLANGUP_TARGET_TRIPLE="$target" CLANGUP_SYSROOT="$root"
 export CLANGUP_SOURCE="$src" CLANGUP_RUNTIME="$out"
 headers=$("$host/bin/clang" -print-resource-dir)

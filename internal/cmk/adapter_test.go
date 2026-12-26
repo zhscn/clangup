@@ -97,9 +97,60 @@ func TestClangAdapterAndScanner(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, part := range []string{"CMAKE_SYSTEM_PROCESSOR aarch64", "CMAKE_SYSROOT", "CMAKE_FIND_ROOT_PATH_MODE_PROGRAM NEVER", "CMAKE_CXX_COMPILER_CLANG_SCAN_DEPS", target + "-clang++"} {
+	for _, part := range []string{"CMAKE_SYSTEM_PROCESSOR aarch64", "CMAKE_SYSROOT", "CMAKE_FIND_ROOT_PATH_MODE_PROGRAM NEVER", "PKG_CONFIG_USE_CMAKE_PREFIX_PATH FALSE", "ENV{PKG_CONFIG_LIBDIR}", "ENV{PKG_CONFIG_SYSROOT_DIR}", "CMAKE_CXX_COMPILER_CLANG_SCAN_DEPS", target + "-clang++"} {
 		if !strings.Contains(string(data), part) {
 			t.Fatalf("missing %s in %s", part, data)
 		}
 	}
+}
+
+func TestSysrootPackageSearch(t *testing.T) {
+	root := t.TempDir()
+	tc := &Toolchain{Config: &clangup.Configuration{Sysroot: &clangup.ResolveResult{Install: &clangup.InstallResult{Prefix: root}}}}
+	p := devTestProject(t, map[string]*DepCfg{"lib": {Script: "lib.sh"}}, map[string]string{"lib.sh": ":"})
+	p.tc = tc
+	t.Setenv("PKG_CONFIG_PATH", "/host/pc")
+	env := p.projectEnv(tc, p.vars(), "/host/pc")
+	if env["PKG_CONFIG_PATH"] != "" || env["PKG_CONFIG_SYSROOT_DIR"] != root || env["PKG_CONFIG_LIBDIR"] != sysrootPkgDirs(root) {
+		t.Fatal(env)
+	}
+	for _, e := range composeEnv(p, tc) {
+		if e.Key == "PKG_CONFIG_PATH" && e.Prepend {
+			t.Fatal("shell would inherit host search path")
+		}
+	}
+	recipe, err := recipeEnv(p, "lib", p.Cfg.Deps["lib"], tc, "prefix", "work", "src")
+	if err != nil || !strings.Contains(strings.Join(recipe, "\n"), "PKG_CONFIG_SYSROOT_DIR="+root) {
+		t.Fatal(recipe, err)
+	}
+	pkg, err := exec.LookPath("pkg-config")
+	if err != nil {
+		t.Skip("requires pkg-config")
+	}
+	request := func(dir, prefix, pkgPath string) {
+		if err := os.MkdirAll(dir, 0755); err != nil {
+			t.Fatal(err)
+		}
+		text := "prefix=" + prefix + "\nName: probe\nDescription: test\nVersion: 1\nCflags: -I${prefix}/include/probe\n"
+		if err := os.WriteFile(filepath.Join(dir, "probe.pc"), []byte(text), 0644); err != nil {
+			t.Fatal(err)
+		}
+		env["PKG_CONFIG_PATH"] = pkgPath
+		tc.configurePkg(env)
+		cmd := exec.Command(pkg, "--cflags", "probe")
+		cmd.Env = os.Environ()
+		for k, v := range env {
+			cmd.Env = append(cmd.Env, k+"="+v)
+		}
+		expect := prefix
+		if pkgPath == "" {
+			expect = root + prefix
+		}
+		if out, err := cmd.CombinedOutput(); err != nil || strings.TrimSpace(string(out)) != "-I"+expect+"/include/probe" {
+			t.Fatalf("pkg-config: %q %v", out, err)
+		}
+	}
+	request(root+"/usr/lib/pkgconfig", "/usr", "")
+	dep := t.TempDir()
+	request(dep+"/lib/pkgconfig", dep, dep+"/lib/pkgconfig")
 }

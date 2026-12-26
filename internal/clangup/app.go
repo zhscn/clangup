@@ -51,6 +51,9 @@ func Run(args []string, stdout, stderr io.Writer, version string) int {
 		return 0
 	}
 
+	if errors.Is(err, errAuditFailed) {
+		return 1
+	}
 	var commandErr *commandError
 	if !errors.As(err, &commandErr) {
 		if isInvocationError(err) {
@@ -111,7 +114,7 @@ func newRootCommand(version string) *cobra.Command {
 	root.SetFlagErrorFunc(func(_ *cobra.Command, err error) error {
 		return invalidRequest(err)
 	})
-	root.AddCommand(newToolCommand())
+	root.AddCommand(newToolCommand(), newAuditCommand())
 	root.AddCommand(newUpdateCommand())
 	root.AddCommand(newComponentCommand("install"), newConfigCommand())
 	root.AddCommand(newUninstallCommand())
